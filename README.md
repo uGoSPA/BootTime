@@ -63,11 +63,6 @@ Average (last 5)           29.3              34.1      63.3          6.6
 
 ## Installation
 
-Choose **one** of the two ways. Using both at once loads two copies of the module, and whichever loads last
-wins.
-
-### A. Install as a regular module
-
 ```powershell
 pwsh -NoProfile -File ./build.ps1 Install
 ```
@@ -75,16 +70,6 @@ pwsh -NoProfile -File ./build.ps1 Install
 This copies `src/BootTime` to your user module folder (`<Documents>\PowerShell\Modules\BootTime\<version>`).
 In any new PowerShell 7 window `boottime` then just works: PowerShell loads the module automatically the
 first time you use the command. Remove it with `./build.ps1 Uninstall`.
-
-### B. Load it from the working copy (for development)
-
-Add this line to your PowerShell profile (`notepad $PROFILE`):
-
-```powershell
-Import-Module 'E:\OneDrive\Projects\boottime\src\BootTime\BootTime.psd1'
-```
-
-Every new window then uses the current source, so changes take effect without reinstalling.
 
 ## Usage
 
@@ -230,18 +215,8 @@ boottime/
 │   ├── Private/                  One function per file: reading, parsing, attribution, table output
 │   ├── en-US/                    English text
 │   └── zh-CN/                    Chinese text
-└── tests/
-    ├── Fixtures/
-    │   ├── FakeEventLog.ps1      Builds fake event records and a fake Get-WinEvent
-    │   └── Scenarios.ps1         26 named fake "worlds" (boot histories, logons, damaged logs, ...)
-    ├── Harness/Show-Scenario.ps1 Runs the real command against a scenario, for review by eye
-    ├── TestHelpers.ps1           Shared Pester helpers (run a scenario, capture output, find sections)
-    ├── Unit/                     Tests for the private functions
-    └── Scenarios/                End-to-end tests of Get-BootTime on every scenario, in both languages
+└── tests/                        Pester tests, fake event logs and the scenario harness (see tests/README.md)
 ```
-
-Nothing in `src` reads the system directly except four small seams, and the tests replace each of them:
-`Get-WinEvent`, `Get-BtLastBootTime`, `Get-BtFirmwareTime` and `Get-BtCurrentUserSid`.
 
 ### Prerequisites
 
@@ -272,36 +247,8 @@ pwsh -NoProfile -File ./build.ps1 Clean              # delete out/
 
 ### Tests
 
-- `tests/Unit`: the private functions in isolation (event parsing, command pairing, boot/logon attribution,
-  averages, table and section output, resource files).
-- `tests/Scenarios`: `Get-BootTime` end to end on each fake world, in both English and Chinese. The
-  expected text comes from the resource files, so the tests check logic and layout without hard-coding a
-  translation.
-
-Run one file while working on it:
-
-```powershell
-pwsh -NoProfile -Command "Import-Module Pester -MinimumVersion 6.0; Invoke-Pester ./tests/Unit/Resolve-BtStartup.Tests.ps1 -Output Detailed"
-```
-
-### Harness: see the real output for a scenario
-
-```powershell
-./tests/Harness/Show-Scenario.ps1 -List                                  # list the scenarios
-./tests/Harness/Show-Scenario.ps1 typical                                # as shown in your language
-./tests/Harness/Show-Scenario.ps1 typical -Culture zh-CN
-./tests/Harness/Show-Scenario.ps1 history -Arguments @{ Count = 3; Average = 5 }
-```
-
-The harness imports the module from `src`, swaps the four seams for fakes that answer from the scenario,
-and prints the command's real colored output. Afterwards it unloads the module and re-imports a BootTime
-that was loaded before.
-
-To add a scenario, add an entry to `Get-BtScenario` in
-[tests/Fixtures/Scenarios.ps1](tests/Fixtures/Scenarios.ps1). The scenario tests pick it up
-automatically and check, in both languages, that it writes nothing but host output and no unexpected
-warnings, and that a `-Verbose` scenario ends with the footnote. Add specific assertions to
-[tests/Scenarios/Get-BootTime.Tests.ps1](tests/Scenarios/Get-BootTime.Tests.ps1).
+How the tests are organized, how to run a single test file, how to view a scenario's output with the
+harness and how to add a scenario: see [tests/README.md](tests/README.md).
 
 ### Text and languages
 

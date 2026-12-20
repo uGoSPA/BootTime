@@ -60,10 +60,6 @@ PS> boottime -c 3 -a 5
 
 ## 安装
 
-两种方式 **选一种**。两种同时用会加载两份模块，后加载的那份生效。
-
-### A. 安装成普通模块
-
 ```powershell
 pwsh -NoProfile -File ./build.ps1 Install
 ```
@@ -71,16 +67,6 @@ pwsh -NoProfile -File ./build.ps1 Install
 它把 `src/BootTime` 复制到你的用户模块目录（`<文档>\PowerShell\Modules\BootTime\<版本>`）。之后在任何新开的
 PowerShell 7 窗口里直接输入 `boottime` 就能用：第一次用到这个命令时 PowerShell 会自动加载模块。
 用 `./build.ps1 Uninstall` 卸载。
-
-### B. 直接从源码目录加载（开发时用）
-
-在 PowerShell 配置文件（`notepad $PROFILE`）里加一行：
-
-```powershell
-Import-Module 'E:\OneDrive\Projects\boottime\src\BootTime\BootTime.psd1'
-```
-
-这样每个新窗口用的都是当前源码，改了代码不用重新安装就生效。
 
 ## 用法
 
@@ -212,18 +198,8 @@ boottime/
 │   ├── Private/                  每个文件一个函数：读取、解析、归属判断、表格输出
 │   ├── en-US/                    英文文本
 │   └── zh-CN/                    中文文本
-└── tests/
-    ├── Fixtures/
-    │   ├── FakeEventLog.ps1      生成假的事件记录和假的 Get-WinEvent
-    │   └── Scenarios.ps1         26 个命名的假“世界”（开机历史、登录、损坏的日志……）
-    ├── Harness/Show-Scenario.ps1 用某个场景运行真正的命令，供肉眼检查
-    ├── TestHelpers.ps1           Pester 共用的辅助函数（运行场景、捕获输出、查找段落）
-    ├── Unit/                     私有函数的单元测试
-    └── Scenarios/                Get-BootTime 在每个场景下的端到端测试，中英文各一遍
+└── tests/                        Pester 测试、假事件日志和场景 Harness（见 tests/README.zh-CN.md）
 ```
-
-`src` 里除了四个小接口之外不直接读系统，测试会把这四个都替换掉：`Get-WinEvent`、`Get-BtLastBootTime`、
-`Get-BtFirmwareTime` 和 `Get-BtCurrentUserSid`。
 
 ### 准备
 
@@ -254,31 +230,8 @@ pwsh -NoProfile -File ./build.ps1 Clean              # 删除 out/
 
 ### 测试
 
-- `tests/Unit`：单独测试私有函数（事件解析、命令配对、开机与登录的归属、平均值、表格和段落输出、资源文件）。
-- `tests/Scenarios`：在每个假世界里端到端运行 `Get-BootTime`，中英文各一遍。期望的文字取自资源文件，所以测试检查的是
-  逻辑和排版，不把任何译文写死。
-
-开发时只跑一个文件：
-
-```powershell
-pwsh -NoProfile -Command "Import-Module Pester -MinimumVersion 6.0; Invoke-Pester ./tests/Unit/Resolve-BtStartup.Tests.ps1 -Output Detailed"
-```
-
-### Harness：看某个场景的真实输出
-
-```powershell
-./tests/Harness/Show-Scenario.ps1 -List                                  # 列出所有场景
-./tests/Harness/Show-Scenario.ps1 typical                                # 用你当前的语言显示
-./tests/Harness/Show-Scenario.ps1 typical -Culture zh-CN
-./tests/Harness/Show-Scenario.ps1 history -Arguments @{ Count = 3; Average = 5 }
-```
-
-Harness 从 `src` 导入模块，把四个接口换成按场景作答的假实现，然后打印命令真正的彩色输出。结束后卸载模块，并重新
-导入之前已经加载的 BootTime。
-
-要加一个场景，在 [tests/Fixtures/Scenarios.ps1](tests/Fixtures/Scenarios.ps1) 的 `Get-BtScenario` 里加一项。
-场景测试会自动用上它，在中英文下检查：只输出到主机、没有意料之外的警告、带 `-Verbose` 的场景以说明文字结尾。
-具体的断言加到 [tests/Scenarios/Get-BootTime.Tests.ps1](tests/Scenarios/Get-BootTime.Tests.ps1)。
+测试怎么组织、怎么只跑一个测试文件、怎么用 Harness 查看某个场景的输出、怎么新增场景，见
+[tests/README.zh-CN.md](tests/README.zh-CN.md)。
 
 ### 文本和语言
 

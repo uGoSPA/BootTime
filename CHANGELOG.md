@@ -4,6 +4,15 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 1.0.1 - 2026-12-20
+
+### Changed
+
+- README: the only documented installation is `build.ps1 Install`; loading the module from the working copy
+  in the PowerShell profile is no longer described.
+- The test documentation (layout, running tests, the scenario harness, adding a scenario) moved from the
+  README to `tests/README.md` and `tests/README.zh-CN.md`.
+
 ## 1.0.0 - 2026-12-20
 
 First release as a module. Before this, `boottime` was a single script dot-sourced from the PowerShell
