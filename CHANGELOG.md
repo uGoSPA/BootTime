@@ -1,0 +1,30 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/).
+
+## 1.0.0 - 2026-12-20
+
+First release as a module. Before this, `boottime` was a single script dot-sourced from the PowerShell
+profile. This release produces the same console output as that script, verified on real boot records in
+English and Chinese.
+
+### Added
+
+- `Get-BootTime` command with the alias `boottime`.
+  - `-Count`/`-c`: list the most recent N boots (1–1000, default 1).
+  - `-Average`/`-a`: add the average of the most recent N boots. Without `-Count`, only the average is shown.
+  - `-Verbose`/`-v`: list each boot's startup items before and after the desktop appeared. That covers the
+    logon Run-key commands of the boot logon and the boot slowdown items Windows reported. When the logs
+    cannot establish the commands, the reason is shown.
+  - `-Help`/`-h`: short localized usage.
+  - Comment-based help (`Get-Help Get-BootTime -Full`).
+- English and Chinese output, chosen from the Windows display language.
+- Pester 6 test suite: 114 unit tests and 143 end-to-end tests over 26 fake event-log scenarios in both
+  languages. Code coverage is 99 %; the build requires 95 %.
+- `tests/Harness/Show-Scenario.ps1` to view the real output for any scenario without touching the real
+  logs.
+- `build.ps1` with Bootstrap, Analyze (manifest check and PSScriptAnalyzer), Test (NUnit results and
+  JaCoCo coverage in `out/`), Check, Install, Uninstall and Clean tasks.
+- README in English and Chinese.
