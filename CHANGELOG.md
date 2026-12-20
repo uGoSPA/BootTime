@@ -4,6 +4,18 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 1.1.1 - 2026-12-20
+
+### Added
+
+- MIT license (`LICENSE`). The project is published at https://github.com/uGoSPA/BootTime.
+- The module manifest links to the project and the license (`ProjectUri`, `LicenseUri`).
+
+### Changed
+
+- The manifest copyright no longer says "All rights reserved", since the code is now under the MIT License.
+- README: installation starts with `git clone`, and upgrading is `git pull` followed by `./build.ps1 Update`.
+
 ## 1.1.0 - 2026-12-20
 
 ### Added

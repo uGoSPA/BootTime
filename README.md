@@ -33,6 +33,7 @@ Average (last 5)           29.3              34.1      63.3          6.6
 - [How it works](#how-it-works)
 - [Limitations](#limitations)
 - [Development](#development)
+- [License](#license)
 
 ## Requirements
 
@@ -64,13 +65,15 @@ Average (last 5)           29.3              34.1      63.3          6.6
 ## Installation
 
 ```powershell
+git clone https://github.com/uGoSPA/BootTime.git
+cd BootTime
 pwsh -NoProfile -File ./build.ps1 Install
 ```
 
 This copies `src/BootTime` to your user module folder (`<Documents>\PowerShell\Modules\BootTime\<version>`).
 In any new PowerShell 7 window `boottime` then just works: PowerShell loads the module automatically the
-first time you use the command. After pulling or making changes, upgrade the installed copy to the new version
-with `./build.ps1 Update`; it also removes the older installed versions. Remove it with `./build.ps1 Uninstall`.
+first time you use the command. To upgrade later, run `git pull` and then `./build.ps1 Update`; it installs the
+new version and removes the older installed versions. Remove it with `./build.ps1 Uninstall`.
 
 ## Usage
 
@@ -273,3 +276,7 @@ mapping.
   `PSAvoidUsingWriteHost` is turned off.
 
 See [CHANGELOG.md](CHANGELOG.md) for the version history.
+
+## License
+
+[MIT](LICENSE) © 2026 Jiaze Xiao

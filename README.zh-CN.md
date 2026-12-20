@@ -32,6 +32,7 @@ PS> boottime -c 3 -a 5
 - [工作原理](#工作原理)
 - [局限](#局限)
 - [开发](#开发)
+- [许可证](#许可证)
 
 ## 运行要求
 
@@ -61,12 +62,14 @@ PS> boottime -c 3 -a 5
 ## 安装
 
 ```powershell
+git clone https://github.com/uGoSPA/BootTime.git
+cd BootTime
 pwsh -NoProfile -File ./build.ps1 Install
 ```
 
 它把 `src/BootTime` 复制到你的用户模块目录（`<文档>\PowerShell\Modules\BootTime\<版本>`）。之后在任何新开的
 PowerShell 7 窗口里直接输入 `boottime` 就能用：第一次用到这个命令时 PowerShell 会自动加载模块。
-拉取或修改代码后，用 `./build.ps1 Update` 把已安装的模块升级到新版本，它也会删掉已安装的旧版本。
+以后要升级，先 `git pull`，再运行 `./build.ps1 Update`：它安装新版本，并删掉已安装的旧版本。
 用 `./build.ps1 Uninstall` 卸载。
 
 ## 用法
@@ -253,3 +256,7 @@ pwsh -NoProfile -File ./build.ps1 Clean              # 删除 out/
 - 使用 `Write-Host` 是有意的：这个命令输出的是彩色控制台报告，不是给管道用的数据，所以关闭了 `PSAvoidUsingWriteHost`。
 
 版本历史见 [CHANGELOG.md](CHANGELOG.md)。
+
+## 许可证
+
+[MIT](LICENSE) © 2026 Jiaze Xiao
