@@ -1,6 +1,6 @@
 ﻿@{
     RootModule           = 'BootTime.psm1'
-    ModuleVersion        = '1.0.1'
+    ModuleVersion        = '1.1.0'
     GUID                 = '3e5ec999-2359-4101-ba76-30aa606e0e5e'
     Author               = 'Jiaze Xiao'
     Copyright            = '(c) 2026 Jiaze Xiao. All rights reserved.'

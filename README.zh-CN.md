@@ -66,6 +66,7 @@ pwsh -NoProfile -File ./build.ps1 Install
 
 它把 `src/BootTime` 复制到你的用户模块目录（`<文档>\PowerShell\Modules\BootTime\<版本>`）。之后在任何新开的
 PowerShell 7 窗口里直接输入 `boottime` 就能用：第一次用到这个命令时 PowerShell 会自动加载模块。
+拉取或修改代码后，用 `./build.ps1 Update` 把已安装的模块升级到新版本，它也会删掉已安装的旧版本。
 用 `./build.ps1 Uninstall` 卸载。
 
 ## 用法
@@ -189,7 +190,7 @@ vgtray.exe                                                                0.6   
 
 ```text
 boottime/
-├── build.ps1                     构建脚本：Bootstrap、Analyze、Test、Check、Install、Uninstall、Clean
+├── build.ps1                     构建脚本：Bootstrap、Analyze、Test、Check、Install、Update、Uninstall、Clean
 ├── PSScriptAnalyzerSettings.psd1 代码检查规则（build.ps1 和 VS Code 共用）
 ├── src/BootTime/
 │   ├── BootTime.psd1             模块清单
@@ -220,6 +221,7 @@ pwsh -NoProfile -File ./build.ps1                    # Check：Analyze + Test（
 pwsh -NoProfile -File ./build.ps1 Analyze            # 检查清单 + PSScriptAnalyzer
 pwsh -NoProfile -File ./build.ps1 Test -Output Detailed
 pwsh -NoProfile -File ./build.ps1 Check, Install
+pwsh -NoProfile -File ./build.ps1 Check, Update      # 把已安装的模块升级到当前版本
 pwsh -NoProfile -File ./build.ps1 Clean              # 删除 out/
 ```
 
@@ -227,6 +229,8 @@ pwsh -NoProfile -File ./build.ps1 Clean              # 删除 out/
   `build.ps1` 运行 PSScriptAnalyzer。有任何问题构建就失败。
 - **Test** 带代码覆盖率运行全部测试，输出 `out/testResults.xml`（NUnit）和 `out/coverage.xml`（JaCoCo）。
   有测试失败或覆盖率低于 95 % 时构建失败。
+- **Update** 先把 `src` 里的版本装到已安装版本的旁边，再删掉已安装的旧版本。没有安装时提示先运行 Install；
+  已经装了这个版本时什么也不做；装的是更新的版本时报错停止，不会降级。
 
 ### 测试
 

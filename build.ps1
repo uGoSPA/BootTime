@@ -11,6 +11,7 @@ Tasks (run in the order given):
   Test       Run the unit and scenario tests with code coverage. Reports are written to out\.
   Check      Analyze, then Test. This is the default.
   Install    Copy the module into the current user's PowerShell module folder.
+  Update     Upgrade the installed module to the version in src, then remove the older installed versions.
   Uninstall  Remove the installed module (all versions).
   Clean      Delete out\.
 
@@ -36,11 +37,16 @@ Run the tests and list every test.
 ./build.ps1 Check, Install
 
 Lint and test, then install the module for the current user.
+
+.EXAMPLE
+./build.ps1 Check, Update
+
+Lint and test, then upgrade the installed module to this version.
 #>
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('Bootstrap', 'Analyze', 'Test', 'Check', 'Install', 'Uninstall', 'Clean')]
+    [ValidateSet('Bootstrap', 'Analyze', 'Test', 'Check', 'Install', 'Update', 'Uninstall', 'Clean')]
     [string[]]$Task = @('Check'),
 
     [ValidateSet('None', 'Normal', 'Detailed', 'Diagnostic')]
@@ -183,15 +189,68 @@ function Invoke-Test {
     }
 }
 
+function Copy-BuildModule {
+    # Replaces the folder at Target with a fresh copy of src\BootTime.
+    param([string]$Target)
+
+    if (Test-Path -Path $Target) { Remove-Item -Path $Target -Recurse -Force }
+    $null = New-Item -Path $Target -ItemType Directory -Force
+    Copy-Item -Path (Join-Path $moduleDir '*') -Destination $Target -Recurse
+}
+
+function Get-InstalledModuleVersion {
+    # The versions installed under ModuleRoot: one subfolder per version that holds the manifest.
+    param([string]$ModuleRoot)
+
+    if (-not (Test-Path -Path $ModuleRoot -PathType Container)) { return }
+    foreach ($folder in Get-ChildItem -Path $ModuleRoot -Directory) {
+        $version = $null
+        if ([version]::TryParse($folder.Name, [ref]$version) -and (Test-Path -Path (Join-Path $folder.FullName "$moduleName.psd1"))) {
+            [pscustomobject]@{ Version = $version; Path = $folder.FullName }
+        }
+    }
+}
+
 function Invoke-Install {
     $version = (Import-PowerShellDataFile -Path $manifestPath).ModuleVersion
     $target = Join-Path (Get-UserModulePath) "$moduleName\$version"
     Write-Step "Installing $moduleName $version to $target"
-    if (Test-Path -Path $target) { Remove-Item -Path $target -Recurse -Force }
-    $null = New-Item -Path $target -ItemType Directory -Force
-    Copy-Item -Path (Join-Path $moduleDir '*') -Destination $target -Recurse
+    Copy-BuildModule -Target $target
     Write-Host "    Installed. In a new PowerShell 7 window, run boottime; the module loads automatically."
     Write-Host '    If your profile imports the module from src, remove that line, or both copies will compete.' -ForegroundColor Yellow
+}
+
+function Invoke-Update {
+    $version = [version](Import-PowerShellDataFile -Path $manifestPath).ModuleVersion
+    $moduleRoot = Join-Path (Get-UserModulePath) $moduleName
+    Write-Step "Updating $moduleName in $moduleRoot to $version"
+
+    $installed = @(Get-InstalledModuleVersion -ModuleRoot $moduleRoot | Sort-Object -Property Version)
+    if ($installed.Count -eq 0) {
+        Write-Host '    Not installed, so there is nothing to update. Run: ./build.ps1 Install' -ForegroundColor Yellow
+        return
+    }
+    $newer = @($installed | Where-Object { $_.Version -gt $version })
+    if ($newer.Count -gt 0) {
+        throw "The installed version $($newer.Version -join ', ') is newer than the source ($version). To go back to $version, run: ./build.ps1 Uninstall, Install"
+    }
+    $older = @($installed | Where-Object { $_.Version -lt $version })
+    if ($older.Count -eq 0) {
+        Write-Host "    $version is already installed. To reinstall it, run: ./build.ps1 Install"
+        return
+    }
+
+    # Copy the new version first, so a failure leaves the old one in place.
+    Copy-BuildModule -Target (Join-Path $moduleRoot $version)
+    Write-Host "    Installed $version."
+    foreach ($old in $older) {
+        Get-Module -Name $moduleName |
+            Where-Object { $_.ModuleBase.TrimEnd('\').Equals($old.Path.TrimEnd('\'), [StringComparison]::OrdinalIgnoreCase) } |
+            Remove-Module -Force
+        Remove-Item -Path $old.Path -Recurse -Force
+        Write-Host "    Removed $($old.Version)."
+    }
+    Write-Host "    Updated $($older.Version -join ', ') to $version. Open a new PowerShell 7 window to use it."
 }
 
 function Invoke-Uninstall {
@@ -220,6 +279,7 @@ foreach ($name in $Task) {
         'Test' { Invoke-Test -Verbosity $Output }
         'Check' { Invoke-Analyze; Invoke-Test -Verbosity $Output }
         'Install' { Invoke-Install }
+        'Update' { Invoke-Update }
         'Uninstall' { Invoke-Uninstall }
         'Clean' { Invoke-Clean }
     }

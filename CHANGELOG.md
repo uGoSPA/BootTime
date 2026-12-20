@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 1.1.0 - 2026-12-20
+
+### Added
+
+- `build.ps1 Update`: upgrades the installed module to the version in `src` and removes the older installed
+  versions. It does nothing when that version is already installed, says to run Install when nothing is
+  installed, and refuses to downgrade when a newer version is installed.
+
 ## 1.0.1 - 2026-12-20
 
 ### Changed

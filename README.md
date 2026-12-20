@@ -69,7 +69,8 @@ pwsh -NoProfile -File ./build.ps1 Install
 
 This copies `src/BootTime` to your user module folder (`<Documents>\PowerShell\Modules\BootTime\<version>`).
 In any new PowerShell 7 window `boottime` then just works: PowerShell loads the module automatically the
-first time you use the command. Remove it with `./build.ps1 Uninstall`.
+first time you use the command. After pulling or making changes, upgrade the installed copy to the new version
+with `./build.ps1 Update`; it also removes the older installed versions. Remove it with `./build.ps1 Uninstall`.
 
 ## Usage
 
@@ -206,7 +207,7 @@ mentioned. All of this is in
 
 ```text
 boottime/
-├── build.ps1                     Build script: Bootstrap, Analyze, Test, Check, Install, Uninstall, Clean
+├── build.ps1                     Build script: Bootstrap, Analyze, Test, Check, Install, Update, Uninstall, Clean
 ├── PSScriptAnalyzerSettings.psd1 Lint rules (used by build.ps1 and VS Code)
 ├── src/BootTime/
 │   ├── BootTime.psd1             Module manifest
@@ -237,6 +238,7 @@ pwsh -NoProfile -File ./build.ps1                    # Check: Analyze + Test (de
 pwsh -NoProfile -File ./build.ps1 Analyze            # manifest check + PSScriptAnalyzer
 pwsh -NoProfile -File ./build.ps1 Test -Output Detailed
 pwsh -NoProfile -File ./build.ps1 Check, Install
+pwsh -NoProfile -File ./build.ps1 Check, Update      # upgrade the installed module to this version
 pwsh -NoProfile -File ./build.ps1 Clean              # delete out/
 ```
 
@@ -244,6 +246,9 @@ pwsh -NoProfile -File ./build.ps1 Clean              # delete out/
   PSScriptAnalyzer on `src`, `tests` and `build.ps1`. Any finding fails the build.
 - **Test** runs every test with code coverage and writes `out/testResults.xml` (NUnit) and
   `out/coverage.xml` (JaCoCo). The build fails on any failed test or when coverage drops below 95 %.
+- **Update** installs the version in `src` next to the installed one, then removes the older installed
+  versions. If nothing is installed it says to run Install; if that version is already installed it does
+  nothing; if a newer version is installed it stops with an error instead of downgrading.
 
 ### Tests
 
