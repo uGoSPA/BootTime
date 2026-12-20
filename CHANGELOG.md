@@ -4,6 +4,21 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 1.2.0 - 2026-12-20
+
+### Added
+
+- `-Version`: prints the BootTime version (for example `boottime version 1.2.0`) and exits without reading
+  any log. `-Help` takes precedence when both are given.
+- `-Help` shows the version in a line under its title, and lists `boottime -Version` among the usages.
+
+### Changed
+
+- `-v` is now declared by the command itself (a hidden `-V` switch that does the same as `-Verbose`). Before,
+  it reached `-Verbose` only as an abbreviation, and once `-Version` existed PowerShell would have read it as
+  `-Version`. `-Verbose` itself is unchanged.
+- README: the syntax line shows that `-Average` can also be given by position, as it always could.
+
 ## 1.1.1 - 2026-12-20
 
 ### Added

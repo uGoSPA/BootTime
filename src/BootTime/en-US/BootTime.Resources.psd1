@@ -53,6 +53,9 @@
         110 = 'Session manager'
     }
     Footnote      = 'Note: items are split at the moment the desktop appeared (boot start + time to desktop). Logon Run-key commands are launched by the desktop shell after the desktop appears, so the "before" list is usually empty; the "after" list only has commands from this boot''s logon (current account), not from later sign-outs/ins or user switches; when the log cannot confirm it, the reason is shown instead of a "none" verdict. "After desktop" is how many seconds after the desktop appeared the command was started; "Took" is how long the logon process took to launch it, not until the app was fully ready. Windows records no start time for each slowdown item: drivers, services, core initialization, prefetching, policy, devices and the session manager belong to the system startup stage before the desktop; apps and background prefetching cannot be placed, so they are listed separately. "Startup apps" is a count of logon startup apps kept by Windows without a list, so it may differ from the number of commands listed.'
+    VersionText   = 'boottime version {0}'
+    # Printed by -h right after the first line of Help.
+    HelpVersion   = 'Version: {0}'
     Help          = @(
         'boottime: show boot duration',
         '',
@@ -63,6 +66,7 @@
         '  boottime -c 5 -a 10   details and average together',
         '  boottime -v           also list each boot''s startup items, split into before/after the desktop appeared (-Verbose)',
         '  boottime -h           show this help (-Help)',
+        '  boottime -Version     show the version',
         '',
         'Columns:',
         '  To desktop: from boot (kernel start) until the desktop appeared',

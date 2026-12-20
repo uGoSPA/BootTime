@@ -27,7 +27,14 @@
     Alias: -a.
 
     .PARAMETER Help
-    Show a short localized usage summary and exit. Alias: -h.
+    Show a short localized usage summary, headed by the module version, and exit. Alias: -h.
+
+    .PARAMETER Version
+    Show the module version and exit. -Help takes precedence.
+
+    .PARAMETER V
+    Short form of -Verbose: also list the startup items. Declared so that -v keeps meaning -Verbose instead of
+    being taken as an abbreviation of -Version.
 
     .EXAMPLE
     boottime
@@ -43,6 +50,11 @@
     boottime -v
 
     The most recent boot with its startup items before and after the desktop appeared.
+
+    .EXAMPLE
+    boottime -Version
+
+    The installed version of BootTime.
 
     .NOTES
     The Diagnostics-Performance record of a boot is written only after the boot finished and the system went
@@ -60,16 +72,29 @@
         [int]$Average,
 
         [Alias('h')]
-        [switch]$Help
+        [switch]$Help,
+
+        [switch]$Version,
+
+        # Without an exact match PowerShell would resolve -v to -Version (it prefers declared parameters over
+        # common ones such as -Verbose), so -v gets its own hidden switch.
+        [Parameter(DontShow)]
+        [switch]$V
     )
 
     # -Verbose is the "show details" switch here; keep inner commands from printing their own VERBOSE lines.
-    $detail = $VerbosePreference -eq 'Continue'
+    $detail = $V.IsPresent -or ($VerbosePreference -eq 'Continue')
     $VerbosePreference = 'SilentlyContinue'
 
     $t = Get-BtText
+    $moduleVersion = $MyInvocation.MyCommand.Module.Version
     if ($Help) {
-        Write-Host ($t.Help -join [Environment]::NewLine)
+        $lines = @($t.Help[0]; ($t.HelpVersion -f $moduleVersion); $t.Help | Select-Object -Skip 1)
+        Write-Host ($lines -join [Environment]::NewLine)
+        return
+    }
+    if ($Version) {
+        Write-Host ($t.VersionText -f $moduleVersion)
         return
     }
 

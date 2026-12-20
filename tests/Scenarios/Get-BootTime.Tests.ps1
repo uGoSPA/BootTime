@@ -46,6 +46,7 @@ BeforeAll {
     $base = Get-BtFakeBase
     $S = $base.Start
     $D = $base.Desktop
+    $ManifestVersion = (Import-PowerShellDataFile -Path (Join-Path $PSScriptRoot '..\..\src\BootTime\BootTime.psd1')).ModuleVersion
 }
 
 Describe 'Get-BootTime parameters' {
@@ -148,11 +149,31 @@ Describe 'Get-BootTime summary in <Culture>' -ForEach $cultures {
         $out.Lines | Should -BeNullOrEmpty
     }
 
-    It '-h prints the help and reads no log' {
-        $out = Invoke-Named history $Culture -Arguments @{ h = $true; Count = 5 }
+    Context 'help and version' {
+        BeforeAll {
+            $helpText = @($T.Help[0]; ($T.HelpVersion -f $ManifestVersion); $T.Help | Select-Object -Skip 1) -join "`n"
+        }
 
-        $out.Text | Should -BeExactly ($T.Help -join "`n")
-        Should -Invoke Get-WinEvent -ModuleName BootTime -Times 0 -Exactly
+        It '-h prints the help with the module version under its title and reads no log' {
+            $out = Invoke-Named history $Culture -Arguments @{ h = $true; Count = 5 }
+
+            $out.Text | Should -BeExactly $helpText
+            Should -Invoke Get-WinEvent -ModuleName BootTime -Times 0 -Exactly
+        }
+
+        It '-Version prints only the module version and reads no log' {
+            $out = Invoke-Named history $Culture -Arguments @{ Version = $true; Count = 5 }
+
+            $out.Lines | Should -Be @($T.VersionText -f $ManifestVersion)
+            $out.Warnings | Should -BeNullOrEmpty
+            Should -Invoke Get-WinEvent -ModuleName BootTime -Times 0 -Exactly
+        }
+
+        It '-h takes precedence over -Version' {
+            $out = Invoke-Named history $Culture -Arguments @{ h = $true; Version = $true }
+
+            $out.Text | Should -BeExactly $helpText
+        }
     }
 }
 
@@ -194,6 +215,12 @@ Describe 'Get-BootTime -Verbose in <Culture>' -ForEach $cultures {
 
         It 'ends with the footnote' {
             $out.Lines[-1] | Should -BeExactly $T.Footnote
+        }
+
+        It 'prints the same with -v as with -Verbose' {
+            $short = Invoke-Named typical $Culture -Arguments @{ v = $true }
+
+            $short.Text | Should -BeExactly $out.Text
         }
     }
 

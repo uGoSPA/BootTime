@@ -78,7 +78,7 @@ new version and removes the older installed versions. Remove it with `./build.ps
 ## Usage
 
 ```text
-Get-BootTime [[-Count] <int>] [-Average <int>] [-Help] [-Verbose]
+Get-BootTime [[-Count] <int>] [[-Average] <int>] [-Help] [-Version] [-Verbose]
 ```
 
 `boottime` is an alias of `Get-BootTime`.
@@ -88,7 +88,8 @@ Get-BootTime [[-Count] <int>] [-Average <int>] [-Help] [-Verbose]
 | `-Count N` | `-c` | List the most recent *N* boots (1–1000). Default: 1. |
 | `-Average N` | `-a` | Add a row with the average of the most recent *N* boots (1–1000). Without `-Count`, only the average row is shown. |
 | `-Verbose` | `-v` | Also list each listed boot's startup items, before and after the desktop appeared. |
-| `-Help` | `-h` | Print a short usage summary in the output language and exit. |
+| `-Help` | `-h` | Print a short usage summary in the output language, with the BootTime version under its title, and exit. |
+| `-Version` | | Print the BootTime version and exit. Reads no log. `-Help` takes precedence. |
 
 ```powershell
 boottime                # the latest boot
@@ -97,6 +98,7 @@ boottime -a 10          # the average of the last 10 boots only
 boottime -c 5 -a 10     # the last 5 boots plus the average of the last 10
 boottime -v             # the latest boot and its startup items
 boottime -c 3 -v        # the last 3 boots, each with its startup items
+boottime -Version       # the installed version, e.g. "boottime version 1.2.0"
 Get-Help Get-BootTime -Full
 ```
 

@@ -75,7 +75,7 @@ PowerShell 7 窗口里直接输入 `boottime` 就能用：第一次用到这个�
 ## 用法
 
 ```text
-Get-BootTime [[-Count] <int>] [-Average <int>] [-Help] [-Verbose]
+Get-BootTime [[-Count] <int>] [[-Average] <int>] [-Help] [-Version] [-Verbose]
 ```
 
 `boottime` 是 `Get-BootTime` 的别名。
@@ -85,7 +85,8 @@ Get-BootTime [[-Count] <int>] [-Average <int>] [-Help] [-Verbose]
 | `-Count N` | `-c` | 列出最近 *N* 次开机（1–1000）。默认 1。 |
 | `-Average N` | `-a` | 加一行最近 *N* 次开机的平均值（1–1000）。不带 `-Count` 时只显示平均值这一行。 |
 | `-Verbose` | `-v` | 同时列出每次开机的启动项，分桌面出现前和出现后。 |
-| `-Help` | `-h` | 用输出语言显示简短用法，然后退出。 |
+| `-Help` | `-h` | 用输出语言显示简短用法（标题下面一行是 BootTime 的版本号），然后退出。 |
+| `-Version` | | 显示 BootTime 的版本号，然后退出。不读任何日志。和 `-Help` 一起用时以 `-Help` 为准。 |
 
 ```powershell
 boottime                # 最近一次开机
@@ -94,6 +95,7 @@ boottime -a 10          # 只显示最近 10 次的平均值
 boottime -c 5 -a 10     # 最近 5 次，加上最近 10 次的平均值
 boottime -v             # 最近一次开机和它的启动项
 boottime -c 3 -v        # 最近 3 次开机，每次都列出启动项
+boottime -Version       # 已安装的版本，例如“boottime 版本 1.2.0”
 Get-Help Get-BootTime -Full
 ```
 
