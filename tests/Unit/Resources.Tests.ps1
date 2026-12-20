@@ -27,7 +27,7 @@ Describe 'Localized text' {
     }
 
     It 'uses the same format placeholders in both languages for <_>' -ForEach @(
-        (Get-BtTestText -Culture en-US).Keys | Where-Object { $_ -notin 'Kinds', 'Help' } | Sort-Object
+        (Get-BtTestText -Culture en-US).Keys | Where-Object { $_ -ne 'Kinds' } | Sort-Object
     ) {
         Get-Placeholder $zh[$_] | Should -Be (Get-Placeholder $en[$_])
     }

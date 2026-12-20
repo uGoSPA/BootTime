@@ -19,17 +19,19 @@ tests/
 │   ├── Parsing.Tests.ps1
 │   ├── Resolve-BtStartup.Tests.ps1
 │   ├── Resources.Tests.ps1
-│   └── SystemAccess.Tests.ps1
+│   ├── SystemAccess.Tests.ps1
+│   └── Update.Tests.ps1
 └── Scenarios/
     └── Get-BootTime.Tests.ps1 Get-BootTime 在每个场景下的端到端测试，中英文各一遍
 ```
 
-- `Unit`：单独测试私有函数（事件解析、命令配对、开机与登录的归属、平均值、表格和段落输出、资源文件）。
+- `Unit`：单独测试私有函数（事件解析、命令配对、开机与登录的归属、平均值、表格和段落输出、资源文件、`-Update` 的下载和安装）。
 - `Scenarios`：在每个假世界里端到端运行 `Get-BootTime`，中英文各一遍。期望的文字取自资源文件，所以测试检查的是
   逻辑和排版，不把任何译文写死。
 
 `src` 里除了四个小接口之外不直接读系统，测试会把这四个都替换掉：`Get-WinEvent`、`Get-BtLastBootTime`、
-`Get-BtFirmwareTime` 和 `Get-BtCurrentUserSid`。
+`Get-BtFirmwareTime` 和 `Get-BtCurrentUserSid`。只有 `-Update` 会联网；它的测试模拟了 `Invoke-RestMethod` 和
+`Invoke-WebRequest`，并安装到临时目录（`$TestDrive`），所以没有任何测试会访问网络或改动真正的模块目录。
 
 ## 运行测试
 

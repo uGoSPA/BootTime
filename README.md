@@ -22,7 +22,8 @@ Average (last 5)           29.3              34.1      63.3          6.6
 - The latest boot, the last *N* boots, and/or the average of the last *N* boots.
 - `-v` lists each boot's startup items, split into **before** and **after the desktop appeared**.
 - English or Chinese output, picked from the Windows display language.
-- Read-only: it only reads event logs, one registry value and one CIM property.
+- Read-only: it only reads event logs, one registry value and one CIM property. The one exception is
+  `-Update`, which downloads the latest release from GitHub and replaces the installed module.
 
 ## Contents
 
@@ -72,13 +73,20 @@ pwsh -NoProfile -File ./build.ps1 Install
 
 This copies `src/BootTime` to your user module folder (`<Documents>\PowerShell\Modules\BootTime\<version>`).
 In any new PowerShell 7 window `boottime` then just works: PowerShell loads the module automatically the
-first time you use the command. To upgrade later, run `git pull` and then `./build.ps1 Update`; it installs the
-new version and removes the older installed versions. Remove it with `./build.ps1 Uninstall`.
+first time you use the command. Remove it with `./build.ps1 Uninstall`.
+
+To upgrade later, run `boottime -Update`. It asks GitHub for the latest release and, if that is newer,
+downloads it, installs it next to the running version, removes the older installed versions and switches the
+current window to the new version. If the download or the install fails, the running version stays as it
+was. `-Update` only works on a copy installed in a module folder (`...\BootTime\<version>`); a module
+imported straight from a clone is left alone. To upgrade from a clone instead, run `git pull` and then
+`./build.ps1 Update` (see [Build tasks](#build-tasks)).
 
 ## Usage
 
 ```text
 Get-BootTime [[-Count] <int>] [[-Average] <int>] [-Help] [-Version] [-Verbose]
+Get-BootTime -Update [-Help] [-Version]
 ```
 
 `boottime` is an alias of `Get-BootTime`.
@@ -88,8 +96,9 @@ Get-BootTime [[-Count] <int>] [[-Average] <int>] [-Help] [-Version] [-Verbose]
 | `-Count N` | `-c` | List the most recent *N* boots (1–1000). Default: 1. |
 | `-Average N` | `-a` | Add a row with the average of the most recent *N* boots (1–1000). Without `-Count`, only the average row is shown. |
 | `-Verbose` | `-v` | Also list each listed boot's startup items, before and after the desktop appeared. |
-| `-Help` | `-h` | Print a short usage summary in the output language, with the BootTime version under its title, and exit. |
+| `-Help` | `-h` | Print a short usage summary in the output language (version, flags, columns and the project link) and exit. |
 | `-Version` | | Print the BootTime version and exit. Reads no log. `-Help` takes precedence. |
+| `-Update` | | Upgrade an installed BootTime to the latest GitHub release (see [Installation](#installation)). Cannot be combined with `-Count`, `-Average` or `-Verbose`; `-Help` and `-Version` take precedence. |
 
 ```powershell
 boottime                # the latest boot
@@ -98,7 +107,8 @@ boottime -a 10          # the average of the last 10 boots only
 boottime -c 5 -a 10     # the last 5 boots plus the average of the last 10
 boottime -v             # the latest boot and its startup items
 boottime -c 3 -v        # the last 3 boots, each with its startup items
-boottime -Version       # the installed version, e.g. "boottime version 1.2.0"
+boottime -Version       # the installed version, e.g. "boottime version 2.0.0"
+boottime -Update        # upgrade to the latest release on GitHub
 Get-Help Get-BootTime -Full
 ```
 
@@ -186,6 +196,7 @@ Background prefetch BgPrefetch                                                 9
 | Logon anchor | `Microsoft-Windows-Shell-Core/Operational`, event 62170 with task `AllLogonTasks` |
 | Run-key commands | the same log, events 9707 (command started) and 9708 (command finished); 9705/9706 mark the start and end of Run-key processing and are ignored |
 | Boot start, BIOS time, current user | `Win32_OperatingSystem`, the `FwPOSTTime` registry value, the current Windows identity |
+| Latest release (`-Update` only) | `https://api.github.com/repos/uGoSPA/BootTime/releases/latest`, then that release's source archive |
 
 To attribute Run-key commands to a boot, `-v` first finds **the boot logon**. That is the 62170 event that
 Explorer writes once per logon, between the boot start and *desktop + logon wait + 30 s*. Only that logon's
@@ -218,7 +229,7 @@ boottime/
 │   ├── BootTime.psd1             Module manifest
 │   ├── BootTime.psm1             Loads Private/ then Public/, strict mode on
 │   ├── Public/Get-BootTime.ps1   The command (help, parameters, output)
-│   ├── Private/                  One function per file: reading, parsing, attribution, table output
+│   ├── Private/                  One function per file: reading, parsing, attribution, table output, update
 │   ├── en-US/                    English text
 │   └── zh-CN/                    Chinese text
 └── tests/                        Pester tests, fake event logs and the scenario harness (see tests/README.md)
@@ -252,7 +263,7 @@ pwsh -NoProfile -File ./build.ps1 Clean              # delete out/
 - **Test** runs every test with code coverage and writes `out/testResults.xml` (NUnit) and
   `out/coverage.xml` (JaCoCo). The build fails on any failed test or when coverage drops below 95 %.
 - **Update** installs the version in `src` next to the installed one, then removes the older installed
-  versions. If nothing is installed it says to run Install; if that version is already installed it does
+  versions. It is for working on a clone; users upgrade with `boottime -Update`. If nothing is installed it says to run Install; if that version is already installed it does
   nothing; if a newer version is installed it stops with an error instead of downgrading.
 
 ### Tests

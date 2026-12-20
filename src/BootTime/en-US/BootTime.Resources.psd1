@@ -53,27 +53,42 @@
         110 = 'Session manager'
     }
     Footnote      = 'Note: items are split at the moment the desktop appeared (boot start + time to desktop). Logon Run-key commands are launched by the desktop shell after the desktop appears, so the "before" list is usually empty; the "after" list only has commands from this boot''s logon (current account), not from later sign-outs/ins or user switches; when the log cannot confirm it, the reason is shown instead of a "none" verdict. "After desktop" is how many seconds after the desktop appeared the command was started; "Took" is how long the logon process took to launch it, not until the app was fully ready. Windows records no start time for each slowdown item: drivers, services, core initialization, prefetching, policy, devices and the session manager belong to the system startup stage before the desktop; apps and background prefetching cannot be placed, so they are listed separately. "Startup apps" is a count of logon startup apps kept by Windows without a list, so it may differ from the number of commands listed.'
-    VersionText   = 'boottime version {0}'
-    # Printed by -h right after the first line of Help.
-    HelpVersion   = 'Version: {0}'
+    VersionText     = 'boottime version {0}'
+    UpdNotInstalled = 'This boottime is loaded from {0}, which is not an installed copy, so it was not changed. To update a git working copy, run git pull in it.'
+    UpdChecking     = 'Checking the latest release of {0} on GitHub...'
+    UpdCheckFailed  = 'Could not get the latest release from GitHub: {0}'
+    UpdBadTag       = 'The latest release is tagged {0}, which is not a version number; nothing was changed.'
+    UpdUpToDate     = 'boottime {0} is up to date (latest release: {1}).'
+    UpdDownloading  = 'Downloading and installing boottime {0}...'
+    UpdBadPackage   = 'release {0} does not contain BootTime {1}'
+    UpdFailed       = 'Update failed: {0}. boottime {1} is still installed.'
+    UpdOldLeft      = 'Could not remove the old version at {0}: {1}'
+    UpdDone         = 'Updated boottime {0} to {1}.'
+    UpdReloadFailed = 'Could not switch this window to the new version ({0}). Open a new PowerShell window to use it.'
+    # {0} is the module version, {1} the project link.
     Help          = @(
-        'boottime: show boot duration',
+        'Usage: boottime [flags]',
         '',
-        'Usage:',
-        '  boottime              last boot',
-        '  boottime -c 5         details of the last 5 boots (-Count)',
-        '  boottime -a 10        average of the last 10 boots (-Average; without -c only the average is shown)',
-        '  boottime -c 5 -a 10   details and average together',
-        '  boottime -v           also list each boot''s startup items, split into before/after the desktop appeared (-Verbose)',
-        '  boottime -h           show this help (-Help)',
-        '  boottime -Version     show the version',
+        'BootTime v{0}: shows how long Windows took to boot, read from the built-in event logs.',
+        '',
+        'Flags:',
+        '  -c, -Count <N>      List the last N boots (1-1000, default 1).',
+        '  -a, -Average <N>    Add the average of the last N boots (1-1000); without -c only the average is shown.',
+        '  -v, -Verbose        Also list each boot''s startup items, before and after the desktop appeared.',
+        '  -h, -Help           Show this help.',
+        '      -Version        Display the version of boottime.',
+        '',
+        'Maintenance:',
+        '      -Update         Upgrade boottime to the latest release on GitHub.',
         '',
         'Columns:',
-        '  To desktop: from boot (kernel start) until the desktop appeared',
-        '  After desktop: from the desktop appearing until the system settles to idle',
-        '  Total: the two added together',
-        '  Startup apps: number of logon startup apps counted by Windows (no list is kept)',
+        '  To desktop          From boot (kernel start) until the desktop appeared.',
+        '  After desktop       From the desktop appearing until the system settles to idle.',
+        '  Total               The two added together.',
+        '  Startup apps        Number of logon startup apps counted by Windows (no list is kept).',
         '',
-        '-c and -a accept 1 to 1000; -v can be combined with the other options.'
+        'Run "Get-Help Get-BootTime -Full" for more information.',
+        '',
+        'Additional help available at {1}'
     )
 }

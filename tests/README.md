@@ -20,18 +20,21 @@ tests/
 │   ├── Parsing.Tests.ps1
 │   ├── Resolve-BtStartup.Tests.ps1
 │   ├── Resources.Tests.ps1
-│   └── SystemAccess.Tests.ps1
+│   ├── SystemAccess.Tests.ps1
+│   └── Update.Tests.ps1
 └── Scenarios/
     └── Get-BootTime.Tests.ps1 End-to-end tests of Get-BootTime on every scenario, in both languages
 ```
 
 - `Unit`: the private functions in isolation (event parsing, command pairing, boot/logon attribution,
-  averages, table and section output, resource files).
+  averages, table and section output, resource files, the `-Update` download and install).
 - `Scenarios`: `Get-BootTime` end to end on each fake world, in both English and Chinese. The expected text
   comes from the resource files, so the tests check logic and layout without hard-coding a translation.
 
 Nothing in `src` reads the system directly except four small seams, and the tests replace each of them:
-`Get-WinEvent`, `Get-BtLastBootTime`, `Get-BtFirmwareTime` and `Get-BtCurrentUserSid`.
+`Get-WinEvent`, `Get-BtLastBootTime`, `Get-BtFirmwareTime` and `Get-BtCurrentUserSid`. `-Update` is the
+only code that goes online; its tests mock `Invoke-RestMethod` and `Invoke-WebRequest` and install into a
+temporary folder (`$TestDrive`), so no test touches the network or the real module folder.
 
 ## Running the tests
 

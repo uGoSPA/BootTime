@@ -4,6 +4,24 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 2.0.0 - 2026-12-20
+
+### Added
+
+- `-Update`: upgrades an installed BootTime to the latest release on GitHub. It downloads the release's
+  source archive, installs the module next to the running version, removes the older installed versions and
+  switches the current window to the new version. A failed download or a bad package leaves the running
+  version in place. A copy that is not installed in a module folder, such as a clone, is left alone.
+
+### Changed
+
+- `-Help` has a new layout, modeled on `nvm --help`: a usage line, the version and a one-line description,
+  then `Flags`, `Maintenance` (`-Update`) and `Columns`, and at the end the project link. The separate
+  version line (`HelpVersion`) is gone.
+- `-Count`, `-Average` and `-v` belong to the default parameter set, and `-Update` to its own, so `-Update`
+  cannot be combined with them (PowerShell reports `AmbiguousParameterSet`). Existing commands are unaffected.
+- README: upgrading is now `boottime -Update`; `git pull` with `./build.ps1 Update` remains for a clone.
+
 ## 1.2.0 - 2026-12-20
 
 ### Added

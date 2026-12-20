@@ -46,7 +46,9 @@ BeforeAll {
     $base = Get-BtFakeBase
     $S = $base.Start
     $D = $base.Desktop
-    $ManifestVersion = (Import-PowerShellDataFile -Path (Join-Path $PSScriptRoot '..\..\src\BootTime\BootTime.psd1')).ModuleVersion
+    $ManifestData = Import-PowerShellDataFile -Path (Join-Path $PSScriptRoot '..\..\src\BootTime\BootTime.psd1')
+    $ManifestVersion = $ManifestData.ModuleVersion
+    $ProjectUri = $ManifestData.PrivateData.PSData.ProjectUri
 }
 
 Describe 'Get-BootTime parameters' {
@@ -56,6 +58,14 @@ Describe 'Get-BootTime parameters' {
         @{ Label = '-Average 0'; Arguments = @{ Average = 0 } }
     ) {
         { Get-BootTime @Arguments } | Should -Throw -ErrorId 'ParameterArgumentValidationError,Get-BootTime'
+    }
+
+    It 'does not combine -Update with <Label>' -ForEach @(
+        @{ Label = '-Count'; Arguments = @{ Update = $true; Count = 3 } }
+        @{ Label = '-Average'; Arguments = @{ Update = $true; Average = 3 } }
+        @{ Label = '-v'; Arguments = @{ Update = $true; v = $true } }
+    ) {
+        { Get-BootTime @Arguments } | Should -Throw -ErrorId 'AmbiguousParameterSet,Get-BootTime'
     }
 }
 
@@ -151,13 +161,15 @@ Describe 'Get-BootTime summary in <Culture>' -ForEach $cultures {
 
     Context 'help and version' {
         BeforeAll {
-            $helpText = @($T.Help[0]; ($T.HelpVersion -f $ManifestVersion); $T.Help | Select-Object -Skip 1) -join "`n"
+            $helpText = ($T.Help -join "`n") -f $ManifestVersion, $ProjectUri
         }
 
-        It '-h prints the help with the module version under its title and reads no log' {
+        It '-h prints the help with the module version and the project link, and reads no log' {
             $out = Invoke-Named history $Culture -Arguments @{ h = $true; Count = 5 }
 
             $out.Text | Should -BeExactly $helpText
+            $out.Text | Should -Match ('v' + [regex]::Escape($ManifestVersion))
+            $out.Text | Should -Match ([regex]::Escape($ProjectUri))
             Should -Invoke Get-WinEvent -ModuleName BootTime -Times 0 -Exactly
         }
 
@@ -173,6 +185,53 @@ Describe 'Get-BootTime summary in <Culture>' -ForEach $cultures {
             $out = Invoke-Named history $Culture -Arguments @{ h = $true; Version = $true }
 
             $out.Text | Should -BeExactly $helpText
+        }
+    }
+
+    Context '-Update' {
+        It 'hands over to the updater with the running version, its folder and the repository, and reads no log' {
+            Mock -ModuleName BootTime -CommandName Invoke-BtUpdate -MockWith { }
+
+            $out = Invoke-Named history $Culture -Arguments @{ Update = $true }
+
+            Should -Invoke Invoke-BtUpdate -ModuleName BootTime -Times 1 -Exactly -ParameterFilter {
+                $CurrentVersion -eq [version]$ManifestVersion -and $Repository -eq 'uGoSPA/BootTime' -and
+                $ModuleBase -eq (Get-Module BootTime).ModuleBase -and $Text.UpdDone -eq $T.UpdDone
+            }
+            Should -Invoke Get-WinEvent -ModuleName BootTime -Times 0 -Exactly
+            $out.Warnings | Should -BeNullOrEmpty
+        }
+
+        It 'switches the session to the new version after installing it' {
+            Mock -ModuleName BootTime -CommandName Invoke-BtUpdate -MockWith { 'X:\Modules\BootTime\9.0.0\BootTime.psd1' }
+            Mock -ModuleName BootTime -CommandName Import-Module -MockWith { }
+            Mock -ModuleName BootTime -CommandName Remove-Module -MockWith { }
+
+            $out = Invoke-Named history $Culture -Arguments @{ Update = $true }
+
+            Should -Invoke Import-Module -ModuleName BootTime -Times 1 -Exactly -ParameterFilter { $Name -eq 'X:\Modules\BootTime\9.0.0\BootTime.psd1' -and $Global }
+            Should -Invoke Remove-Module -ModuleName BootTime -Times 1 -Exactly -ParameterFilter { $ModuleInfo.Name -eq 'BootTime' }
+            $out.Warnings | Should -BeNullOrEmpty
+        }
+
+        It 'says to open a new window when the session cannot switch to the new version' {
+            Mock -ModuleName BootTime -CommandName Invoke-BtUpdate -MockWith { 'X:\Modules\BootTime\9.0.0\BootTime.psd1' }
+            Mock -ModuleName BootTime -CommandName Import-Module -MockWith { throw 'cannot load' }
+            Mock -ModuleName BootTime -CommandName Remove-Module -MockWith { }
+
+            $out = Invoke-Named history $Culture -Arguments @{ Update = $true }
+
+            $out.Warnings | Should -Be @($T.UpdReloadFailed -f 'cannot load')
+            Should -Invoke Remove-Module -ModuleName BootTime -Times 0 -Exactly
+        }
+
+        It 'leaves the session alone when nothing was installed' {
+            Mock -ModuleName BootTime -CommandName Invoke-BtUpdate -MockWith { }
+            Mock -ModuleName BootTime -CommandName Import-Module -MockWith { }
+
+            $null = Invoke-Named history $Culture -Arguments @{ Update = $true }
+
+            Should -Invoke Import-Module -ModuleName BootTime -Times 0 -Exactly
         }
     }
 }

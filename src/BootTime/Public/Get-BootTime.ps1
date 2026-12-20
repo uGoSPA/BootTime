@@ -27,10 +27,16 @@
     Alias: -a.
 
     .PARAMETER Help
-    Show a short localized usage summary, headed by the module version, and exit. Alias: -h.
+    Show a short localized usage summary, with the module version and the project link, and exit. Alias: -h.
 
     .PARAMETER Version
     Show the module version and exit. -Help takes precedence.
+
+    .PARAMETER Update
+    Upgrade an installed BootTime to the latest release on GitHub: download it, install it beside the running
+    version, remove the older installed versions and switch the current session to the new version. A copy
+    loaded from anywhere other than <module folder>\BootTime\<version> (such as a git working copy) is left
+    alone. Cannot be combined with -Count, -Average or -v; -Help and -Version take precedence.
 
     .PARAMETER V
     Short form of -Verbose: also list the startup items. Declared so that -v keeps meaning -Verbose instead of
@@ -56,17 +62,24 @@
 
     The installed version of BootTime.
 
+    .EXAMPLE
+    boottime -Update
+
+    Upgrade the installed BootTime to the latest release.
+
     .NOTES
     The Diagnostics-Performance record of a boot is written only after the boot finished and the system went
     idle; until then the command notes that the current boot is not recorded yet.
     #>
-    [CmdletBinding()]
+    [CmdletBinding(DefaultParameterSetName = 'Show')]
     [Alias('boottime')]
     param(
+        [Parameter(ParameterSetName = 'Show', Position = 0)]
         [Alias('c')]
         [ValidateRange(1, 1000)]
         [int]$Count = 1,
 
+        [Parameter(ParameterSetName = 'Show', Position = 1)]
         [Alias('a')]
         [ValidateRange(1, 1000)]
         [int]$Average,
@@ -76,9 +89,12 @@
 
         [switch]$Version,
 
+        [Parameter(ParameterSetName = 'Update', Mandatory)]
+        [switch]$Update,
+
         # Without an exact match PowerShell would resolve -v to -Version (it prefers declared parameters over
         # common ones such as -Verbose), so -v gets its own hidden switch.
-        [Parameter(DontShow)]
+        [Parameter(ParameterSetName = 'Show', DontShow)]
         [switch]$V
     )
 
@@ -87,14 +103,28 @@
     $VerbosePreference = 'SilentlyContinue'
 
     $t = Get-BtText
-    $moduleVersion = $MyInvocation.MyCommand.Module.Version
+    $module = $MyInvocation.MyCommand.Module
     if ($Help) {
-        $lines = @($t.Help[0]; ($t.HelpVersion -f $moduleVersion); $t.Help | Select-Object -Skip 1)
-        Write-Host ($lines -join [Environment]::NewLine)
+        Write-Host (($t.Help -join [Environment]::NewLine) -f $module.Version, $module.ProjectUri)
         return
     }
     if ($Version) {
-        Write-Host ($t.VersionText -f $moduleVersion)
+        Write-Host ($t.VersionText -f $module.Version)
+        return
+    }
+    if ($Update) {
+        $manifest = Invoke-BtUpdate -Text $t -CurrentVersion $module.Version -ModuleBase $module.ModuleBase `
+            -Repository $module.ProjectUri.AbsolutePath.Trim('/')
+        if ($manifest) {
+            # The running version's files are gone now, so move this session over to the new version.
+            try {
+                Import-Module -Name $manifest -Global -Force -ErrorAction Stop
+                Remove-Module -ModuleInfo $module -Force -ErrorAction Stop
+            }
+            catch {
+                Write-Warning ($t.UpdReloadFailed -f $_.Exception.Message)
+            }
+        }
         return
     }
 

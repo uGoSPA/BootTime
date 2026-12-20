@@ -21,7 +21,7 @@ PS> boottime -c 3 -a 5
 - 最近一次开机、最近 *N* 次开机，以及（或）最近 *N* 次的平均值。
 - `-v` 列出每次开机的启动项，按 **桌面出现前** 和 **桌面出现后** 分开。
 - 根据 Windows 显示语言输出中文或英文。
-- 只读：只读取事件日志、一个注册表值和一个 CIM 属性。
+- 只读：只读取事件日志、一个注册表值和一个 CIM 属性。唯一的例外是 `-Update`：它从 GitHub 下载最新版本并替换已安装的模块。
 
 ## 目录
 
@@ -69,13 +69,18 @@ pwsh -NoProfile -File ./build.ps1 Install
 
 它把 `src/BootTime` 复制到你的用户模块目录（`<文档>\PowerShell\Modules\BootTime\<版本>`）。之后在任何新开的
 PowerShell 7 窗口里直接输入 `boottime` 就能用：第一次用到这个命令时 PowerShell 会自动加载模块。
-以后要升级，先 `git pull`，再运行 `./build.ps1 Update`：它安装新版本，并删掉已安装的旧版本。
 用 `./build.ps1 Uninstall` 卸载。
+
+以后要升级，运行 `boottime -Update`。它向 GitHub 查询最新版本；如果比当前版本新，就下载下来装到正在运行的版本旁边，
+再删掉已安装的旧版本，并把当前窗口切换到新版本。下载或安装失败时，正在运行的版本保持原样。`-Update` 只处理装在模块目录
+（`...\BootTime\<版本>`）里的副本；直接从克隆目录导入的模块不会被改动。要从克隆目录升级，先 `git pull`，再运行
+`./build.ps1 Update`（见[构建任务](#构建任务)）。
 
 ## 用法
 
 ```text
 Get-BootTime [[-Count] <int>] [[-Average] <int>] [-Help] [-Version] [-Verbose]
+Get-BootTime -Update [-Help] [-Version]
 ```
 
 `boottime` 是 `Get-BootTime` 的别名。
@@ -85,8 +90,9 @@ Get-BootTime [[-Count] <int>] [[-Average] <int>] [-Help] [-Version] [-Verbose]
 | `-Count N` | `-c` | 列出最近 *N* 次开机（1–1000）。默认 1。 |
 | `-Average N` | `-a` | 加一行最近 *N* 次开机的平均值（1–1000）。不带 `-Count` 时只显示平均值这一行。 |
 | `-Verbose` | `-v` | 同时列出每次开机的启动项，分桌面出现前和出现后。 |
-| `-Help` | `-h` | 用输出语言显示简短用法（标题下面一行是 BootTime 的版本号），然后退出。 |
+| `-Help` | `-h` | 用输出语言显示简短用法（版本号、参数、表格各列和项目链接），然后退出。 |
 | `-Version` | | 显示 BootTime 的版本号，然后退出。不读任何日志。和 `-Help` 一起用时以 `-Help` 为准。 |
+| `-Update` | | 把已安装的 BootTime 升级到 GitHub 上的最新版本（见[安装](#安装)）。不能和 `-Count`、`-Average`、`-Verbose` 一起用；和 `-Help`、`-Version` 一起用时以后两者为准。 |
 
 ```powershell
 boottime                # 最近一次开机
@@ -95,7 +101,8 @@ boottime -a 10          # 只显示最近 10 次的平均值
 boottime -c 5 -a 10     # 最近 5 次，加上最近 10 次的平均值
 boottime -v             # 最近一次开机和它的启动项
 boottime -c 3 -v        # 最近 3 次开机，每次都列出启动项
-boottime -Version       # 已安装的版本，例如“boottime 版本 1.2.0”
+boottime -Version       # 已安装的版本，例如“boottime 版本 2.0.0”
+boottime -Update        # 升级到 GitHub 上的最新版本
 Get-Help Get-BootTime -Full
 ```
 
@@ -174,6 +181,7 @@ vgtray.exe                                                                0.6   
 | 登录锚点 | `Microsoft-Windows-Shell-Core/Operational`，任务为 `AllLogonTasks` 的事件 62170 |
 | Run 项命令 | 同一日志，事件 9707（命令开始）和 9708（命令完成）；9705/9706 标记 Run 项处理的开始和结束，忽略 |
 | 开机时刻、BIOS 用时、当前用户 | `Win32_OperatingSystem`、注册表值 `FwPOSTTime`、当前 Windows 身份 |
+| 最新版本（只有 `-Update` 用到） | `https://api.github.com/repos/uGoSPA/BootTime/releases/latest`，然后是该版本的源码压缩包 |
 
 为了把 Run 项命令归到某次开机，`-v` 先找出 **开机那次登录**：Explorer 每次登录写一条 62170 事件，它必须落在开机
 时刻与“桌面出现 + 登录等待时间 + 30 秒”之间。只有这次登录的事件才算：同一账户，从这次登录到这个账户的下一次登录
@@ -201,7 +209,7 @@ boottime/
 │   ├── BootTime.psd1             模块清单
 │   ├── BootTime.psm1             先加载 Private/ 再加载 Public/，开启严格模式
 │   ├── Public/Get-BootTime.ps1   命令本身（帮助、参数、输出）
-│   ├── Private/                  每个文件一个函数：读取、解析、归属判断、表格输出
+│   ├── Private/                  每个文件一个函数：读取、解析、归属判断、表格输出、升级
 │   ├── en-US/                    英文文本
 │   └── zh-CN/                    中文文本
 └── tests/                        Pester 测试、假事件日志和场景 Harness（见 tests/README.zh-CN.md）
@@ -234,7 +242,8 @@ pwsh -NoProfile -File ./build.ps1 Clean              # 删除 out/
   `build.ps1` 运行 PSScriptAnalyzer。有任何问题构建就失败。
 - **Test** 带代码覆盖率运行全部测试，输出 `out/testResults.xml`（NUnit）和 `out/coverage.xml`（JaCoCo）。
   有测试失败或覆盖率低于 95 % 时构建失败。
-- **Update** 先把 `src` 里的版本装到已安装版本的旁边，再删掉已安装的旧版本。没有安装时提示先运行 Install；
+- **Update** 先把 `src` 里的版本装到已安装版本的旁边，再删掉已安装的旧版本。它用于在克隆目录里开发；普通用户用
+  `boottime -Update` 升级。没有安装时提示先运行 Install；
   已经装了这个版本时什么也不做；装的是更新的版本时报错停止，不会降级。
 
 ### 测试
