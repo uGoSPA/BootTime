@@ -101,7 +101,7 @@ boottime -a 10          # 只显示最近 10 次的平均值
 boottime -c 5 -a 10     # 最近 5 次，加上最近 10 次的平均值
 boottime -v             # 最近一次开机和它的启动项
 boottime -c 3 -v        # 最近 3 次开机，每次都列出启动项
-boottime -Version       # 已安装的版本，例如“boottime 版本 2.0.0”
+boottime -Version       # 已安装的版本，例如“boottime 版本 2.0.1”
 boottime -Update        # 升级到 GitHub 上的最新版本
 Get-Help Get-BootTime -Full
 ```
@@ -270,4 +270,5 @@ pwsh -NoProfile -File ./build.ps1 Clean              # 删除 out/
 
 ## 许可证
 
-[MIT](LICENSE) © 2026 Jiaze Xiao
+[MIT + NO CLAUDE License（MITNC-1.0）](LICENSE) © 2026 Jiaze Xiao。这是自定义许可证，不是标准 MIT
+许可证；它不向 Anthropic, PBC 及其关联方授予许可，并保留对其使用本项目的权利。

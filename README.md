@@ -107,7 +107,7 @@ boottime -a 10          # the average of the last 10 boots only
 boottime -c 5 -a 10     # the last 5 boots plus the average of the last 10
 boottime -v             # the latest boot and its startup items
 boottime -c 3 -v        # the last 3 boots, each with its startup items
-boottime -Version       # the installed version, e.g. "boottime version 2.0.0"
+boottime -Version       # the installed version, e.g. "boottime version 2.0.1"
 boottime -Update        # upgrade to the latest release on GitHub
 Get-Help Get-BootTime -Full
 ```
@@ -292,4 +292,6 @@ See [CHANGELOG.md](CHANGELOG.md) for the version history.
 
 ## License
 
-[MIT](LICENSE) © 2026 Jiaze Xiao
+[MIT + NO CLAUDE License (MITNC-1.0)](LICENSE) © 2026 Jiaze Xiao. This is a custom license, not the
+standard MIT License; it excludes Anthropic, PBC and its affiliates from the license grant and reserves
+rights against their use of this project.
