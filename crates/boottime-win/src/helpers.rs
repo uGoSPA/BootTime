@@ -1,0 +1,443 @@
+//! OS-agnostic helpers for Windows telemetry formats, SDDL ACL descriptors, `StartupApproved`
+//! binary blobs, task/service classification, and `wevtutil` output parsing.
+//!
+//! Everything in this module compiles and is unit-tested on both Linux and Windows.
+
+use std::path::PathBuf;
+
+use boottime_core::{ControlCapability, ReadStatus, StartupSourceKind, StartupState, StartupTier};
+use chrono::{DateTime, Utc};
+
+/// Number of 100-nanosecond intervals between the Windows FILETIME epoch (`1601-01-01T00:00:00Z`)
+/// and the Unix epoch (`1970-01-01T00:00:00Z`).
+const FILETIME_UNIX_EPOCH_TICKS: i64 = 116_444_736_000_000_000;
+
+/// Decodes a Windows `StartupApproved` `REG_BINARY` value into a [`StartupState`].
+///
+/// Windows stores a 12-byte blob (4-byte flags + 8-byte little-endian FILETIME when disabled) under
+/// `Explorer\StartupApproved\{Run,Run32,StartupFolder}`. Empty blobs or a leading `0x00` byte are
+/// treated as [`StartupState::Unknown`]. For non-zero first bytes, bit 0 indicates disabled state
+/// (e.g. `0x02`/`0x06` → `Enabled`, `0x03`/`0x07` → `Disabled`).
+pub fn decode_startup_approved(bytes: &[u8]) -> StartupState {
+    let Some(&first) = bytes.first() else {
+        return StartupState::Unknown;
+    };
+    if first == 0x00 {
+        return StartupState::Unknown;
+    }
+    if first & 0x01 == 0 {
+        StartupState::Enabled
+    } else {
+        StartupState::Disabled
+    }
+}
+
+/// Encodes a Windows 12-byte `StartupApproved` `REG_BINARY` value.
+///
+/// - `enabled = true`: byte 0 is `0x02`, remaining bytes are `0x00`.
+/// - `enabled = false`: byte 0 is `0x03`, bytes `1..4` are `0x00`, and bytes `4..12` contain
+///   `timestamp_filetime` in little-endian byte order.
+pub fn encode_startup_approved(enabled: bool, timestamp_filetime: u64) -> [u8; 12] {
+    let mut buf = [0u8; 12];
+    if enabled {
+        buf[0] = 0x02;
+    } else {
+        buf[0] = 0x03;
+        buf[4..12].copy_from_slice(&timestamp_filetime.to_le_bytes());
+    }
+    buf
+}
+
+/// Converts a UTC timestamp into a Windows FILETIME value (100-ns ticks since 1601-01-01 UTC).
+///
+/// Timestamps prior to the Windows epoch saturate to `0`.
+pub fn unix_to_filetime(dt: DateTime<Utc>) -> u64 {
+    let secs = dt.timestamp();
+    let nanos = i64::from(dt.timestamp_subsec_nanos());
+    let ticks_since_unix = secs.saturating_mul(10_000_000).saturating_add(nanos / 100);
+    let filetime = ticks_since_unix.saturating_add(FILETIME_UNIX_EPOCH_TICKS);
+    if filetime <= 0 {
+        0
+    } else {
+        filetime as u64
+    }
+}
+
+/// Checks whether the DACL section of an SDDL string contains an allow ACE granting read access
+/// (`0x1` or equivalent generic/file read rights such as `GR`/`GA`/`FR`/`FA`) to `sid`.
+///
+/// Matching is case-insensitive and ignores SACL (`S:`) entries and non-allow ACEs.
+pub fn sddl_has_read_ace(sddl: &str, sid: &str) -> bool {
+    let target_sid = sid.trim();
+    if target_sid.is_empty() {
+        return false;
+    }
+
+    let Some(dacl) = extract_dacl_section(sddl) else {
+        return false;
+    };
+
+    for ace in iter_aces(dacl) {
+        let parts: Vec<&str> = ace.split(';').collect();
+        if parts.len() != 6 {
+            continue;
+        }
+        let ace_type = parts[0].trim();
+        let rights = parts[2].trim();
+        let ace_sid = parts[5].trim();
+
+        if !ace_type.eq_ignore_ascii_case("A") {
+            continue;
+        }
+        if !ace_sid.eq_ignore_ascii_case(target_sid) {
+            continue;
+        }
+        if rights_grant_read(rights) {
+            return true;
+        }
+    }
+
+    false
+}
+
+/// Idempotently appends `(A;;0x1;;;<sid>)` to the DACL of an SDDL string before any `S:` SACL
+/// section, preserving existing SDDL components intact.
+///
+/// If `sddl_has_read_ace(sddl, sid)` is already `true`, returns `sddl` unchanged.
+pub fn sddl_append_read_ace(sddl: &str, sid: &str) -> String {
+    let trimmed_sid = sid.trim();
+    if trimmed_sid.is_empty() || sddl_has_read_ace(sddl, trimmed_sid) {
+        return sddl.to_string();
+    }
+
+    let ace = format!("(A;;0x1;;;{trimmed_sid})");
+    let sacl_idx = find_section_marker(sddl, "S:");
+    let dacl_idx = find_section_marker(sddl, "D:");
+
+    match (dacl_idx, sacl_idx) {
+        (Some(_), Some(s_pos)) => {
+            let mut out = String::with_capacity(sddl.len() + ace.len());
+            out.push_str(&sddl[..s_pos]);
+            out.push_str(&ace);
+            out.push_str(&sddl[s_pos..]);
+            out
+        }
+        (Some(_), None) => {
+            let mut out = String::with_capacity(sddl.len() + ace.len());
+            out.push_str(sddl);
+            out.push_str(&ace);
+            out
+        }
+        (None, Some(s_pos)) => {
+            let mut out = String::with_capacity(sddl.len() + 2 + ace.len());
+            out.push_str(&sddl[..s_pos]);
+            out.push_str("D:");
+            out.push_str(&ace);
+            out.push_str(&sddl[s_pos..]);
+            out
+        }
+        (None, None) => {
+            let mut out = String::with_capacity(sddl.len() + 2 + ace.len());
+            out.push_str(sddl);
+            out.push_str("D:");
+            out.push_str(&ace);
+            out
+        }
+    }
+}
+
+/// Returns the default backup file path used to store the original event-log SDDL before granting
+/// read-only access.
+///
+/// - Windows: `%LOCALAPPDATA%\BootTime\eventlog-acl-backup.txt`
+/// - Non-Windows: `$XDG_DATA_HOME/boottime/eventlog-acl-backup.txt` or
+///   `$HOME/.local/share/boottime/eventlog-acl-backup.txt`
+pub fn default_acl_backup_path() -> PathBuf {
+    let local_appdata = std::env::var("LOCALAPPDATA").ok();
+    let user_profile = std::env::var("USERPROFILE").ok();
+    let xdg_data_home = std::env::var("XDG_DATA_HOME").ok();
+    let home = std::env::var("HOME").ok();
+    resolve_acl_backup_path(
+        cfg!(windows),
+        local_appdata.as_deref(),
+        user_profile.as_deref(),
+        xdg_data_home.as_deref(),
+        home.as_deref(),
+    )
+}
+
+/// Pure helper that resolves the ACL backup path from explicit environment values.
+pub fn resolve_acl_backup_path(
+    is_windows: bool,
+    local_appdata: Option<&str>,
+    user_profile: Option<&str>,
+    xdg_data_home: Option<&str>,
+    home: Option<&str>,
+) -> PathBuf {
+    fn non_empty(v: Option<&str>) -> Option<&str> {
+        v.map(str::trim).filter(|s| !s.is_empty())
+    }
+
+    if is_windows {
+        if let Some(dir) = non_empty(local_appdata) {
+            return PathBuf::from(dir)
+                .join("BootTime")
+                .join("eventlog-acl-backup.txt");
+        }
+        if let Some(profile) = non_empty(user_profile) {
+            return PathBuf::from(profile)
+                .join("AppData")
+                .join("Local")
+                .join("BootTime")
+                .join("eventlog-acl-backup.txt");
+        }
+        PathBuf::from("BootTime").join("eventlog-acl-backup.txt")
+    } else {
+        if let Some(xdg) = non_empty(xdg_data_home) {
+            return PathBuf::from(xdg)
+                .join("boottime")
+                .join("eventlog-acl-backup.txt");
+        }
+        if let Some(home_dir) = non_empty(home) {
+            return PathBuf::from(home_dir)
+                .join(".local")
+                .join("share")
+                .join("boottime")
+                .join("eventlog-acl-backup.txt");
+        }
+        PathBuf::from(".local")
+            .join("share")
+            .join("boottime")
+            .join("eventlog-acl-backup.txt")
+    }
+}
+
+/// Classifies a Windows event-log command or PowerShell error message into a [`ReadStatus`].
+pub fn classify_win_event_error(message: &str) -> ReadStatus {
+    let lower = message.to_ascii_lowercase();
+    if lower.contains("no events were found") || lower.contains("nomatchingeventsfound") {
+        ReadStatus::Empty
+    } else if lower.contains("unauthorizedaccessexception")
+        || lower.contains("access is denied")
+        || lower.contains("error 5")
+        || lower.contains("privilege is not held")
+    {
+        ReadStatus::AccessDenied
+    } else {
+        ReadStatus::Error
+    }
+}
+
+/// Returns `true` when `folder_path` belongs to the Windows built-in `\Microsoft\Windows\*`
+/// scheduled task hierarchy.
+pub fn is_system_task_folder(folder_path: &str) -> bool {
+    let normalized = folder_path.trim().replace('/', "\\");
+    if normalized.is_empty() {
+        return false;
+    }
+    let rooted = if normalized.starts_with('\\') {
+        normalized
+    } else {
+        format!("\\{normalized}")
+    };
+    let lower = rooted.to_ascii_lowercase();
+    let trimmed = lower.trim_end_matches('\\');
+    trimmed == "\\microsoft\\windows" || trimmed.starts_with("\\microsoft\\windows\\")
+}
+
+/// Maps a registry startup source kind to its ADR-0004 scan tier.
+pub fn parse_registry_run_source_tier(source_kind: StartupSourceKind) -> StartupTier {
+    match source_kind {
+        StartupSourceKind::AdvancedAutorun => StartupTier::Advanced,
+        StartupSourceKind::RegistryRun
+        | StartupSourceKind::RegistryRunOnce
+        | StartupSourceKind::RegistryPolicyRun
+        | StartupSourceKind::StartupFolder
+        | StartupSourceKind::MsixStartupTask
+        | StartupSourceKind::ScheduledTask
+        | StartupSourceKind::WindowsService => StartupTier::Default,
+    }
+}
+
+/// Converts a Windows Service Control Manager `Start` value (`SERVICE_*_START`) and its
+/// `DelayedAutostart` flag into `(StartupState, is_delayed_auto)`.
+///
+/// - `0` (`SERVICE_BOOT_START`) / `1` (`SERVICE_SYSTEM_START`) → `(Enabled, false)`
+/// - `2` (`SERVICE_AUTO_START`) → `(Enabled, delayed)`
+/// - `4` (`SERVICE_DISABLED`) → `(Disabled, false)`
+/// - `3` (`SERVICE_DEMAND_START` / Manual) or unrecognized values → `(Unknown, false)`
+pub fn parse_service_start_type(start_type: u32, delayed: bool) -> (StartupState, bool) {
+    match start_type {
+        0 | 1 => (StartupState::Enabled, false),
+        2 => (StartupState::Enabled, delayed),
+        4 => (StartupState::Disabled, false),
+        _ => (StartupState::Unknown, false),
+    }
+}
+
+/// Returns `true` only for startup capabilities that BootTime permits toggling (ADR-0004).
+pub fn can_toggle_capability(capability: ControlCapability) -> bool {
+    matches!(
+        capability,
+        ControlCapability::Toggleable | ControlCapability::ElevationRequired
+    )
+}
+
+/// Splits concatenated `<Event ...>...</Event>` XML documents emitted by `wevtutil qe /f:xml`
+/// (with or without a surrounding `<Events>` element).
+pub fn split_event_xml_documents(raw: &str) -> Vec<&str> {
+    let mut docs = Vec::new();
+    let mut cursor = 0;
+
+    while let Some(rel_start) = find_event_open_tag(&raw[cursor..]) {
+        let start = cursor + rel_start;
+        let search_from = start;
+        let Some(rel_end) = raw[search_from..].find("</Event>") else {
+            break;
+        };
+        let end = search_from + rel_end + "</Event>".len();
+        docs.push(&raw[start..end]);
+        cursor = end;
+    }
+
+    docs
+}
+
+/// Extracts the `channelAccess` SDDL string from `wevtutil gl <channel>` stdout.
+pub fn extract_sddl_from_wevtutil_gl(output: &str) -> Option<String> {
+    for line in output.lines() {
+        let trimmed = line.trim();
+        if let Some((key, value)) = trimmed.split_once(':') {
+            if key.trim().eq_ignore_ascii_case("channelAccess") {
+                let sddl = value.trim();
+                if !sddl.is_empty() {
+                    return Some(sddl.to_string());
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Formats a byte slice as lowercase hexadecimal without separators (for `reg add /t REG_BINARY`).
+pub fn bytes_to_hex(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        use std::fmt::Write;
+        let _ = write!(&mut out, "{byte:02x}");
+    }
+    out
+}
+
+/// Parses a hexadecimal string (ignoring optional whitespace or `0x` prefix) into bytes.
+pub fn hex_to_bytes(hex: &str) -> Option<Vec<u8>> {
+    let compact: String = hex.chars().filter(|c| !c.is_whitespace()).collect();
+    let stripped = compact
+        .strip_prefix("0x")
+        .or_else(|| compact.strip_prefix("0X"))
+        .unwrap_or(&compact);
+    if stripped.is_empty() || !stripped.len().is_multiple_of(2) {
+        return None;
+    }
+    let mut out = Vec::with_capacity(stripped.len() / 2);
+    let bytes = stripped.as_bytes();
+    for pair in bytes.as_chunks::<2>().0 {
+        let hi = hex_nibble(pair[0])?;
+        let lo = hex_nibble(pair[1])?;
+        out.push((hi << 4) | lo);
+    }
+    Some(out)
+}
+
+fn hex_nibble(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
+fn find_event_open_tag(slice: &str) -> Option<usize> {
+    let mut offset = 0;
+    while let Some(rel) = slice[offset..].find("<Event") {
+        let pos = offset + rel;
+        let after = slice[pos + "<Event".len()..].chars().next();
+        if matches!(after, Some('>' | ' ' | '\t' | '\r' | '\n')) {
+            return Some(pos);
+        }
+        offset = pos + "<Event".len();
+    }
+    None
+}
+
+fn find_section_marker(sddl: &str, marker: &str) -> Option<usize> {
+    let bytes = sddl.as_bytes();
+    let marker_bytes = marker.as_bytes();
+    if marker_bytes.len() != 2 {
+        return None;
+    }
+    let mut depth = 0usize;
+    let mut i = 0;
+    while i + 1 < bytes.len() {
+        match bytes[i] {
+            b'(' => depth += 1,
+            b')' => depth = depth.saturating_sub(1),
+            _ if depth == 0
+                && bytes[i].eq_ignore_ascii_case(&marker_bytes[0])
+                && bytes[i + 1] == marker_bytes[1] =>
+            {
+                return Some(i);
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    None
+}
+
+fn extract_dacl_section(sddl: &str) -> Option<&str> {
+    let start = find_section_marker(sddl, "D:")? + 2;
+    let rest = &sddl[start..];
+    let end = find_section_marker(rest, "S:").unwrap_or(rest.len());
+    Some(&rest[..end])
+}
+
+fn iter_aces(section: &str) -> impl Iterator<Item = &str> {
+    let mut aces = Vec::new();
+    let mut start = None;
+    for (idx, ch) in section.char_indices() {
+        match ch {
+            '(' => start = Some(idx + 1),
+            ')' => {
+                if let Some(s) = start.take() {
+                    aces.push(&section[s..idx]);
+                }
+            }
+            _ => {}
+        }
+    }
+    aces.into_iter()
+}
+
+fn rights_grant_read(rights: &str) -> bool {
+    let upper = rights.trim().to_ascii_uppercase();
+    if upper.is_empty() {
+        return false;
+    }
+    if let Some(hex) = upper.strip_prefix("0X") {
+        if let Ok(mask) = u32::from_str_radix(hex, 16) {
+            return (mask & 0x1) != 0;
+        }
+        return false;
+    }
+    if !upper.len().is_multiple_of(2) {
+        return false;
+    }
+    upper
+        .as_bytes()
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .any(|chunk| matches!(chunk, b"GA" | b"GR" | b"FA" | b"FR"))
+}

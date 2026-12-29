@@ -1,0 +1,232 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Optional release tag (e.g. v3.0.0). Leave empty for build-only dry run."
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build (${{ matrix.arch }})
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-pc-windows-msvc
+            arch: x64
+          - target: aarch64-pc-windows-msvc
+            arch: arm64
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Resolve release version
+        id: meta
+        shell: powershell
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:REF_TYPE -eq 'tag' -and $env:REF_NAME) {
+            $tag = $env:REF_NAME.Trim()
+          } elseif ($env:INPUT_VERSION -and $env:INPUT_VERSION.Trim()) {
+            $tag = $env:INPUT_VERSION.Trim()
+          } else {
+            $tag = "v0.0.0-dev"
+          }
+          $ver = $tag -replace '^v', ''
+          if ($ver -match '[<>:"/\\|?*\s]') {
+            throw "Invalid version string: '$ver'"
+          }
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Resolved tag=$tag version=$ver"
+
+      - name: Install stable Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.target }}
+
+      - name: Build boottime-cli release binary
+        run: cargo build --release --package boottime-cli --target ${{ matrix.target }}
+
+      - name: Check for Tauri desktop app
+        id: desktop
+        shell: powershell
+        run: |
+          if (Test-Path -LiteralPath 'apps/desktop/src-tauri/tauri.conf.json') {
+            "exists=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          } else {
+            "exists=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          }
+
+      - name: Set up pnpm
+        if: steps.desktop.outputs.exists == 'true'
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Set up Node.js for Tauri desktop build
+        if: steps.desktop.outputs.exists == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+          cache-dependency-path: apps/desktop/pnpm-lock.yaml
+
+      - name: Install desktop frontend dependencies and build NSIS installer
+        if: steps.desktop.outputs.exists == 'true'
+        working-directory: apps/desktop
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp "../../target/${{ matrix.target }}/release/boottime.exe" "src-tauri/boottime.exe"
+          trap 'rm -f src-tauri/boottime.exe' EXIT
+          pnpm install --frozen-lockfile
+          pnpm dlx @tauri-apps/cli@2 build --target "${{ matrix.target }}" --bundles nsis --config '{"bundle":{"resources":["boottime.exe"]}}'
+
+      - name: Package release artifacts
+        shell: powershell
+        env:
+          TARGET: ${{ matrix.target }}
+          ARCH: ${{ matrix.arch }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          HAS_DESKTOP: ${{ steps.desktop.outputs.exists }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $distDir = Join-Path $PWD 'dist'
+          $stageRoot = Join-Path $PWD 'stage'
+          New-Item -ItemType Directory -Force -Path $distDir | Out-Null
+
+          $cliBin = Join-Path $PWD "target\$env:TARGET\release\boottime.exe"
+          if (-not (Test-Path -LiteralPath $cliBin)) {
+            throw "Expected CLI binary not found at: $cliBin"
+          }
+
+          foreach ($required in @('README.md', 'LICENSE')) {
+            if (-not (Test-Path -LiteralPath $required)) {
+              throw "Required release file not found: $required"
+            }
+          }
+
+          $skillFile = 'skills/boottime/SKILL.md'
+          if (-not (Test-Path -LiteralPath $skillFile)) {
+            throw "Required skill file not found: $skillFile"
+          }
+
+          # 1. CLI archive: BootTime_<ver>_<arch>-cli.zip
+          $cliStage = Join-Path $stageRoot 'cli'
+          $cliSkillDir = Join-Path $cliStage 'skills\boottime'
+          New-Item -ItemType Directory -Force -Path $cliSkillDir | Out-Null
+          Copy-Item -LiteralPath $cliBin -Destination (Join-Path $cliStage 'boottime.exe') -Force
+          Copy-Item -LiteralPath 'README.md' -Destination (Join-Path $cliStage 'README.md') -Force
+          Copy-Item -LiteralPath 'LICENSE' -Destination (Join-Path $cliStage 'LICENSE') -Force
+          Copy-Item -LiteralPath $skillFile -Destination (Join-Path $cliSkillDir 'SKILL.md') -Force
+
+          $cliZip = Join-Path $distDir "BootTime_$($env:VERSION)_$($env:ARCH)-cli.zip"
+          Compress-Archive -Path "$cliStage\*" -DestinationPath $cliZip -Force
+
+          # 2. Portable archive: BootTime_<ver>_<arch>-portable.zip
+          $portableStage = Join-Path $stageRoot 'portable'
+          $portableSkillDir = Join-Path $portableStage 'skills\boottime'
+          New-Item -ItemType Directory -Force -Path $portableSkillDir | Out-Null
+          Copy-Item -LiteralPath $cliBin -Destination (Join-Path $portableStage 'boottime.exe') -Force
+          Copy-Item -LiteralPath 'README.md' -Destination (Join-Path $portableStage 'README.md') -Force
+          Copy-Item -LiteralPath 'LICENSE' -Destination (Join-Path $portableStage 'LICENSE') -Force
+          Copy-Item -LiteralPath $skillFile -Destination (Join-Path $portableSkillDir 'SKILL.md') -Force
+
+          # Include desktop GUI binary in portable archive if built.
+          $guiCandidates = @(
+            (Join-Path $PWD "target\$env:TARGET\release\BootTime.exe"),
+            (Join-Path $PWD "apps\desktop\src-tauri\target\$env:TARGET\release\BootTime.exe")
+          )
+          foreach ($candidate in $guiCandidates) {
+            if (Test-Path -LiteralPath $candidate) {
+              Copy-Item -LiteralPath $candidate -Destination (Join-Path $portableStage 'BootTime.exe') -Force
+              break
+            }
+          }
+
+          $portableZip = Join-Path $distDir "BootTime_$($env:VERSION)_$($env:ARCH)-portable.zip"
+          Compress-Archive -Path "$portableStage\*" -DestinationPath $portableZip -Force
+
+          # 3. Tauri v2 NSIS installer (when present)
+          if ($env:HAS_DESKTOP -eq 'true') {
+            $nsisDirs = @(
+              (Join-Path $PWD "target\$env:TARGET\release\bundle\nsis"),
+              (Join-Path $PWD "apps\desktop\src-tauri\target\$env:TARGET\release\bundle\nsis")
+            )
+            $setupExe = $null
+            foreach ($dir in $nsisDirs) {
+              if (Test-Path -LiteralPath $dir) {
+                $setupExe = Get-ChildItem -LiteralPath $dir -Filter '*-setup.exe' | Select-Object -First 1
+                if ($setupExe) { break }
+              }
+            }
+            if (-not $setupExe) {
+              throw "Tauri config exists, but no *-setup.exe was found for $env:TARGET."
+            }
+            $destSetup = Join-Path $distDir "BootTime_$($env:VERSION)_$($env:ARCH)-setup.exe"
+            Copy-Item -LiteralPath $setupExe.FullName -Destination $destSetup -Force
+          }
+
+          Get-ChildItem -LiteralPath $distDir | Format-Table Name, Length -AutoSize
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: boottime-${{ matrix.arch }}
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    name: Checksum & Publish Release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        working-directory: artifacts
+        run: |
+          find . -maxdepth 1 -type f ! -name 'SHA256SUMS.txt' -printf '%f\n' | sort | xargs sha256sum > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Upload checksummed release bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: boottime-release-bundle
+          path: artifacts/*
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: github.ref_type == 'tag' || inputs.version != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || inputs.version }}
+          generate_release_notes: true
+          files: |
+            artifacts/*

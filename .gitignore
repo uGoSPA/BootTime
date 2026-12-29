@@ -1,2 +1,17 @@
 # Build output: test results and coverage reports
 out/
+
+# Rust build artifacts
+target/
+
+# Desktop app dependencies and build outputs
+apps/desktop/node_modules/
+apps/desktop/dist/
+
+# SQLite WAL sidecar files
+*.db-wal
+*.db-shm
+
+# Staged CLI binary bundled into NSIS installer during release builds
+apps/desktop/src-tauri/boottime.exe
+

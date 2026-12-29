@@ -1,0 +1,451 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { getBootTimeClient } from './api/client';
+import { Layout, type NavPage } from './components/Layout';
+import { ToastStack, type ToastMessage } from './components/ui/Badges';
+import { detectInitialLang, persistLang, t, type Lang } from './i18n';
+import { OverviewPage } from './pages/OverviewPage';
+import { SettingsAiPage } from './pages/SettingsAiPage';
+import { StartupManagerPage } from './pages/StartupManagerPage';
+import {
+  WaterfallComparePage,
+  type CompareSubMode,
+  type WaterfallMode,
+} from './pages/WaterfallComparePage';
+import type {
+  BootComparison,
+  BootDetailDto,
+  BootOverviewDto,
+  BootRecord,
+  ChangeBaseline,
+  McpConfigDto,
+  SlowdownRankingEntry,
+  StartupInventory,
+  StartupItem,
+} from './types/boottime';
+import { applyTheme, getInitialTheme, type ThemePreference } from './utils/theme';
+
+export function App() {
+  const client = useRef(getBootTimeClient()).current;
+
+  const [activePage, setActivePage] = useState<NavPage>('overview');
+  const [lang, setLang] = useState<Lang>(() => detectInitialLang());
+  const [theme, setTheme] = useState<ThemePreference>(() => getInitialTheme());
+
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const [overview, setOverview] = useState<BootOverviewDto | null>(null);
+  const [boots, setBoots] = useState<BootRecord[]>([]);
+  const [ranking, setRanking] = useState<SlowdownRankingEntry[]>([]);
+  const [baselines, setBaselines] = useState<ChangeBaseline[]>([]);
+  const [mcpConfig, setMcpConfig] = useState<McpConfigDto | null>(null);
+
+  // Waterfall & Compare state
+  const [waterfallMode, setWaterfallMode] = useState<WaterfallMode>('single');
+  const [selectedBootId, setSelectedBootId] = useState<string>('');
+  const [bootDetail, setBootDetail] = useState<BootDetailDto | null>(null);
+  const [compareSubMode, setCompareSubMode] = useState<CompareSubMode>('baseline');
+  const [beforeBootId, setBeforeBootId] = useState<string>('');
+  const [afterBootId, setAfterBootId] = useState<string>('');
+  const [selectedBaselineId, setSelectedBaselineId] = useState<string>('');
+  const [compareWindow, setCompareWindow] = useState<number | undefined>(undefined);
+  const [comparison, setComparison] = useState<BootComparison | null>(null);
+
+  // Startup Manager state
+  const [includeAdvanced, setIncludeAdvanced] = useState(false);
+  const [inventory, setInventory] = useState<StartupInventory | null>(null);
+  const [togglingItemId, setTogglingItemId] = useState<string | null>(null);
+  const [highlightedItemId, setHighlightedItemId] = useState<string | null>(null);
+
+  // ACL busy flag & Toasts
+  const [aclBusy, setAclBusy] = useState(false);
+  const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const toastIdRef = useRef(1);
+
+  const pushToast = useCallback((kind: ToastMessage['kind'], text: string) => {
+    const id = toastIdRef.current++;
+    setToasts((prev) => [...prev, { id, kind, text }]);
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((item) => item.id !== id));
+    }, 4200);
+  }, []);
+
+  const dismissToast = useCallback((id: number) => {
+    setToasts((prev) => prev.filter((item) => item.id !== id));
+  }, []);
+
+  // Theme application & OS preference listener
+  useEffect(() => {
+    applyTheme(theme);
+    if (theme !== 'system' || typeof window === 'undefined' || !window.matchMedia) return;
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    const handler = () => applyTheme('system');
+    media.addEventListener?.('change', handler);
+    return () => media.removeEventListener?.('change', handler);
+  }, [theme]);
+
+  const handleLangChange = useCallback((next: Lang) => {
+    setLang(next);
+    persistLang(next);
+  }, []);
+
+  const loadCoreData = useCallback(
+    async (isManualRefresh = false) => {
+      try {
+        if (isManualRefresh) setRefreshing(true);
+        else setLoading(true);
+        setError(null);
+
+        const [ov, bootList, rankList, blList, inv, mcp] = await Promise.all([
+          client.getBootOverview(),
+          client.listBoots({ limit: 50 }),
+          client.getSlowdownRanking({ limitBoots: 12, top: 15 }),
+          client.listChangeHistory({ limit: 50 }),
+          client.listStartupItems({ includeAdvanced }),
+          client.getMcpConfig(),
+        ]);
+
+        setOverview(ov);
+        setBoots(bootList);
+        setRanking(rankList);
+        setBaselines(blList);
+        setInventory(inv);
+        setMcpConfig(mcp);
+
+        if (bootList.length > 0) {
+          setSelectedBootId((prev) =>
+            prev && bootList.some((b) => b.boot_id === prev) ? prev : bootList[0].boot_id,
+          );
+          setAfterBootId((prev) =>
+            prev && bootList.some((b) => b.boot_id === prev) ? prev : bootList[0].boot_id,
+          );
+          setBeforeBootId((prev) => {
+            if (prev && bootList.some((b) => b.boot_id === prev)) return prev;
+            return bootList[Math.min(bootList.length - 1, 8)].boot_id;
+          });
+        }
+        if (blList.length > 0) {
+          setSelectedBaselineId((prev) =>
+            prev && blList.some((bl) => bl.id === prev) ? prev : blList[0].id,
+          );
+        }
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [client, includeAdvanced],
+  );
+
+  useEffect(() => {
+    void loadCoreData(false);
+  }, [loadCoreData]);
+
+  // Load selected boot detail
+  useEffect(() => {
+    if (!selectedBootId) return;
+    let cancelled = false;
+    client
+      .getBootDetail({ bootId: selectedBootId })
+      .then((detail) => {
+        if (!cancelled) setBootDetail(detail);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          pushToast('error', err instanceof Error ? err.message : String(err));
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [client, selectedBootId, pushToast]);
+
+  // Load comparison when inputs change
+  useEffect(() => {
+    if (boots.length === 0) return;
+    let cancelled = false;
+
+    const runCompare = async () => {
+      try {
+        if (compareSubMode === 'baseline') {
+          if (!selectedBaselineId) {
+            setComparison(null);
+            return;
+          }
+          const res = await client.compareBoots({
+            baselineId: selectedBaselineId,
+            window: compareWindow,
+          });
+          if (!cancelled) setComparison(res);
+        } else {
+          if (!beforeBootId || !afterBootId) {
+            setComparison(null);
+            return;
+          }
+          const res = await client.compareBoots({
+            beforeBootId,
+            afterBootId,
+          });
+          if (!cancelled) setComparison(res);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          pushToast('error', err instanceof Error ? err.message : String(err));
+        }
+      }
+    };
+
+    void runCompare();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    client,
+    boots.length,
+    compareSubMode,
+    selectedBaselineId,
+    compareWindow,
+    beforeBootId,
+    afterBootId,
+    pushToast,
+  ]);
+
+  // Reload startup inventory when includeAdvanced toggles
+  const handleIncludeAdvancedChange = useCallback(
+    async (value: boolean) => {
+      setIncludeAdvanced(value);
+      try {
+        const nextInv = await client.listStartupItems({ includeAdvanced: value });
+        setInventory(nextInv);
+      } catch (err) {
+        pushToast('error', err instanceof Error ? err.message : String(err));
+      }
+    },
+    [client, pushToast],
+  );
+
+  const handleToggleItem = useCallback(
+    async (item: StartupItem, enabled: boolean) => {
+      try {
+        setTogglingItemId(item.id);
+        await client.toggleStartupItem({
+          itemId: item.id,
+          enabled,
+        });
+        const [nextInv, nextBaselines, nextOverview] = await Promise.all([
+          client.listStartupItems({ includeAdvanced }),
+          client.listChangeHistory({ limit: 50 }),
+          client.getBootOverview(),
+        ]);
+        setInventory(nextInv);
+        setBaselines(nextBaselines);
+        setOverview(nextOverview);
+        pushToast(
+          'success',
+          t(lang, enabled ? 'toggleConfirmEnabled' : 'toggleConfirmDisabled', {
+            name: item.name,
+          }),
+        );
+      } catch (err) {
+        pushToast(
+          'error',
+          `${t(lang, 'toggleFailed')}: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      } finally {
+        setTogglingItemId(null);
+      }
+    },
+    [client, includeAdvanced, lang, pushToast],
+  );
+
+  const handleGrantAcl = useCallback(async () => {
+    try {
+      setAclBusy(true);
+      const nextAcl = await client.grantAcl();
+      setOverview((prev) => (prev ? { ...prev, acl: nextAcl } : prev));
+      pushToast('success', t(lang, 'aclGrantedToast'));
+    } catch (err) {
+      pushToast('error', err instanceof Error ? err.message : String(err));
+    } finally {
+      setAclBusy(false);
+    }
+  }, [client, lang, pushToast]);
+
+  const handleRestoreAcl = useCallback(async () => {
+    try {
+      setAclBusy(true);
+      const nextAcl = await client.restoreAcl();
+      setOverview((prev) => (prev ? { ...prev, acl: nextAcl } : prev));
+      pushToast('info', t(lang, 'aclRestoredToast'));
+    } catch (err) {
+      pushToast('error', err instanceof Error ? err.message : String(err));
+    } finally {
+      setAclBusy(false);
+    }
+  }, [client, lang, pushToast]);
+
+  const handleExportJson = useCallback(async () => {
+    try {
+      const json = await client.exportHistoryJson();
+      const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'boottime-history.json';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      pushToast('success', t(lang, 'dbExportSuccess'));
+    } catch (err) {
+      pushToast('error', err instanceof Error ? err.message : String(err));
+    }
+  }, [client, lang, pushToast]);
+
+  const handleCopyText = useCallback(
+    async (text: string) => {
+      try {
+        await navigator.clipboard.writeText(text);
+        pushToast('success', t(lang, 'copied'));
+      } catch {
+        pushToast('error', t(lang, 'copyFailed'));
+      }
+    },
+    [lang, pushToast],
+  );
+
+  const handleJumpToBaselineCompare = useCallback((baselineId: string) => {
+    setSelectedBaselineId(baselineId);
+    setCompareSubMode('baseline');
+    setWaterfallMode('compare');
+    setActivePage('waterfall');
+  }, []);
+
+  const handleJumpToBootDetail = useCallback((bootId: string) => {
+    setSelectedBootId(bootId);
+    setWaterfallMode('single');
+    setActivePage('waterfall');
+  }, []);
+
+  const handleJumpToStartupItem = useCallback(
+    async (itemId: string) => {
+      const inCurrent = inventory?.items.some((i) => i.id === itemId);
+      if (!inCurrent && !includeAdvanced) {
+        await handleIncludeAdvancedChange(true);
+      }
+      setHighlightedItemId(itemId);
+      setActivePage('startup');
+      window.setTimeout(() => setHighlightedItemId(null), 4000);
+    },
+    [inventory, includeAdvanced, handleIncludeAdvancedChange],
+  );
+
+  return (
+    <Layout
+      activePage={activePage}
+      onNavigate={setActivePage}
+      lang={lang}
+      onLangChange={handleLangChange}
+      theme={theme}
+      onThemeChange={setTheme}
+      isDemo={client.isDemo}
+      onRefresh={() => void loadCoreData(true)}
+      refreshing={refreshing}
+    >
+      {loading && !overview ? (
+        <div className="flex min-h-[60vh] items-center justify-center text-sm text-slate-500 dark:text-slate-400">
+          {t(lang, 'loading')}
+        </div>
+      ) : error && !overview ? (
+        <div className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-sm text-rose-900 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-100">
+          <div className="font-semibold">{t(lang, 'loadError')}</div>
+          <p className="mt-1 text-xs opacity-85">{error}</p>
+          <button
+            type="button"
+            onClick={() => void loadCoreData(false)}
+            className="mt-3 rounded-lg bg-rose-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-rose-700"
+          >
+            {t(lang, 'retry')}
+          </button>
+        </div>
+      ) : (
+        overview && (
+          <>
+            {activePage === 'overview' && (
+              <OverviewPage
+                overview={overview}
+                boots={boots}
+                baselines={baselines}
+                ranking={ranking}
+                lang={lang}
+                grantingAcl={aclBusy}
+                onGrantAcl={() => void handleGrantAcl()}
+                onJumpToBaselineCompare={handleJumpToBaselineCompare}
+                onJumpToBootDetail={handleJumpToBootDetail}
+                onJumpToStartupItem={(id) => void handleJumpToStartupItem(id)}
+              />
+            )}
+            {activePage === 'waterfall' && (
+              <WaterfallComparePage
+                mode={waterfallMode}
+                onModeChange={setWaterfallMode}
+                boots={boots}
+                selectedBootId={selectedBootId}
+                onSelectBootId={setSelectedBootId}
+                bootDetail={bootDetail}
+                baselines={baselines}
+                compareSubMode={compareSubMode}
+                onCompareSubModeChange={setCompareSubMode}
+                beforeBootId={beforeBootId}
+                afterBootId={afterBootId}
+                onBeforeBootChange={setBeforeBootId}
+                onAfterBootChange={setAfterBootId}
+                selectedBaselineId={selectedBaselineId}
+                onSelectBaselineId={setSelectedBaselineId}
+                compareWindow={compareWindow}
+                onCompareWindowChange={setCompareWindow}
+                comparison={comparison}
+                lang={lang}
+              />
+            )}
+            {activePage === 'startup' && (
+              <StartupManagerPage
+                inventory={inventory}
+                includeAdvanced={includeAdvanced}
+                onIncludeAdvancedChange={(v) => void handleIncludeAdvancedChange(v)}
+                togglingItemId={togglingItemId}
+                onToggleItem={(item, enabled) => void handleToggleItem(item, enabled)}
+                highlightedItemId={highlightedItemId}
+                lang={lang}
+              />
+            )}
+            {activePage === 'settings' && (
+              <SettingsAiPage
+                overview={overview}
+                mcpConfig={mcpConfig}
+                baselines={baselines}
+                lang={lang}
+                onLangChange={handleLangChange}
+                theme={theme}
+                onThemeChange={setTheme}
+                aclBusy={aclBusy}
+                onGrantAcl={() => void handleGrantAcl()}
+                onRestoreAcl={() => void handleRestoreAcl()}
+                onExportJson={() => void handleExportJson()}
+                onCopyText={handleCopyText}
+                onJumpToBaselineCompare={handleJumpToBaselineCompare}
+              />
+            )}
+          </>
+        )
+      )}
+
+      <ToastStack toasts={toasts} onDismiss={dismissToast} />
+    </Layout>
+  );
+}
+
+export default App;

@@ -1,0 +1,906 @@
+use chrono::{DateTime, Duration, Utc};
+
+use boottime_core::{
+    build_phase_waterfall, compare_baseline_window, compare_boots, correlate_startup_inventory,
+    diff_startup_inventories, executable_basename, extract_executable_path,
+    normalize_executable_key, normalize_startup_items, parse_boot_event_100, parse_event_data,
+    parse_shell_core_event, parse_slowdown_event, rank_slowdowns, redact_command_args,
+    resolve_boot_startup, resolve_boot_startup_default, sanitize_path, AclManager, AclState,
+    AclStatus, AttributionConfig, AttributionState, BootEventRead, BootPhaseBreakdown, BootRecord,
+    BootTelemetryHost, BootType, ChangeBaseline, ControlCapability, CoverageStatus,
+    CurrentBootInfo, InMemoryHost, LogonAnchor, ParsedShellEvent, PrivacyContext, ReadStatus,
+    RunKeyEvent, ShellCoreSnapshot, SlowdownItem, SlowdownKind, SlowdownPlacement,
+    StartupInventory, StartupInventoryHost, StartupItem, StartupScope, StartupSourceKind,
+    StartupSourceResult, StartupState, StartupTier, StartupTrigger,
+};
+
+fn ts(s: &str) -> DateTime<Utc> {
+    DateTime::parse_from_rfc3339(s)
+        .expect("valid test timestamp")
+        .with_timezone(&Utc)
+}
+
+fn sample_boot(
+    start: &str,
+    main_path_ms: u64,
+    post_boot_ms: u64,
+    wait_ms: u64,
+    firmware_ms: Option<u64>,
+) -> BootRecord {
+    let boot_start_utc = ts(start);
+    let recorded_at_utc =
+        boot_start_utc + Duration::milliseconds((main_path_ms + post_boot_ms) as i64);
+    BootRecord {
+        boot_id: BootRecord::deterministic_id(true, boot_start_utc, recorded_at_utc),
+        boot_start_utc,
+        recorded_at_utc,
+        start_known: true,
+        boot_start_raw: Some(start.to_string()),
+        boot_type: BootType::Cold,
+        is_degraded: false,
+        firmware_ms,
+        phases: BootPhaseBreakdown {
+            firmware_ms,
+            kernel_init_ms: Some(1200),
+            driver_init_ms: Some(2500),
+            devices_init_ms: Some(800),
+            prefetch_init_ms: Some(400),
+            smss_init_ms: Some(600),
+            winlogon_init_ms: Some(1100),
+            explorer_init_ms: Some(1800),
+            shell_startup_ms: Some(900),
+            main_path_ms,
+            post_boot_ms,
+            total_ms: main_path_ms + post_boot_ms,
+            user_logon_wait_ms: wait_ms,
+        },
+        startup_apps_count: 5,
+    }
+}
+
+fn sample_startup_item(
+    id: &str,
+    name: &str,
+    command: &str,
+    state: StartupState,
+    tier: StartupTier,
+    capability: ControlCapability,
+) -> StartupItem {
+    StartupItem {
+        id: id.to_string(),
+        name: name.to_string(),
+        source_kind: StartupSourceKind::RegistryRun,
+        tier,
+        scope: StartupScope::CurrentUser,
+        state,
+        control_capability: capability,
+        location: "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run".to_string(),
+        command: command.to_string(),
+        executable_path: extract_executable_path(command),
+        exists: Some(true),
+        publisher: Some("Example Corp".to_string()),
+        description: None,
+        triggers: vec![StartupTrigger::Logon],
+        requires_elevation: false,
+        observed_delay_ms: None,
+        observed_launch_ms: None,
+    }
+}
+
+#[test]
+fn xml_entity_unescaping_handles_text_and_attributes() {
+    let xml = r#"<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+        <System>
+            <EventID>9707</EventID>
+            <TimeCreated SystemTime="2026-12-29T10:00:15.500Z"/>
+            <EventRecordID>42</EventRecordID>
+            <Execution ProcessID="1234"/>
+            <Security UserID="S-1-5-21-111-222-333-1001"/>
+        </System>
+        <EventData>
+            <Data Name="Command">&quot;C:\Program Files\Tom &amp; Jerry\app.exe&quot; --tag=&lt;prod&gt;</Data>
+            <Data Name="KeyName">HKCU\Software\Microsoft\Windows\CurrentVersion\Run</Data>
+            <Data Name="EmptyField"/>
+        </EventData>
+    </Event>"#;
+
+    let data = parse_event_data(xml).expect("parse data");
+    assert_eq!(
+        data.get("Command").map(String::as_str),
+        Some(r#""C:\Program Files\Tom & Jerry\app.exe" --tag=<prod>"#)
+    );
+    assert_eq!(data.get("EmptyField").map(String::as_str), Some(""));
+
+    let shell = parse_shell_core_event(xml).expect("parse shell");
+    match shell {
+        ParsedShellEvent::RunKey(ev) => {
+            assert_eq!(ev.event_id, 9707);
+            assert_eq!(ev.record_id, 42);
+            assert_eq!(ev.process_id, 1234);
+            assert_eq!(ev.user_sid.as_deref(), Some("S-1-5-21-111-222-333-1001"));
+            // Quotes MUST be preserved!
+            assert_eq!(
+                ev.command,
+                r#""C:\Program Files\Tom & Jerry\app.exe" --tag=<prod>"#
+            );
+            assert_eq!(
+                ev.key_name.as_deref(),
+                Some("HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run")
+            );
+        }
+        other => panic!("expected RunKey, got {other:?}"),
+    }
+}
+
+#[test]
+fn parse_event_100_all_phases_and_boot_types() {
+    let make_xml = |boot_type: &str, degraded: &str| {
+        format!(
+            r#"<Event>
+                <System>
+                    <EventID>100</EventID>
+                    <TimeCreated SystemTime="2026-12-29T10:01:00.000Z"/>
+                </System>
+                <EventData>
+                    <Data Name="BootStartTime">2026-12-29T10:00:00.250Z</Data>
+                    <Data Name="BootType">{boot_type}</Data>
+                    <Data Name="BootIsDegraded">{degraded}</Data>
+                    <Data Name="BootKernelInitTime">1100</Data>
+                    <Data Name="BootDriverInitTime">2200</Data>
+                    <Data Name="BootDevicesInitTime">700</Data>
+                    <Data Name="BootPrefetchInitTime">300</Data>
+                    <Data Name="BootSMSSInitTime">550</Data>
+                    <Data Name="BootWinlogonInitTime">950</Data>
+                    <Data Name="BootExplorerInitTime">1700</Data>
+                    <Data Name="BootShellStartupTime">850</Data>
+                    <Data Name="MainPathBootTime">12000</Data>
+                    <Data Name="BootPostBootTime">18000</Data>
+                    <Data Name="BootTime">30000</Data>
+                    <Data Name="UserLogonWaitDuration">4000</Data>
+                    <Data Name="BootNumStartupApps">9</Data>
+                </EventData>
+            </Event>"#
+        )
+    };
+
+    let cold = parse_boot_event_100(&make_xml("0", "true"), None, Some(5400)).expect("cold boot");
+    assert!(cold.start_known);
+    assert_eq!(cold.boot_id, "2026-12-29T10:00:00.250Z");
+    assert_eq!(cold.boot_type, BootType::Cold);
+    assert!(cold.is_degraded);
+    assert_eq!(cold.firmware_ms, Some(5400));
+    assert_eq!(cold.phases.firmware_ms, Some(5400));
+    assert_eq!(cold.phases.kernel_init_ms, Some(1100));
+    assert_eq!(cold.phases.driver_init_ms, Some(2200));
+    assert_eq!(cold.phases.devices_init_ms, Some(700));
+    assert_eq!(cold.phases.prefetch_init_ms, Some(300));
+    assert_eq!(cold.phases.smss_init_ms, Some(550));
+    assert_eq!(cold.phases.winlogon_init_ms, Some(950));
+    assert_eq!(cold.phases.explorer_init_ms, Some(1700));
+    assert_eq!(cold.phases.shell_startup_ms, Some(850));
+    assert_eq!(cold.phases.main_path_ms, 12000);
+    assert_eq!(cold.phases.post_boot_ms, 18000);
+    assert_eq!(cold.phases.total_ms, 30000);
+    assert_eq!(cold.phases.user_logon_wait_ms, 4000);
+    assert_eq!(cold.startup_apps_count, 9);
+
+    let fast = parse_boot_event_100(&make_xml("1", "false"), None, None).expect("fast startup");
+    assert_eq!(fast.boot_type, BootType::FastStartup);
+    assert!(!fast.is_degraded);
+
+    let unknown = parse_boot_event_100(&make_xml("9", "0"), None, None).expect("unknown boot type");
+    assert_eq!(unknown.boot_type, BootType::Unknown);
+}
+
+#[test]
+fn parse_event_100_missing_or_garbage_boot_start_time_falls_back() {
+    let missing_xml = r#"<Event>
+        <System><EventID>100</EventID><TimeCreated SystemTime="2026-12-29T10:05:00.000Z"/></System>
+        <EventData>
+            <Data Name="MainPathBootTime">10000</Data>
+            <Data Name="BootPostBootTime">5000</Data>
+            <Data Name="BootTime">15000</Data>
+        </EventData>
+    </Event>"#;
+    let rec = parse_boot_event_100(missing_xml, None, None).expect("missing start");
+    assert!(!rec.start_known);
+    assert_eq!(rec.boot_start_utc, ts("2026-12-29T10:05:00.000Z"));
+    assert_eq!(rec.boot_start_raw, None);
+    assert_eq!(rec.boot_id, "fallback:2026-12-29T10:05:00.000Z");
+
+    let garbage_xml = r#"<Event>
+        <System><EventID>100</EventID><TimeCreated SystemTime="2026-12-29T10:06:00.000Z"/></System>
+        <EventData>
+            <Data Name="BootStartTime">not-a-timestamp</Data>
+            <Data Name="MainPathBootTime">10000</Data>
+            <Data Name="BootPostBootTime">5000</Data>
+            <Data Name="BootTime">15000</Data>
+        </EventData>
+    </Event>"#;
+    let rec = parse_boot_event_100(garbage_xml, None, None).expect("garbage start");
+    assert!(!rec.start_known);
+    assert_eq!(rec.boot_start_utc, ts("2026-12-29T10:06:00.000Z"));
+    assert_eq!(rec.boot_start_raw.as_deref(), Some("not-a-timestamp"));
+    assert_eq!(rec.boot_id, "fallback:2026-12-29T10:06:00.000Z");
+}
+
+#[test]
+fn parse_slowdown_events_placement_and_display_name() {
+    let app_xml = r#"<Event>
+        <System><EventID>101</EventID></System>
+        <EventData>
+            <Data Name="StartTime">2026-12-29T10:00:00.000Z</Data>
+            <Data Name="Name">Discord.exe</Data>
+            <Data Name="FriendlyName">Discord Desktop</Data>
+            <Data Name="TotalTime">3200</Data>
+            <Data Name="DegradationTime">1400</Data>
+        </EventData>
+    </Event>"#;
+    let app = parse_slowdown_event(app_xml, None).expect("parse 101");
+    assert_eq!(app.kind, SlowdownKind::App);
+    assert_eq!(app.placement, SlowdownPlacement::Unknown);
+    assert_eq!(app.display_name, "Discord Desktop (Discord.exe)");
+    assert_eq!(app.total_ms, 3200);
+    assert_eq!(app.degradation_ms, 1400);
+
+    let bg_prefetch_xml = r#"<Event>
+        <System><EventID>106</EventID></System>
+        <EventData>
+            <Data Name="StartTime">2026-12-29T10:00:00.000Z</Data>
+            <Data Name="Name">BgPrefetch</Data>
+            <Data Name="FriendlyName">BgPrefetch</Data>
+            <Data Name="TotalTime">500</Data>
+            <Data Name="DegradationTime">200</Data>
+        </EventData>
+    </Event>"#;
+    let bg = parse_slowdown_event(bg_prefetch_xml, None).expect("parse 106");
+    assert_eq!(bg.kind, SlowdownKind::BackgroundPrefetch);
+    assert_eq!(bg.placement, SlowdownPlacement::Unknown);
+    assert_eq!(bg.display_name, "BgPrefetch");
+
+    let driver_xml = r#"<Event>
+        <System><EventID>102</EventID></System>
+        <EventData>
+            <Data Name="StartTime">2026-12-29T10:00:00.000Z</Data>
+            <Data Name="Name">nvlddmkm.sys</Data>
+            <Data Name="TotalTime">2100</Data>
+            <Data Name="DegradationTime">800</Data>
+        </EventData>
+    </Event>"#;
+    let driver = parse_slowdown_event(driver_xml, None).expect("parse 102");
+    assert_eq!(driver.kind, SlowdownKind::Driver);
+    assert_eq!(driver.placement, SlowdownPlacement::BeforeDesktop);
+    assert_eq!(driver.display_name, "nvlddmkm.sys");
+}
+
+#[test]
+fn parse_shell_core_anchor_filters_non_all_logon_tasks() {
+    let keep_xml = r#"<Event>
+        <System>
+            <EventID>62170</EventID>
+            <TimeCreated SystemTime="2026-12-29T10:00:11.000Z"/>
+            <EventRecordID>10</EventRecordID>
+            <Execution ProcessID="500"/>
+            <Security UserID="S-1-5-21-1"/>
+        </System>
+        <EventData><Data Name="TaskName">AllLogonTasks</Data></EventData>
+    </Event>"#;
+    assert!(matches!(
+        parse_shell_core_event(keep_xml).expect("parse anchor"),
+        ParsedShellEvent::Anchor(_)
+    ));
+
+    let ignore_xml = keep_xml.replace("AllLogonTasks", "OtherTask");
+    assert!(matches!(
+        parse_shell_core_event(&ignore_xml).expect("parse ignored"),
+        ParsedShellEvent::Ignored { event_id: 62170 }
+    ));
+}
+
+#[test]
+fn attribution_covers_all_failure_states() {
+    let me = "S-1-5-21-1000";
+    let other = "S-1-5-21-2000";
+    let record = sample_boot("2026-12-29T10:00:00.000Z", 10_000, 15_000, 2_000, None);
+    let next_boot = ts("2026-12-29T12:00:00.000Z");
+
+    // LogUnreadable
+    let unreadable = ShellCoreSnapshot::unreadable(ReadStatus::AccessDenied, "denied");
+    let res = resolve_boot_startup_default(&record, next_boot, &unreadable, me);
+    assert_eq!(res.pre_desktop.state, AttributionState::LogUnreadable);
+    assert_eq!(res.post_desktop.state, AttributionState::LogUnreadable);
+
+    // NoBootStart
+    let mut unknown_start = record.clone();
+    unknown_start.start_known = false;
+    let ok_snap = ShellCoreSnapshot::ok(Some(ts("2026-12-29T09:00:00.000Z")), vec![], vec![]);
+    let res = resolve_boot_startup_default(&unknown_start, next_boot, &ok_snap, me);
+    assert_eq!(res.pre_desktop.state, AttributionState::NoBootStart);
+    assert_eq!(res.post_desktop.state, AttributionState::NoBootStart);
+
+    // OutOfRange (oldest > boot start, and oldest == None)
+    let newer_snap = ShellCoreSnapshot::ok(Some(ts("2026-12-29T10:00:01.000Z")), vec![], vec![]);
+    let res = resolve_boot_startup_default(&record, next_boot, &newer_snap, me);
+    assert_eq!(res.pre_desktop.state, AttributionState::OutOfRange);
+    assert_eq!(res.post_desktop.state, AttributionState::OutOfRange);
+    let none_oldest = ShellCoreSnapshot::ok(None, vec![], vec![]);
+    assert_eq!(
+        resolve_boot_startup_default(&record, next_boot, &none_oldest, me)
+            .post_desktop
+            .state,
+        AttributionState::OutOfRange
+    );
+
+    // NoSession
+    let res = resolve_boot_startup_default(&record, next_boot, &ok_snap, me);
+    assert_eq!(res.pre_desktop.state, AttributionState::NoSession);
+    assert_eq!(res.post_desktop.state, AttributionState::NoSession);
+
+    // LateOnly (desktop = 10:00:10, wait = 2s, slack = 30s => latest = 10:00:42)
+    let late_snap = ShellCoreSnapshot::ok(
+        Some(ts("2026-12-29T09:00:00.000Z")),
+        vec![LogonAnchor {
+            time_utc: ts("2026-12-29T10:01:00.000Z"),
+            record_id: 1,
+            process_id: 100,
+            user_sid: Some(me.to_string()),
+            task_name: "AllLogonTasks".to_string(),
+        }],
+        vec![],
+    );
+    let res = resolve_boot_startup_default(&record, next_boot, &late_snap, me);
+    assert_eq!(res.pre_desktop.state, AttributionState::NoSession);
+    assert_eq!(res.post_desktop.state, AttributionState::LateOnly);
+    assert_eq!(
+        res.post_desktop.logon_at_utc,
+        Some(ts("2026-12-29T10:01:00.000Z"))
+    );
+
+    // Ambiguous
+    let ambig_snap = ShellCoreSnapshot::ok(
+        Some(ts("2026-12-29T09:00:00.000Z")),
+        vec![
+            LogonAnchor {
+                time_utc: ts("2026-12-29T10:00:11.000Z"),
+                record_id: 1,
+                process_id: 100,
+                user_sid: Some(me.to_string()),
+                task_name: "AllLogonTasks".to_string(),
+            },
+            LogonAnchor {
+                time_utc: ts("2026-12-29T10:00:15.000Z"),
+                record_id: 2,
+                process_id: 200,
+                user_sid: Some(me.to_string()),
+                task_name: "AllLogonTasks".to_string(),
+            },
+        ],
+        vec![],
+    );
+    let res = resolve_boot_startup_default(&record, next_boot, &ambig_snap, me);
+    assert_eq!(res.pre_desktop.state, AttributionState::Ok);
+    assert_eq!(res.post_desktop.state, AttributionState::Ambiguous);
+    assert_eq!(res.post_desktop.ambiguous_times.len(), 2);
+
+    // OtherUser
+    let other_snap = ShellCoreSnapshot::ok(
+        Some(ts("2026-12-29T09:00:00.000Z")),
+        vec![LogonAnchor {
+            time_utc: ts("2026-12-29T10:00:11.000Z"),
+            record_id: 1,
+            process_id: 100,
+            user_sid: Some(other.to_string()),
+            task_name: "AllLogonTasks".to_string(),
+        }],
+        vec![],
+    );
+    let res = resolve_boot_startup_default(&record, next_boot, &other_snap, me);
+    assert_eq!(res.post_desktop.state, AttributionState::OtherUser);
+    assert_eq!(
+        res.post_desktop.logon_at_utc,
+        Some(ts("2026-12-29T10:00:11.000Z"))
+    );
+}
+
+#[test]
+fn attribution_regression_32bit_helper_without_main_process_events() {
+    let me = "S-1-5-21-1000";
+    let record = sample_boot("2026-12-29T10:00:00.000Z", 10_000, 15_000, 2_000, None);
+    let next_boot = ts("2026-12-29T12:00:00.000Z");
+
+    // Unsorted inputs verify internal sorting by (time_utc, record_id).
+    let snapshot = ShellCoreSnapshot::ok(
+        Some(ts("2026-12-29T09:00:00.000Z")),
+        vec![
+            // Later sign-in by same user at 10:05:00 caps PID reuse & increments later_logon_count.
+            LogonAnchor {
+                time_utc: ts("2026-12-29T10:05:00.000Z"),
+                record_id: 50,
+                process_id: 900,
+                user_sid: Some(me.to_string()),
+                task_name: "AllLogonTasks".to_string(),
+            },
+            // Boot logon anchor by 64-bit Explorer PID 500 (writes ZERO Run-key events!).
+            LogonAnchor {
+                time_utc: ts("2026-12-29T10:00:11.000Z"),
+                record_id: 10,
+                process_id: 500,
+                user_sid: Some(me.to_string()),
+                task_name: "AllLogonTasks".to_string(),
+            },
+        ],
+        vec![
+            // Finish event falls AFTER grace window (10:00:41) yet before next logon: still paired!
+            RunKeyEvent {
+                event_id: 9708,
+                time_utc: ts("2026-12-29T10:00:45.000Z"),
+                record_id: 22,
+                process_id: 777,
+                user_sid: Some(me.to_string()),
+                command: r#""C:\Program Files (x86)\Helper\helper.exe" /tray"#.to_string(),
+                key_name: None,
+            },
+            // 32-bit helper (PID 777 != main Explorer PID 500) starts within [logon, logon + 30s].
+            RunKeyEvent {
+                event_id: 9707,
+                time_utc: ts("2026-12-29T10:00:15.000Z"),
+                record_id: 20,
+                process_id: 777,
+                user_sid: Some(me.to_string()),
+                command: r#""C:\Program Files (x86)\Helper\helper.exe" /tray"#.to_string(),
+                key_name: None,
+            },
+            // Event after grace window (10:00:50 > 10:00:11 + 30s) must be excluded.
+            RunKeyEvent {
+                event_id: 9707,
+                time_utc: ts("2026-12-29T10:00:50.000Z"),
+                record_id: 30,
+                process_id: 777,
+                user_sid: Some(me.to_string()),
+                command: r#""C:\Late\late.exe""#.to_string(),
+                key_name: None,
+            },
+            // Event from later logon at 10:05:10 must be excluded.
+            RunKeyEvent {
+                event_id: 9707,
+                time_utc: ts("2026-12-29T10:05:10.000Z"),
+                record_id: 60,
+                process_id: 900,
+                user_sid: Some(me.to_string()),
+                command: r#""C:\LaterLogon\later.exe""#.to_string(),
+                key_name: None,
+            },
+        ],
+    );
+
+    let res = resolve_boot_startup(
+        &record,
+        next_boot,
+        &snapshot,
+        me,
+        &AttributionConfig {
+            slack: Duration::seconds(30),
+            grace: Duration::seconds(30),
+        },
+    );
+    assert_eq!(res.post_desktop.state, AttributionState::Ok);
+    assert_eq!(res.post_desktop.later_logon_count, 1);
+    assert_eq!(res.post_desktop.commands.len(), 1);
+    let cmd = &res.post_desktop.commands[0];
+    assert_eq!(cmd.process_id, 777);
+    assert_eq!(
+        cmd.executable_path.as_deref(),
+        Some(r"C:\Program Files (x86)\Helper\helper.exe")
+    );
+    assert_eq!(cmd.after_desktop_ms, 5_000);
+    assert_eq!(cmd.launch_duration_ms, Some(30_000));
+}
+
+#[test]
+fn startup_path_extraction_normalization_and_correlation() {
+    assert_eq!(
+        extract_executable_path(r#""C:\Program Files\My App\app.exe" --minimized"#),
+        Some(r"C:\Program Files\My App\app.exe".to_string())
+    );
+    assert_eq!(
+        extract_executable_path(r"C:\Program Files\No Quotes\tool.exe /silent"),
+        Some(r"C:\Program Files\No Quotes\tool.exe".to_string())
+    );
+    assert_eq!(
+        normalize_executable_key(r#"%localappdata%/Discord/Update.exe"#),
+        r"%localappdata%\discord\update.exe"
+    );
+    assert_eq!(executable_basename(r"C:\Tools\MyApp.EXE"), "myapp.exe");
+
+    let items = normalize_startup_items(vec![
+        sample_startup_item(
+            "run:discord",
+            "Discord",
+            r#""C:\Users\alice\AppData\Local\Discord\Update.exe" --processStart Discord.exe"#,
+            StartupState::Unknown,
+            StartupTier::Advanced,
+            ControlCapability::Toggleable,
+        ),
+        sample_startup_item(
+            "run:discord",
+            "Discord",
+            r#""C:\Users\alice\AppData\Local\Discord\Update.exe" --processStart Discord.exe"#,
+            StartupState::Enabled,
+            StartupTier::Default,
+            ControlCapability::Toggleable,
+        ),
+    ]);
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].state, StartupState::Enabled);
+    assert_eq!(items[0].tier, StartupTier::Default);
+
+    let mut inventory = StartupInventory {
+        scanned_at_utc: ts("2026-12-29T10:10:00.000Z"),
+        include_advanced: false,
+        sources: vec![StartupSourceResult {
+            source_id: "hkcu-run".to_string(),
+            source_kind: StartupSourceKind::RegistryRun,
+            tier: StartupTier::Default,
+            status: CoverageStatus::Complete,
+            items: items.clone(),
+            error_message: None,
+        }],
+        items,
+    };
+
+    let cmds = vec![boottime_core::AttributedRunCommand {
+        command: r#""C:\Users\alice\AppData\Local\Discord\Update.exe" --processStart Discord.exe"#
+            .to_string(),
+        executable_path: Some(r"C:\Users\alice\AppData\Local\Discord\Update.exe".to_string()),
+        process_id: 4242,
+        started_utc: ts("2026-12-29T10:00:12.000Z"),
+        after_desktop_ms: 2000,
+        launch_duration_ms: Some(750),
+    }];
+    let slowdowns = vec![SlowdownItem {
+        boot_start_raw: "2026-12-29T10:00:00.000Z".to_string(),
+        event_id: 101,
+        kind: SlowdownKind::App,
+        placement: SlowdownPlacement::Unknown,
+        name: "Update.exe".to_string(),
+        friendly_name: Some("Discord".to_string()),
+        display_name: "Discord (Update.exe)".to_string(),
+        total_ms: 3500,
+        degradation_ms: 1200,
+    }];
+
+    correlate_startup_inventory(&mut inventory, &cmds, &slowdowns);
+    assert_eq!(inventory.items[0].observed_launch_ms, Some(750));
+    assert_eq!(inventory.items[0].observed_delay_ms, Some(1200));
+    assert_eq!(inventory.sources[0].items[0].observed_launch_ms, Some(750));
+    assert_eq!(inventory.sources[0].items[0].observed_delay_ms, Some(1200));
+}
+
+#[test]
+fn diagnostics_waterfall_ranking_comparison_and_inventory_diff() {
+    let b1 = sample_boot(
+        "2026-12-28T09:00:00.000Z",
+        15_000,
+        20_000,
+        2_000,
+        Some(5_000),
+    );
+    let b2 = sample_boot(
+        "2026-12-28T15:00:00.000Z",
+        13_000,
+        18_000,
+        2_000,
+        Some(5_000),
+    );
+    let b3 = sample_boot(
+        "2026-12-29T09:00:00.000Z",
+        10_000,
+        12_000,
+        1_500,
+        Some(4_500),
+    );
+    let b4 = sample_boot(
+        "2026-12-29T15:00:00.000Z",
+        10_000,
+        10_000,
+        1_500,
+        Some(4_500),
+    );
+
+    let waterfall = build_phase_waterfall(&b1);
+    assert_eq!(waterfall[0].phase, "firmware_ms");
+    assert!(waterfall[0].is_firmware);
+    assert_eq!(waterfall.last().expect("last").phase, "total_ms");
+
+    let item_a = sample_startup_item(
+        "run:a",
+        "AppA",
+        r"C:\Apps\AppA.exe",
+        StartupState::Enabled,
+        StartupTier::Default,
+        ControlCapability::Toggleable,
+    );
+    let item_b = sample_startup_item(
+        "run:b",
+        "AppB",
+        r"C:\Apps\AppB.exe",
+        StartupState::Enabled,
+        StartupTier::Default,
+        ControlCapability::Toggleable,
+    );
+    let item_b_disabled = sample_startup_item(
+        "run:b",
+        "AppB",
+        r"C:\Apps\AppB.exe",
+        StartupState::Disabled,
+        StartupTier::Default,
+        ControlCapability::Toggleable,
+    );
+    let item_c = sample_startup_item(
+        "run:c",
+        "AppC",
+        r"C:\Apps\AppC.exe",
+        StartupState::Enabled,
+        StartupTier::Default,
+        ControlCapability::Toggleable,
+    );
+
+    let before_inv = StartupInventory {
+        scanned_at_utc: ts("2026-12-28T16:00:00.000Z"),
+        include_advanced: false,
+        sources: vec![],
+        items: vec![item_a.clone(), item_b.clone()],
+    };
+    let after_inv = StartupInventory {
+        scanned_at_utc: ts("2026-12-29T16:00:00.000Z"),
+        include_advanced: false,
+        sources: vec![],
+        items: vec![item_b_disabled, item_c],
+    };
+    let diff = diff_startup_inventories(&before_inv, &after_inv);
+    assert_eq!(diff.added.len(), 1);
+    assert_eq!(diff.added[0].id, "run:c");
+    assert_eq!(diff.removed.len(), 1);
+    assert_eq!(diff.removed[0].id, "run:a");
+    assert_eq!(diff.disabled.len(), 1);
+    assert_eq!(diff.disabled[0].id, "run:b");
+    assert!(diff.enabled.is_empty());
+    assert_eq!(diff.unchanged_count, 0);
+
+    // 1-vs-1 boot comparison
+    let single = compare_boots(
+        "Boot 1",
+        std::slice::from_ref(&b1),
+        "Boot 3",
+        std::slice::from_ref(&b3),
+        None,
+    );
+    assert_eq!(single.before_boot_count, 1);
+    assert_eq!(single.after_boot_count, 1);
+    let total_delta = single
+        .phase_deltas
+        .iter()
+        .find(|d| d.phase == "total_ms")
+        .expect("total_ms delta");
+    assert_eq!(total_delta.before_ms, Some(35_000));
+    assert_eq!(total_delta.after_ms, Some(22_000));
+    assert_eq!(total_delta.delta_ms, -13_000);
+
+    // Multi-boot baseline window comparison
+    let baseline = ChangeBaseline {
+        id: "base-1".to_string(),
+        changed_at_utc: ts("2026-12-29T00:00:00.000Z"),
+        startup_item_id: "run:b".to_string(),
+        startup_item_name: "AppB".to_string(),
+        source_kind: StartupSourceKind::RegistryRun,
+        previous_state: StartupState::Enabled,
+        new_state: StartupState::Disabled,
+        note: Some("Disabled heavy updater".to_string()),
+    };
+    let window = compare_baseline_window(&baseline, &[b1, b2, b3, b4], Some(diff));
+    assert_eq!(window.before_boot_count, 2);
+    assert_eq!(window.after_boot_count, 2);
+    let win_main = window
+        .phase_deltas
+        .iter()
+        .find(|d| d.phase == "main_path_ms")
+        .expect("main_path_ms delta");
+    assert_eq!(win_main.before_ms, Some(14_000));
+    assert_eq!(win_main.after_ms, Some(10_000));
+    assert_eq!(win_main.delta_ms, -4_000);
+    assert!(window.startup_diff.is_some());
+
+    // Slowdown ranking
+    let ranked = rank_slowdowns(
+        &[
+            SlowdownItem {
+                boot_start_raw: "b1".to_string(),
+                event_id: 101,
+                kind: SlowdownKind::App,
+                placement: SlowdownPlacement::Unknown,
+                name: "AppA.exe".to_string(),
+                friendly_name: Some("AppA".to_string()),
+                display_name: "AppA (AppA.exe)".to_string(),
+                total_ms: 4000,
+                degradation_ms: 2000,
+            },
+            SlowdownItem {
+                boot_start_raw: "b2".to_string(),
+                event_id: 101,
+                kind: SlowdownKind::App,
+                placement: SlowdownPlacement::Unknown,
+                name: "AppA.exe".to_string(),
+                friendly_name: Some("AppA".to_string()),
+                display_name: "AppA (AppA.exe)".to_string(),
+                total_ms: 3000,
+                degradation_ms: 1000,
+            },
+            SlowdownItem {
+                boot_start_raw: "b1".to_string(),
+                event_id: 102,
+                kind: SlowdownKind::Driver,
+                placement: SlowdownPlacement::BeforeDesktop,
+                name: "drv.sys".to_string(),
+                friendly_name: None,
+                display_name: "drv.sys".to_string(),
+                total_ms: 900,
+                degradation_ms: 400,
+            },
+        ],
+        2,
+        &[item_a],
+    );
+    assert_eq!(ranked.len(), 2);
+    assert_eq!(ranked[0].display_name, "AppA (AppA.exe)");
+    assert_eq!(ranked[0].occurrences, 2);
+    assert_eq!(ranked[0].total_boots_sampled, 2);
+    assert_eq!(ranked[0].avg_degradation_ms, 1500.0);
+    assert_eq!(ranked[0].max_degradation_ms, 2000);
+    assert_eq!(ranked[0].linked_startup_item_id.as_deref(), Some("run:a"));
+}
+
+#[test]
+fn privacy_sanitizer_and_command_redaction() {
+    let ctx = PrivacyContext {
+        user_profile: Some(r"C:\Users\Alice".to_string()),
+        local_app_data: Some(r"C:\Users\Alice\AppData\Local".to_string()),
+        app_data: Some(r"C:\Users\Alice\AppData\Roaming".to_string()),
+    };
+
+    assert_eq!(
+        sanitize_path(r"c:\users\alice\appdata\local\Discord\app.exe", &ctx),
+        r"%LOCALAPPDATA%\Discord\app.exe"
+    );
+    assert_eq!(
+        sanitize_path(r"C:\Users\Alice\AppData\Roaming\Spotify\Spotify.exe", &ctx),
+        r"%APPDATA%\Spotify\Spotify.exe"
+    );
+    assert_eq!(
+        sanitize_path(r"C:\Users\Alice\Documents\startup.ps1", &ctx),
+        r"%USERPROFILE%\Documents\startup.ps1"
+    );
+    // Segment boundary safety: alice2 must NOT match alice profile prefix.
+    assert_eq!(
+        sanitize_path(r"C:\Users\Alice2\App\run.exe", &ctx),
+        r"C:\Users\<user>\App\run.exe"
+    );
+    assert_eq!(
+        sanitize_path(r"C:\Users\Public\Desktop\tool.exe", &ctx),
+        r"C:\Users\Public\Desktop\tool.exe"
+    );
+    assert_eq!(
+        sanitize_path(r"\\fileserver01\share\agent\run.exe", &ctx),
+        r"\\<host>\share\agent\run.exe"
+    );
+    assert_eq!(
+        sanitize_path(r"\\?\C:\Windows\System32\cmd.exe", &ctx),
+        r"\\?\C:\Windows\System32\cmd.exe"
+    );
+    assert_eq!(
+        redact_command_args(
+            r#""C:\Users\Alice\AppData\Local\Tool\tool.exe" --token=secret123"#,
+            &ctx
+        ),
+        r"%LOCALAPPDATA%\Tool\tool.exe <args redacted>"
+    );
+}
+
+#[test]
+fn in_memory_host_implements_all_seams_and_serde_roundtrips() {
+    let b1 = sample_boot(
+        "2026-12-29T10:00:00.000Z",
+        10_000,
+        15_000,
+        2_000,
+        Some(4_000),
+    );
+    let default_item = sample_startup_item(
+        "run:1",
+        "One",
+        r"C:\One.exe",
+        StartupState::Enabled,
+        StartupTier::Default,
+        ControlCapability::Toggleable,
+    );
+    let adv_item = sample_startup_item(
+        "adv:1",
+        "PolicyItem",
+        r"C:\Policy.exe",
+        StartupState::Enabled,
+        StartupTier::Advanced,
+        ControlCapability::PolicyManaged,
+    );
+    let inv = StartupInventory {
+        scanned_at_utc: ts("2026-12-29T10:15:00.000Z"),
+        include_advanced: true,
+        sources: vec![
+            StartupSourceResult {
+                source_id: "default".to_string(),
+                source_kind: StartupSourceKind::RegistryRun,
+                tier: StartupTier::Default,
+                status: CoverageStatus::Complete,
+                items: vec![default_item.clone()],
+                error_message: None,
+            },
+            StartupSourceResult {
+                source_id: "advanced".to_string(),
+                source_kind: StartupSourceKind::AdvancedAutorun,
+                tier: StartupTier::Advanced,
+                status: CoverageStatus::Complete,
+                items: vec![adv_item.clone()],
+                error_message: None,
+            },
+        ],
+        items: vec![default_item, adv_item],
+    };
+
+    let host = InMemoryHost::new()
+        .with_boot_events(BootEventRead::ok(vec![b1.clone()]))
+        .with_current_boot(CurrentBootInfo {
+            last_boot_utc: ts("2026-12-29T10:00:00.000Z"),
+            firmware_ms: Some(4_000),
+            current_user_sid: "S-1-5-21-1".to_string(),
+        })
+        .with_inventory(inv)
+        .with_acl_status(AclStatus {
+            state: AclState::NotGranted,
+            backup_exists: false,
+            message: None,
+        });
+
+    assert_eq!(host.read_boot_events(5).items.len(), 1);
+    assert_eq!(
+        host.current_boot_info().expect("current").firmware_ms,
+        Some(4_000)
+    );
+
+    let scanned_default = host.scan_startup_sources(false).expect("scan default");
+    assert_eq!(scanned_default.items.len(), 1);
+    let scanned_all = host.scan_startup_sources(true).expect("scan all");
+    assert_eq!(scanned_all.items.len(), 2);
+
+    let outcome = host
+        .set_startup_item_enabled("run:1", false)
+        .expect("toggle allowed");
+    assert_eq!(outcome.previous_state, StartupState::Enabled);
+    assert_eq!(outcome.new_state, StartupState::Disabled);
+    assert!(outcome.verified);
+    assert!(host.set_startup_item_enabled("adv:1", false).is_err());
+    assert_eq!(host.toggle_calls().len(), 2);
+
+    assert_eq!(
+        host.check_acl_status().expect("acl").state,
+        AclState::NotGranted
+    );
+    assert!(host.restore_acl_from_backup().is_err());
+    let granted = host.grant_read_only_acl().expect("grant");
+    assert_eq!(granted.state, AclState::Granted);
+    assert!(granted.backup_exists);
+    let restored = host.restore_acl_from_backup().expect("restore");
+    assert_eq!(restored.state, AclState::NotGranted);
+
+    // Serde JSON roundtrip
+    let json = serde_json::to_string(&b1).expect("serialize");
+    let decoded: BootRecord = serde_json::from_str(&json).expect("deserialize");
+    assert_eq!(decoded, b1);
+}

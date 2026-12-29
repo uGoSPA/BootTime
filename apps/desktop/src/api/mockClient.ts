@@ -1,0 +1,608 @@
+import type {
+  AclStatus,
+  BootComparison,
+  BootDetailDto,
+  BootOverviewDto,
+  BootRecord,
+  BootTimeClient,
+  ChangeBaseline,
+  CompareBootsArgs,
+  GetBootDetailArgs,
+  GetSlowdownRankingArgs,
+  ListBootsArgs,
+  ListChangeHistoryArgs,
+  ListStartupItemsArgs,
+  McpConfigDto,
+  PhaseDelta,
+  SlowdownRankingEntry,
+  StartupInventory,
+  StartupInventoryDiff,
+  StartupItem,
+  ToggleResultDto,
+  ToggleStartupItemArgs,
+} from '../types/boottime';
+import {
+  buildDemoAttributions,
+  buildDemoSlowdowns,
+  DEMO_BOOTS,
+  DEMO_CURRENT_BOOT,
+  DEMO_DB_PATH,
+  DEMO_INITIAL_ACL,
+  DEMO_INITIAL_BASELINES,
+  DEMO_INITIAL_STARTUP_ITEMS,
+  groupStartupInventory,
+  MCP_READ_ONLY_TOOLS,
+} from './mockData';
+
+function avgRequired(boots: BootRecord[], pick: (b: BootRecord) => number): number | null {
+  if (boots.length === 0) return null;
+  const sum = boots.reduce((acc, b) => acc + pick(b), 0);
+  return Math.round(sum / boots.length);
+}
+
+function avgOptional(boots: BootRecord[], pick: (b: BootRecord) => number | null): number | null {
+  let sum = 0;
+  let count = 0;
+  for (const b of boots) {
+    const val = pick(b);
+    if (val !== null && val !== undefined) {
+      sum += val;
+      count += 1;
+    }
+  }
+  return count === 0 ? null : Math.round(sum / count);
+}
+
+function computePhaseDelta(phase: string, beforeMs: number | null, afterMs: number | null): PhaseDelta {
+  if (beforeMs !== null && afterMs !== null) {
+    const deltaMs = afterMs - beforeMs;
+    const deltaPct = beforeMs > 0 ? (deltaMs / beforeMs) * 100 : null;
+    return {
+      phase,
+      before_ms: beforeMs,
+      after_ms: afterMs,
+      delta_ms: deltaMs,
+      delta_pct: deltaPct,
+    };
+  }
+  return {
+    phase,
+    before_ms: beforeMs,
+    after_ms: afterMs,
+    delta_ms: 0,
+    delta_pct: null,
+  };
+}
+
+export function computeBootComparison(
+  beforeLabel: string,
+  beforeBoots: BootRecord[],
+  afterLabel: string,
+  afterBoots: BootRecord[],
+  startupDiff: StartupInventoryDiff | null,
+): BootComparison {
+  const phaseDeltas: PhaseDelta[] = [
+    computePhaseDelta(
+      'firmware_ms',
+      avgOptional(beforeBoots, (b) => b.firmware_ms ?? b.phases.firmware_ms),
+      avgOptional(afterBoots, (b) => b.firmware_ms ?? b.phases.firmware_ms),
+    ),
+    computePhaseDelta(
+      'kernel_init_ms',
+      avgOptional(beforeBoots, (b) => b.phases.kernel_init_ms),
+      avgOptional(afterBoots, (b) => b.phases.kernel_init_ms),
+    ),
+    computePhaseDelta(
+      'driver_init_ms',
+      avgOptional(beforeBoots, (b) => b.phases.driver_init_ms),
+      avgOptional(afterBoots, (b) => b.phases.driver_init_ms),
+    ),
+    computePhaseDelta(
+      'devices_init_ms',
+      avgOptional(beforeBoots, (b) => b.phases.devices_init_ms),
+      avgOptional(afterBoots, (b) => b.phases.devices_init_ms),
+    ),
+    computePhaseDelta(
+      'prefetch_init_ms',
+      avgOptional(beforeBoots, (b) => b.phases.prefetch_init_ms),
+      avgOptional(afterBoots, (b) => b.phases.prefetch_init_ms),
+    ),
+    computePhaseDelta(
+      'smss_init_ms',
+      avgOptional(beforeBoots, (b) => b.phases.smss_init_ms),
+      avgOptional(afterBoots, (b) => b.phases.smss_init_ms),
+    ),
+    computePhaseDelta(
+      'winlogon_init_ms',
+      avgOptional(beforeBoots, (b) => b.phases.winlogon_init_ms),
+      avgOptional(afterBoots, (b) => b.phases.winlogon_init_ms),
+    ),
+    computePhaseDelta(
+      'explorer_init_ms',
+      avgOptional(beforeBoots, (b) => b.phases.explorer_init_ms),
+      avgOptional(afterBoots, (b) => b.phases.explorer_init_ms),
+    ),
+    computePhaseDelta(
+      'shell_startup_ms',
+      avgOptional(beforeBoots, (b) => b.phases.shell_startup_ms),
+      avgOptional(afterBoots, (b) => b.phases.shell_startup_ms),
+    ),
+    computePhaseDelta(
+      'main_path_ms',
+      avgRequired(beforeBoots, (b) => b.phases.main_path_ms),
+      avgRequired(afterBoots, (b) => b.phases.main_path_ms),
+    ),
+    computePhaseDelta(
+      'user_logon_wait_ms',
+      avgRequired(beforeBoots, (b) => b.phases.user_logon_wait_ms),
+      avgRequired(afterBoots, (b) => b.phases.user_logon_wait_ms),
+    ),
+    computePhaseDelta(
+      'post_boot_ms',
+      avgRequired(beforeBoots, (b) => b.phases.post_boot_ms),
+      avgRequired(afterBoots, (b) => b.phases.post_boot_ms),
+    ),
+    computePhaseDelta(
+      'total_ms',
+      avgRequired(beforeBoots, (b) => b.phases.total_ms),
+      avgRequired(afterBoots, (b) => b.phases.total_ms),
+    ),
+  ];
+
+  return {
+    before_label: beforeLabel,
+    after_label: afterLabel,
+    before_boot_count: beforeBoots.length,
+    after_boot_count: afterBoots.length,
+    phase_deltas: phaseDeltas,
+    startup_diff: startupDiff,
+  };
+}
+
+export function diffStartupInventories(
+  before: StartupInventory,
+  after: StartupInventory,
+): StartupInventoryDiff {
+  const beforeMap = new Map(before.items.map((item) => [item.id, item]));
+  const afterMap = new Map(after.items.map((item) => [item.id, item]));
+
+  const added: StartupItem[] = [];
+  const removed: StartupItem[] = [];
+  const enabled: StartupItem[] = [];
+  const disabled: StartupItem[] = [];
+  let unchangedCount = 0;
+
+  for (const afterItem of after.items) {
+    const beforeItem = beforeMap.get(afterItem.id);
+    if (!beforeItem) {
+      added.push({ ...afterItem });
+    } else if (
+      (beforeItem.state === 'disabled' || beforeItem.state === 'unknown') &&
+      afterItem.state === 'enabled'
+    ) {
+      enabled.push({ ...afterItem });
+    } else if (beforeItem.state === 'enabled' && afterItem.state === 'disabled') {
+      disabled.push({ ...afterItem });
+    } else {
+      unchangedCount += 1;
+    }
+  }
+
+  for (const beforeItem of before.items) {
+    if (!afterMap.has(beforeItem.id)) {
+      removed.push({ ...beforeItem });
+    }
+  }
+
+  return {
+    added: added.sort((a, b) => a.id.localeCompare(b.id)),
+    removed: removed.sort((a, b) => a.id.localeCompare(b.id)),
+    enabled: enabled.sort((a, b) => a.id.localeCompare(b.id)),
+    disabled: disabled.sort((a, b) => a.id.localeCompare(b.id)),
+    unchanged_count: unchangedCount,
+  };
+}
+
+function findLinkedStartupItemId(name: string, items: StartupItem[]): string | null {
+  const needle = name.toLowerCase().replace(/\.exe$/i, '');
+  if (!needle) return null;
+  const exact = items.find(
+    (i) =>
+      i.executable_path?.toLowerCase().includes(needle) ||
+      i.command.toLowerCase().includes(needle) ||
+      i.name.toLowerCase().includes(needle),
+  );
+  return exact?.id ?? null;
+}
+
+export function createMockClient(): BootTimeClient {
+  const boots: BootRecord[] = DEMO_BOOTS.map((b) => ({ ...b, phases: { ...b.phases } }));
+  const slowdownsMap = buildDemoSlowdowns();
+  const attributionsMap = buildDemoAttributions();
+  let startupItems: StartupItem[] = DEMO_INITIAL_STARTUP_ITEMS.map((i) => ({
+    ...i,
+    triggers: [...i.triggers],
+  }));
+  let baselines: ChangeBaseline[] = DEMO_INITIAL_BASELINES.map((b) => ({ ...b }));
+  let acl: AclStatus = { ...DEMO_INITIAL_ACL };
+  let snapshotCount = 6;
+  let seqCounter = 3;
+
+  // Snapshot before Baseline 1 (both OneDrive & Adobe CC enabled)
+  const snapshotInitial = (): StartupInventory =>
+    groupStartupInventory(
+      DEMO_INITIAL_STARTUP_ITEMS.map((i) =>
+        i.id === 'hkcu-run:onedrive' || i.id === 'task:adobe-creative-cloud'
+          ? { ...i, state: 'enabled' }
+          : { ...i },
+      ),
+      true,
+      '2026-12-19T12:00:00.000Z',
+    );
+
+  // Snapshot after Baseline 1 (OneDrive disabled, Adobe CC enabled)
+  const snapshotAfterOneDrive = (): StartupInventory =>
+    groupStartupInventory(
+      DEMO_INITIAL_STARTUP_ITEMS.map((i) =>
+        i.id === 'task:adobe-creative-cloud' ? { ...i, state: 'enabled' } : { ...i },
+      ),
+      true,
+      '2026-12-20T10:00:01.000Z',
+    );
+
+  const sortedBootsDesc = () =>
+    [...boots].sort(
+      (a, b) => new Date(b.boot_start_utc).getTime() - new Date(a.boot_start_utc).getTime(),
+    );
+
+  const getBootOverview = async (): Promise<BootOverviewDto> => {
+    const desc = sortedBootsDesc();
+    const asc = [...desc].reverse();
+    const latestBoot = desc[0] ?? null;
+    const pendingCurrentBoot = latestBoot
+      ? new Date(DEMO_CURRENT_BOOT.last_boot_utc).getTime() >
+        new Date(latestBoot.boot_start_utc).getTime()
+      : true;
+
+    return {
+      current_boot: { ...DEMO_CURRENT_BOOT },
+      firmware_ms: DEMO_CURRENT_BOOT.firmware_ms,
+      pending_current_boot: pendingCurrentBoot,
+      acl: { ...acl },
+      stats: {
+        boot_count: boots.length,
+        oldest_boot_utc: asc[0]?.boot_start_utc ?? null,
+        newest_boot_utc: desc[0]?.boot_start_utc ?? null,
+        snapshot_count: snapshotCount,
+        baseline_count: baselines.length,
+      },
+      latest_boot: latestBoot ? { ...latestBoot, phases: { ...latestBoot.phases } } : null,
+      db_path: DEMO_DB_PATH,
+    };
+  };
+
+  const listBoots = async (args?: ListBootsArgs): Promise<BootRecord[]> => {
+    const desc = sortedBootsDesc();
+    const limit = args?.limit ?? desc.length;
+    return desc.slice(0, Math.max(0, limit)).map((b) => ({ ...b, phases: { ...b.phases } }));
+  };
+
+  const getBootDetail = async (args?: GetBootDetailArgs): Promise<BootDetailDto> => {
+    const desc = sortedBootsDesc();
+    const boot = args?.bootId
+      ? desc.find((b) => b.boot_id === args.bootId) ?? desc[0]
+      : desc[0];
+    if (!boot) {
+      throw new Error('No boot records available.');
+    }
+    const slowdowns = (slowdownsMap[boot.boot_id] ?? []).map((s) => ({ ...s }));
+    const attribution = attributionsMap[boot.boot_id] ?? null;
+    return {
+      boot: { ...boot, phases: { ...boot.phases } },
+      slowdowns,
+      attribution,
+    };
+  };
+
+  const compareBoots = async (args?: CompareBootsArgs): Promise<BootComparison> => {
+    const asc = [...sortedBootsDesc()].reverse();
+
+    if (args?.baselineId) {
+      const baseline = baselines.find((b) => b.id === args.baselineId);
+      if (!baseline) {
+        throw new Error(`Change baseline not found: ${args.baselineId}`);
+      }
+      const markerMs = new Date(baseline.changed_at_utc).getTime();
+      let before = asc.filter((b) => new Date(b.boot_start_utc).getTime() < markerMs);
+      let after = asc.filter((b) => new Date(b.boot_start_utc).getTime() >= markerMs);
+      const windowSize = args.window && args.window > 0 ? args.window : undefined;
+      if (windowSize) {
+        before = before.slice(-windowSize);
+        after = after.slice(0, windowSize);
+      }
+
+      let diff: StartupInventoryDiff;
+      if (baseline.id === 'baseline-onedrive-001') {
+        diff = diffStartupInventories(snapshotInitial(), snapshotAfterOneDrive());
+      } else if (baseline.id === 'baseline-adobe-002') {
+        diff = diffStartupInventories(
+          snapshotAfterOneDrive(),
+          groupStartupInventory(startupItems, true, baseline.changed_at_utc),
+        );
+      } else {
+        const beforeInv = groupStartupInventory(
+          startupItems.map((item) =>
+            item.id === baseline.startup_item_id
+              ? { ...item, state: baseline.previous_state }
+              : { ...item },
+          ),
+          true,
+          baseline.changed_at_utc,
+        );
+        const afterInv = groupStartupInventory(
+          startupItems.map((item) =>
+            item.id === baseline.startup_item_id
+              ? { ...item, state: baseline.new_state }
+              : { ...item },
+          ),
+          true,
+          baseline.changed_at_utc,
+        );
+        diff = diffStartupInventories(beforeInv, afterInv);
+      }
+
+      return computeBootComparison(
+        `Before ${baseline.startup_item_name}`,
+        before,
+        `After ${baseline.startup_item_name}`,
+        after,
+        diff,
+      );
+    }
+
+    const beforeBoot =
+      (args?.beforeBootId && boots.find((b) => b.boot_id === args.beforeBootId)) || asc[0];
+    const afterBoot =
+      (args?.afterBootId && boots.find((b) => b.boot_id === args.afterBootId)) ||
+      asc[asc.length - 1];
+
+    if (!beforeBoot || !afterBoot) {
+      return computeBootComparison('Before', [], 'After', [], null);
+    }
+
+    const beforeSnap =
+      new Date(beforeBoot.boot_start_utc).getTime() < new Date('2026-12-20T10:00:00.000Z').getTime()
+        ? snapshotInitial()
+        : new Date(beforeBoot.boot_start_utc).getTime() <
+            new Date('2026-12-24T12:00:00.000Z').getTime()
+          ? snapshotAfterOneDrive()
+          : groupStartupInventory(startupItems, true, beforeBoot.boot_start_utc);
+    const afterSnap =
+      new Date(afterBoot.boot_start_utc).getTime() < new Date('2026-12-20T10:00:00.000Z').getTime()
+        ? snapshotInitial()
+        : new Date(afterBoot.boot_start_utc).getTime() <
+            new Date('2026-12-24T12:00:00.000Z').getTime()
+          ? snapshotAfterOneDrive()
+          : groupStartupInventory(startupItems, true, afterBoot.boot_start_utc);
+
+    return computeBootComparison(
+      beforeBoot.boot_start_utc.slice(0, 16).replace('T', ' '),
+      [beforeBoot],
+      afterBoot.boot_start_utc.slice(0, 16).replace('T', ' '),
+      [afterBoot],
+      diffStartupInventories(beforeSnap, afterSnap),
+    );
+  };
+
+  const getSlowdownRanking = async (
+    args?: GetSlowdownRankingArgs,
+  ): Promise<SlowdownRankingEntry[]> => {
+    const limitBoots = args?.limitBoots ?? 12;
+    const top = args?.top ?? 15;
+    const sampled = sortedBootsDesc().slice(0, Math.max(1, limitBoots));
+
+    const groups = new Map<
+      string,
+      {
+        display_name: string;
+        kind: SlowdownRankingEntry['kind'];
+        occurrences: number;
+        sum_degradation: number;
+        max_degradation: number;
+        sum_total: number;
+        linked_startup_item_id: string | null;
+      }
+    >();
+
+    for (const b of sampled) {
+      const items = slowdownsMap[b.boot_id] ?? [];
+      for (const s of items) {
+        const key = `${s.kind}:${(s.name || s.display_name).toLowerCase()}`;
+        const existing = groups.get(key) ?? {
+          display_name: s.display_name,
+          kind: s.kind,
+          occurrences: 0,
+          sum_degradation: 0,
+          max_degradation: 0,
+          sum_total: 0,
+          linked_startup_item_id: findLinkedStartupItemId(s.name, startupItems),
+        };
+        existing.occurrences += 1;
+        existing.sum_degradation += s.degradation_ms;
+        existing.max_degradation = Math.max(existing.max_degradation, s.degradation_ms);
+        existing.sum_total += s.total_ms;
+        groups.set(key, existing);
+      }
+    }
+
+    const ranked: SlowdownRankingEntry[] = Array.from(groups.entries()).map(([key, g]) => ({
+      key,
+      display_name: g.display_name,
+      kind: g.kind,
+      occurrences: g.occurrences,
+      total_boots_sampled: sampled.length,
+      avg_degradation_ms: g.sum_degradation / g.occurrences,
+      max_degradation_ms: g.max_degradation,
+      avg_total_ms: g.sum_total / g.occurrences,
+      linked_startup_item_id: g.linked_startup_item_id,
+    }));
+
+    ranked.sort((a, b) => {
+      if (b.avg_degradation_ms !== a.avg_degradation_ms) {
+        return b.avg_degradation_ms - a.avg_degradation_ms;
+      }
+      if (b.avg_total_ms !== a.avg_total_ms) {
+        return b.avg_total_ms - a.avg_total_ms;
+      }
+      if (b.max_degradation_ms !== a.max_degradation_ms) {
+        return b.max_degradation_ms - a.max_degradation_ms;
+      }
+      return b.occurrences - a.occurrences;
+    });
+
+    return ranked.slice(0, Math.max(0, top));
+  };
+
+  const listStartupItems = async (args?: ListStartupItemsArgs): Promise<StartupInventory> => {
+    const includeAdvanced = args?.includeAdvanced ?? false;
+    return groupStartupInventory(startupItems, includeAdvanced, new Date().toISOString());
+  };
+
+  const toggleStartupItem = async (args: ToggleStartupItemArgs): Promise<ToggleResultDto> => {
+    const idx = startupItems.findIndex((i) => i.id === args.itemId);
+    if (idx === -1) {
+      throw new Error(`Startup item not found: ${args.itemId}`);
+    }
+    const item = startupItems[idx];
+    if (
+      item.control_capability === 'read_only' ||
+      item.control_capability === 'system_protected' ||
+      item.control_capability === 'policy_managed'
+    ) {
+      throw new Error(`Startup item is not toggleable (${item.control_capability}).`);
+    }
+
+    const previousState = item.state;
+    const newState = args.enabled ? 'enabled' : 'disabled';
+    startupItems = startupItems.map((it, i) => (i === idx ? { ...it, state: newState } : it));
+    snapshotCount += 1;
+
+    const changedAt = new Date().toISOString();
+    const baseline: ChangeBaseline = {
+      id: `baseline-demo-${String(seqCounter++).padStart(3, '0')}`,
+      changed_at_utc: changedAt,
+      startup_item_id: item.id,
+      startup_item_name: item.name,
+      source_kind: item.source_kind,
+      previous_state: previousState,
+      new_state: newState,
+      note: args.note ?? null,
+    };
+    baselines = [baseline, ...baselines];
+
+    return {
+      outcome: {
+        previous_state: previousState,
+        new_state: newState,
+        verified: true,
+        message: 'Updated in demo mode and recorded Change Baseline.',
+      },
+      baseline,
+    };
+  };
+
+  const listChangeHistory = async (args?: ListChangeHistoryArgs): Promise<ChangeBaseline[]> => {
+    const sorted = [...baselines].sort(
+      (a, b) => new Date(b.changed_at_utc).getTime() - new Date(a.changed_at_utc).getTime(),
+    );
+    const limit = args?.limit ?? sorted.length;
+    return sorted.slice(0, Math.max(0, limit)).map((b) => ({ ...b }));
+  };
+
+  const getAclStatus = async (): Promise<AclStatus> => ({ ...acl });
+
+  const grantAcl = async (): Promise<AclStatus> => {
+    acl = {
+      state: 'granted',
+      backup_exists: true,
+      message: 'Read-only access granted for Diagnostics-Performance (demo mode).',
+    };
+    return { ...acl };
+  };
+
+  const restoreAcl = async (): Promise<AclStatus> => {
+    acl = {
+      state: 'not_granted',
+      backup_exists: false,
+      message: 'Original Event Log ACL restored (demo mode).',
+    };
+    return { ...acl };
+  };
+
+  const getMcpConfig = async (): Promise<McpConfigDto> => {
+    const command = 'C:\\Program Files\\BootTime\\boottime.exe';
+    const args = ['--mcp'];
+    const jsonConfig = JSON.stringify(
+      {
+        mcpServers: {
+          boottime: {
+            command,
+            args,
+          },
+        },
+      },
+      null,
+      2,
+    );
+    const aiPrompt = [
+      'Please connect to my local BootTime MCP server (strictly read-only):',
+      `- Command: ${command}`,
+      `- Args: ${args.join(' ')}`,
+      `- Tools: ${MCP_READ_ONLY_TOOLS.join(', ')}`,
+      'Then summarize my recent boot trends, top slowdown items, and the impact of my latest Change Baseline.',
+    ].join('\n');
+
+    return {
+      command,
+      args,
+      json_config: jsonConfig,
+      ai_prompt: aiPrompt,
+      tools: [...MCP_READ_ONLY_TOOLS],
+    };
+  };
+
+  const exportHistoryJson = async (): Promise<string> => {
+    const overview = await getBootOverview();
+    const inventory = await listStartupItems({ includeAdvanced: true });
+    return JSON.stringify(
+      {
+        exported_at_utc: new Date().toISOString(),
+        mode: 'demo',
+        stats: overview.stats,
+        boots: sortedBootsDesc(),
+        slowdowns: slowdownsMap,
+        baselines: await listChangeHistory(),
+        latest_startup_snapshot: inventory,
+      },
+      null,
+      2,
+    );
+  };
+
+  return {
+    isDemo: true,
+    getBootOverview,
+    listBoots,
+    getBootDetail,
+    compareBoots,
+    getSlowdownRanking,
+    listStartupItems,
+    toggleStartupItem,
+    listChangeHistory,
+    getAclStatus,
+    grantAcl,
+    restoreAcl,
+    getMcpConfig,
+    exportHistoryJson,
+  };
+}

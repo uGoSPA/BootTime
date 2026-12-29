@@ -1,0 +1,16 @@
+[package]
+name = "boottime-core"
+description = "OS-agnostic domain models, parsers, attribution, diagnostics, and host seams for BootTime."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+chrono.workspace = true
+quick-xml.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

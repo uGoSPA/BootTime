@@ -1,0 +1,260 @@
+use std::sync::Mutex;
+
+use chrono::{DateTime, Utc};
+
+use crate::error::CoreError;
+use crate::model::{
+    AclState, AclStatus, BootEventRead, BootRecord, ControlCapability, CurrentBootInfo,
+    ShellCoreSnapshot, SlowdownItem, StartupInventory, StartupState, ToggleOutcome,
+};
+
+/// Host seam for reading boot timing events, current session info, slowdowns, and Shell-Core logs.
+pub trait BootTelemetryHost {
+    fn read_boot_events(&self, max_events: usize) -> BootEventRead<BootRecord>;
+    fn current_boot_info(&self) -> Result<CurrentBootInfo, CoreError>;
+    fn read_slowdown_events(&self, since_utc: DateTime<Utc>) -> BootEventRead<SlowdownItem>;
+    fn read_shell_core_snapshot(&self, since_utc: DateTime<Utc>) -> ShellCoreSnapshot;
+}
+
+/// Host seam for scanning and toggling startup items across OS sources.
+pub trait StartupInventoryHost {
+    fn scan_startup_sources(&self, include_advanced: bool) -> Result<StartupInventory, CoreError>;
+    fn set_startup_item_enabled(
+        &self,
+        item_id: &str,
+        enabled: bool,
+    ) -> Result<ToggleOutcome, CoreError>;
+}
+
+/// Host seam for checking, granting (with backup), and restoring read-only event-log ACLs.
+pub trait AclManager {
+    fn check_acl_status(&self) -> Result<AclStatus, CoreError>;
+    fn grant_read_only_acl(&self) -> Result<AclStatus, CoreError>;
+    fn restore_acl_from_backup(&self) -> Result<AclStatus, CoreError>;
+}
+
+#[derive(Debug)]
+struct InMemoryState {
+    boot_events: BootEventRead<BootRecord>,
+    current_boot: Option<CurrentBootInfo>,
+    slowdowns: BootEventRead<SlowdownItem>,
+    shell_core: ShellCoreSnapshot,
+    inventory: Option<StartupInventory>,
+    acl_status: AclStatus,
+    toggle_calls: Vec<(String, bool)>,
+}
+
+/// Deterministic in-memory implementation of all host seam traits for offline tests.
+#[derive(Debug)]
+pub struct InMemoryHost {
+    state: Mutex<InMemoryState>,
+}
+
+impl Default for InMemoryHost {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl InMemoryHost {
+    pub fn new() -> Self {
+        Self {
+            state: Mutex::new(InMemoryState {
+                boot_events: BootEventRead::empty(),
+                current_boot: None,
+                slowdowns: BootEventRead::empty(),
+                shell_core: ShellCoreSnapshot::ok(None, Vec::new(), Vec::new()),
+                inventory: None,
+                acl_status: AclStatus {
+                    state: AclState::NotGranted,
+                    backup_exists: false,
+                    message: None,
+                },
+                toggle_calls: Vec::new(),
+            }),
+        }
+    }
+
+    pub fn with_boot_events(self, read: BootEventRead<BootRecord>) -> Self {
+        self.state.lock().expect("lock poisoned").boot_events = read;
+        self
+    }
+
+    pub fn with_current_boot(self, info: CurrentBootInfo) -> Self {
+        self.state.lock().expect("lock poisoned").current_boot = Some(info);
+        self
+    }
+
+    pub fn with_slowdowns(self, read: BootEventRead<SlowdownItem>) -> Self {
+        self.state.lock().expect("lock poisoned").slowdowns = read;
+        self
+    }
+
+    pub fn with_shell_core(self, snapshot: ShellCoreSnapshot) -> Self {
+        self.state.lock().expect("lock poisoned").shell_core = snapshot;
+        self
+    }
+
+    pub fn with_inventory(self, inventory: StartupInventory) -> Self {
+        self.state.lock().expect("lock poisoned").inventory = Some(inventory);
+        self
+    }
+
+    pub fn with_acl_status(self, status: AclStatus) -> Self {
+        self.state.lock().expect("lock poisoned").acl_status = status;
+        self
+    }
+
+    pub fn toggle_calls(&self) -> Vec<(String, bool)> {
+        self.state
+            .lock()
+            .expect("lock poisoned")
+            .toggle_calls
+            .clone()
+    }
+}
+
+impl BootTelemetryHost for InMemoryHost {
+    fn read_boot_events(&self, max_events: usize) -> BootEventRead<BootRecord> {
+        let state = self.state.lock().expect("lock poisoned");
+        let mut read = state.boot_events.clone();
+        if read.items.len() > max_events {
+            read.items.truncate(max_events);
+        }
+        read
+    }
+
+    fn current_boot_info(&self) -> Result<CurrentBootInfo, CoreError> {
+        self.state
+            .lock()
+            .expect("lock poisoned")
+            .current_boot
+            .clone()
+            .ok_or_else(|| CoreError::NotFound("current boot info not configured".to_string()))
+    }
+
+    fn read_slowdown_events(&self, since_utc: DateTime<Utc>) -> BootEventRead<SlowdownItem> {
+        let state = self.state.lock().expect("lock poisoned");
+        let mut read = state.slowdowns.clone();
+        read.items.retain(|item| {
+            DateTime::parse_from_rfc3339(&item.boot_start_raw)
+                .map(|dt| dt.with_timezone(&Utc) >= since_utc)
+                .unwrap_or(true)
+        });
+        if read.status == crate::model::ReadStatus::Ok && read.items.is_empty() {
+            read.status = crate::model::ReadStatus::Empty;
+        }
+        read
+    }
+
+    fn read_shell_core_snapshot(&self, since_utc: DateTime<Utc>) -> ShellCoreSnapshot {
+        let state = self.state.lock().expect("lock poisoned");
+        let mut snapshot = state.shell_core.clone();
+        snapshot.anchors.retain(|a| a.time_utc >= since_utc);
+        snapshot.run_events.retain(|e| e.time_utc >= since_utc);
+        snapshot
+    }
+}
+
+impl StartupInventoryHost for InMemoryHost {
+    fn scan_startup_sources(&self, include_advanced: bool) -> Result<StartupInventory, CoreError> {
+        let state = self.state.lock().expect("lock poisoned");
+        let Some(mut inventory) = state.inventory.clone() else {
+            return Err(CoreError::NotFound(
+                "startup inventory not configured".to_string(),
+            ));
+        };
+        inventory.include_advanced = include_advanced;
+        if !include_advanced {
+            inventory
+                .sources
+                .retain(|s| s.tier == crate::model::StartupTier::Default);
+            inventory
+                .items
+                .retain(|i| i.tier == crate::model::StartupTier::Default);
+        }
+        Ok(inventory)
+    }
+
+    fn set_startup_item_enabled(
+        &self,
+        item_id: &str,
+        enabled: bool,
+    ) -> Result<ToggleOutcome, CoreError> {
+        let mut state = self.state.lock().expect("lock poisoned");
+        state.toggle_calls.push((item_id.to_string(), enabled));
+
+        let inventory = state
+            .inventory
+            .as_mut()
+            .ok_or_else(|| CoreError::NotFound("startup inventory not configured".to_string()))?;
+
+        let item = inventory
+            .items
+            .iter_mut()
+            .find(|i| i.id == item_id)
+            .ok_or_else(|| CoreError::NotFound(format!("startup item `{item_id}`")))?;
+
+        match item.control_capability {
+            ControlCapability::Toggleable | ControlCapability::ElevationRequired => {}
+            ControlCapability::ReadOnly
+            | ControlCapability::SystemProtected
+            | ControlCapability::PolicyManaged => {
+                return Err(CoreError::AccessDenied(format!(
+                    "startup item `{item_id}` is not toggleable ({:?})",
+                    item.control_capability
+                )));
+            }
+        }
+
+        let previous_state = item.state;
+        let new_state = if enabled {
+            StartupState::Enabled
+        } else {
+            StartupState::Disabled
+        };
+        item.state = new_state;
+
+        for source in &mut inventory.sources {
+            if let Some(src_item) = source.items.iter_mut().find(|i| i.id == item_id) {
+                src_item.state = new_state;
+            }
+        }
+
+        Ok(ToggleOutcome {
+            previous_state,
+            new_state,
+            verified: true,
+            message: None,
+        })
+    }
+}
+
+impl AclManager for InMemoryHost {
+    fn check_acl_status(&self) -> Result<AclStatus, CoreError> {
+        Ok(self.state.lock().expect("lock poisoned").acl_status.clone())
+    }
+
+    fn grant_read_only_acl(&self) -> Result<AclStatus, CoreError> {
+        let mut state = self.state.lock().expect("lock poisoned");
+        state.acl_status = AclStatus {
+            state: AclState::Granted,
+            backup_exists: true,
+            message: Some("read-only ACL granted in memory".to_string()),
+        };
+        Ok(state.acl_status.clone())
+    }
+
+    fn restore_acl_from_backup(&self) -> Result<AclStatus, CoreError> {
+        let mut state = self.state.lock().expect("lock poisoned");
+        if !state.acl_status.backup_exists {
+            return Err(CoreError::NotFound("no ACL backup exists".to_string()));
+        }
+        state.acl_status = AclStatus {
+            state: AclState::NotGranted,
+            backup_exists: false,
+            message: Some("ACL restored from in-memory backup".to_string()),
+        };
+        Ok(state.acl_status.clone())
+    }
+}

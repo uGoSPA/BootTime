@@ -1,0 +1,179 @@
+import { describe, expect, it } from 'vitest';
+import { createMockClient } from '../api/mockClient';
+
+const EXPECTED_MCP_TOOLS = [
+  'get_boot_overview',
+  'list_boots',
+  'get_boot_detail',
+  'compare_boots',
+  'get_slowdown_ranking',
+  'list_startup_items',
+  'list_change_history',
+];
+
+describe('mockClient (all 13 IPC methods)', () => {
+  it('returns boot overview with expected snake_case DTO fields', async () => {
+    const client = createMockClient();
+    const overview = await client.getBootOverview();
+
+    expect(overview.current_boot).not.toBeNull();
+    expect(overview.firmware_ms).toBeTypeOf('number');
+    expect(overview.pending_current_boot).toBe(true);
+    expect(overview.acl.state).toBe('not_granted');
+    expect(overview.stats.boot_count).toBe(12);
+    expect(overview.stats.baseline_count).toBe(2);
+    expect(overview.latest_boot).not.toBeNull();
+    expect(overview.db_path).toContain('boottime.db');
+  });
+
+  it('lists boots respecting limit and descending chronological order', async () => {
+    const client = createMockClient();
+    const all = await client.listBoots();
+    expect(all).toHaveLength(12);
+    expect(new Date(all[0].boot_start_utc).getTime()).toBeGreaterThan(
+      new Date(all[all.length - 1].boot_start_utc).getTime(),
+    );
+
+    const top3 = await client.listBoots({ limit: 3 });
+    expect(top3).toHaveLength(3);
+    expect(top3[0].boot_id).toBe(all[0].boot_id);
+  });
+
+  it('returns boot detail with slowdowns split and Shell-Core attribution', async () => {
+    const client = createMockClient();
+    const detail = await client.getBootDetail();
+    expect(detail.boot).toBeDefined();
+    expect(detail.slowdowns.some((s) => s.placement === 'before_desktop')).toBe(true);
+    expect(detail.slowdowns.some((s) => s.placement === 'unknown')).toBe(true);
+    expect(detail.attribution?.post_desktop.state).toBe('ok');
+    expect(detail.attribution?.post_desktop.commands.length).toBeGreaterThan(0);
+
+    // Older boot falls outside rolling Shell-Core window
+    const boots = await client.listBoots();
+    const oldest = await client.getBootDetail({ bootId: boots[boots.length - 1].boot_id });
+    expect(oldest.attribution?.post_desktop.state).toBe('out_of_range');
+  });
+
+  it('computes accurate baseline comparison deltas showing post-boot drop after disabling OneDrive', async () => {
+    const client = createMockClient();
+    const cmp = await client.compareBoots({ baselineId: 'baseline-onedrive-001' });
+
+    expect(cmp.before_boot_count).toBe(4);
+    expect(cmp.after_boot_count).toBe(8);
+    const postBoot = cmp.phase_deltas.find((d) => d.phase === 'post_boot_ms');
+    expect(postBoot).toBeDefined();
+    expect(postBoot!.delta_ms).toBeLessThan(-5000);
+    expect(postBoot!.delta_pct).toBeLessThan(0);
+
+    expect(cmp.startup_diff?.disabled.map((i) => i.id)).toContain('hkcu-run:onedrive');
+
+    // Window clamping limits boots per side
+    const windowed = await client.compareBoots({ baselineId: 'baseline-onedrive-001', window: 2 });
+    expect(windowed.before_boot_count).toBe(2);
+    expect(windowed.after_boot_count).toBe(2);
+  });
+
+  it('compares two individual boots directly', async () => {
+    const client = createMockClient();
+    const boots = await client.listBoots();
+    const cmp = await client.compareBoots({
+      beforeBootId: boots[boots.length - 1].boot_id,
+      afterBootId: boots[0].boot_id,
+    });
+    expect(cmp.before_boot_count).toBe(1);
+    expect(cmp.after_boot_count).toBe(1);
+    expect(cmp.phase_deltas.find((d) => d.phase === 'total_ms')?.delta_ms).toBeLessThan(0);
+  });
+
+  it('ranks recurring slowdowns and links matching startup items', async () => {
+    const client = createMockClient();
+    const ranking = await client.getSlowdownRanking({ limitBoots: 12, top: 10 });
+    expect(ranking.length).toBeGreaterThan(0);
+    expect(ranking[0].avg_degradation_ms).toBeGreaterThanOrEqual(ranking[1].avg_degradation_ms);
+    const discord = ranking.find((r) => r.display_name.includes('Discord'));
+    expect(discord?.linked_startup_item_id).toBe('hkcu-run:discord');
+  });
+
+  it('separates default 5-source startup items from advanced autoruns', async () => {
+    const client = createMockClient();
+    const defaultInv = await client.listStartupItems({ includeAdvanced: false });
+    expect(defaultInv.include_advanced).toBe(false);
+    expect(defaultInv.sources).toHaveLength(5);
+    expect(defaultInv.items.every((i) => i.tier === 'default')).toBe(true);
+
+    const advInv = await client.listStartupItems({ includeAdvanced: true });
+    expect(advInv.include_advanced).toBe(true);
+    expect(advInv.sources.length).toBeGreaterThan(5);
+    expect(advInv.items.some((i) => i.tier === 'advanced')).toBe(true);
+  });
+
+  it('toggles startup items, creates a ChangeBaseline, and rejects protected entries', async () => {
+    const client = createMockClient();
+    const beforeHistory = await client.listChangeHistory();
+    const result = await client.toggleStartupItem({
+      itemId: 'hkcu-run:discord',
+      enabled: false,
+      note: 'Testing toggle',
+    });
+
+    expect(result.outcome.previous_state).toBe('enabled');
+    expect(result.outcome.new_state).toBe('disabled');
+    expect(result.outcome.verified).toBe(true);
+    expect(result.baseline.startup_item_id).toBe('hkcu-run:discord');
+    expect(result.baseline.note).toBe('Testing toggle');
+
+    const afterHistory = await client.listChangeHistory();
+    expect(afterHistory.length).toBe(beforeHistory.length + 1);
+    expect(afterHistory[0].id).toBe(result.baseline.id);
+
+    const inv = await client.listStartupItems();
+    expect(inv.items.find((i) => i.id === 'hkcu-run:discord')?.state).toBe('disabled');
+
+    await expect(
+      client.toggleStartupItem({ itemId: 'hklm-run:security-health', enabled: false }),
+    ).rejects.toThrow(/system_protected/);
+    await expect(
+      client.toggleStartupItem({ itemId: 'hklm-policy:corp-vpn', enabled: false }),
+    ).rejects.toThrow(/policy_managed/);
+    await expect(
+      client.toggleStartupItem({ itemId: 'hkcu-runonce:installer-cleanup', enabled: false }),
+    ).rejects.toThrow(/read_only/);
+  });
+
+  it('handles ACL status, grant, and restore', async () => {
+    const client = createMockClient();
+    expect((await client.getAclStatus()).state).toBe('not_granted');
+
+    const granted = await client.grantAcl();
+    expect(granted.state).toBe('granted');
+    expect(granted.backup_exists).toBe(true);
+
+    const restored = await client.restoreAcl();
+    expect(restored.state).toBe('not_granted');
+    expect(restored.backup_exists).toBe(false);
+  });
+
+  it('returns MCP config with exact 7 read-only tools and valid JSON', async () => {
+    const client = createMockClient();
+    const mcp = await client.getMcpConfig();
+    expect(mcp.tools).toEqual(EXPECTED_MCP_TOOLS);
+    const parsed = JSON.parse(mcp.json_config) as {
+      mcpServers: { boottime: { command: string; args: string[] } };
+    };
+    expect(parsed.mcpServers.boottime.args).toEqual(['--mcp']);
+    expect(mcp.ai_prompt).toContain('get_boot_overview');
+  });
+
+  it('exports valid JSON history dump', async () => {
+    const client = createMockClient();
+    const raw = await client.exportHistoryJson();
+    const parsed = JSON.parse(raw) as {
+      boots: unknown[];
+      baselines: unknown[];
+      stats: { boot_count: number };
+    };
+    expect(parsed.stats.boot_count).toBe(12);
+    expect(parsed.boots).toHaveLength(12);
+    expect(parsed.baselines.length).toBeGreaterThanOrEqual(2);
+  });
+});

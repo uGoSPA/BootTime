@@ -1,0 +1,537 @@
+use chrono::{DateTime, Duration, Utc};
+use serde::{Deserialize, Serialize};
+
+/// Outcome classification for reading telemetry from a host source.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReadStatus {
+    Ok,
+    Empty,
+    AccessDenied,
+    Error,
+}
+
+/// Uniform envelope for event-log reads returned by host adapters.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BootEventRead<T> {
+    pub status: ReadStatus,
+    pub items: Vec<T>,
+    pub error_message: Option<String>,
+}
+
+impl<T> BootEventRead<T> {
+    pub fn ok(items: Vec<T>) -> Self {
+        let status = if items.is_empty() {
+            ReadStatus::Empty
+        } else {
+            ReadStatus::Ok
+        };
+        Self {
+            status,
+            items,
+            error_message: None,
+        }
+    }
+
+    pub fn empty() -> Self {
+        Self {
+            status: ReadStatus::Empty,
+            items: Vec::new(),
+            error_message: None,
+        }
+    }
+
+    pub fn access_denied(message: impl Into<String>) -> Self {
+        Self {
+            status: ReadStatus::AccessDenied,
+            items: Vec::new(),
+            error_message: Some(message.into()),
+        }
+    }
+
+    pub fn error(message: impl Into<String>) -> Self {
+        Self {
+            status: ReadStatus::Error,
+            items: Vec::new(),
+            error_message: Some(message.into()),
+        }
+    }
+}
+
+/// Classification of Windows boot type reported by Diagnostics-Performance Event 100.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BootType {
+    /// Traditional cold boot (`BootType = 0`).
+    Cold,
+    /// Windows Fast Startup / hybrid boot (`BootType = 1`).
+    FastStartup,
+    /// Missing or unrecognized `BootType` value.
+    Unknown,
+}
+
+impl BootType {
+    pub fn from_raw(value: Option<&str>) -> Self {
+        match value.map(str::trim) {
+            Some("0") => Self::Cold,
+            Some("1") => Self::FastStartup,
+            _ => Self::Unknown,
+        }
+    }
+}
+
+/// Phase-by-phase duration breakdown in milliseconds for a single boot.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BootPhaseBreakdown {
+    pub firmware_ms: Option<u64>,
+    pub kernel_init_ms: Option<u64>,
+    pub driver_init_ms: Option<u64>,
+    pub devices_init_ms: Option<u64>,
+    pub prefetch_init_ms: Option<u64>,
+    pub smss_init_ms: Option<u64>,
+    pub winlogon_init_ms: Option<u64>,
+    pub explorer_init_ms: Option<u64>,
+    pub shell_startup_ms: Option<u64>,
+    pub main_path_ms: u64,
+    pub post_boot_ms: u64,
+    pub total_ms: u64,
+    pub user_logon_wait_ms: u64,
+}
+
+/// A single Diagnostics-Performance Event 100 boot record.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BootRecord {
+    pub boot_id: String,
+    pub boot_start_utc: DateTime<Utc>,
+    pub recorded_at_utc: DateTime<Utc>,
+    pub start_known: bool,
+    pub boot_start_raw: Option<String>,
+    pub boot_type: BootType,
+    pub is_degraded: bool,
+    pub firmware_ms: Option<u64>,
+    pub phases: BootPhaseBreakdown,
+    pub startup_apps_count: u32,
+}
+
+impl BootRecord {
+    /// Moment the desktop appeared (`boot_start_utc + main_path_ms`).
+    pub fn desktop_utc(&self) -> DateTime<Utc> {
+        self.boot_start_utc + Duration::milliseconds(self.phases.main_path_ms as i64)
+    }
+
+    /// Generates a deterministic boot key from start timestamp (or fallback recording timestamp).
+    pub fn deterministic_id(
+        start_known: bool,
+        boot_start_utc: DateTime<Utc>,
+        recorded_at_utc: DateTime<Utc>,
+    ) -> String {
+        if start_known {
+            boot_start_utc.format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string()
+        } else {
+            format!(
+                "fallback:{}",
+                recorded_at_utc.format("%Y-%m-%dT%H:%M:%S%.3fZ")
+            )
+        }
+    }
+}
+
+/// Live metadata for the currently running OS session.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CurrentBootInfo {
+    pub last_boot_utc: DateTime<Utc>,
+    pub firmware_ms: Option<u64>,
+    pub current_user_sid: String,
+}
+
+/// Component category for Diagnostics-Performance Events 101–110.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SlowdownKind {
+    App,
+    Driver,
+    Service,
+    CoreSystem,
+    Prefetch,
+    BackgroundPrefetch,
+    MachinePolicy,
+    UserPolicy,
+    Device,
+    SessionManager,
+}
+
+impl SlowdownKind {
+    pub fn from_event_id(event_id: u32) -> Option<Self> {
+        match event_id {
+            101 => Some(Self::App),
+            102 => Some(Self::Driver),
+            103 => Some(Self::Service),
+            104 => Some(Self::CoreSystem),
+            105 => Some(Self::Prefetch),
+            106 => Some(Self::BackgroundPrefetch),
+            107 => Some(Self::MachinePolicy),
+            108 => Some(Self::UserPolicy),
+            109 => Some(Self::Device),
+            110 => Some(Self::SessionManager),
+            _ => None,
+        }
+    }
+
+    pub fn default_placement(self) -> SlowdownPlacement {
+        match self {
+            Self::App | Self::BackgroundPrefetch => SlowdownPlacement::Unknown,
+            Self::Driver
+            | Self::Service
+            | Self::CoreSystem
+            | Self::Prefetch
+            | Self::MachinePolicy
+            | Self::UserPolicy
+            | Self::Device
+            | Self::SessionManager => SlowdownPlacement::BeforeDesktop,
+        }
+    }
+}
+
+/// Whether Windows semantics place a slowdown item before the desktop appeared.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SlowdownPlacement {
+    BeforeDesktop,
+    Unknown,
+}
+
+/// A Diagnostics-Performance Event 101–110 slowdown entry.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SlowdownItem {
+    pub boot_start_raw: String,
+    pub event_id: u32,
+    pub kind: SlowdownKind,
+    pub placement: SlowdownPlacement,
+    pub name: String,
+    pub friendly_name: Option<String>,
+    pub display_name: String,
+    pub total_ms: u64,
+    pub degradation_ms: u64,
+}
+
+/// Shell-Core Event 62170 (`AllLogonTasks`) logon anchor.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LogonAnchor {
+    pub time_utc: DateTime<Utc>,
+    pub record_id: u64,
+    pub process_id: u32,
+    pub user_sid: Option<String>,
+    pub task_name: String,
+}
+
+/// Shell-Core Event 9705–9708 Run/RunOnce registry processing event.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunKeyEvent {
+    pub event_id: u32,
+    pub time_utc: DateTime<Utc>,
+    pub record_id: u64,
+    pub process_id: u32,
+    pub user_sid: Option<String>,
+    pub command: String,
+    pub key_name: Option<String>,
+}
+
+/// Snapshot of Shell-Core Operational log data used for boot startup attribution.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ShellCoreSnapshot {
+    pub status: ReadStatus,
+    pub oldest_utc: Option<DateTime<Utc>>,
+    pub anchors: Vec<LogonAnchor>,
+    pub run_events: Vec<RunKeyEvent>,
+    pub error_message: Option<String>,
+}
+
+impl ShellCoreSnapshot {
+    pub fn ok(
+        oldest_utc: Option<DateTime<Utc>>,
+        anchors: Vec<LogonAnchor>,
+        run_events: Vec<RunKeyEvent>,
+    ) -> Self {
+        Self {
+            status: ReadStatus::Ok,
+            oldest_utc,
+            anchors,
+            run_events,
+            error_message: None,
+        }
+    }
+
+    pub fn unreadable(status: ReadStatus, message: impl Into<String>) -> Self {
+        Self {
+            status,
+            oldest_utc: None,
+            anchors: Vec::new(),
+            run_events: Vec::new(),
+            error_message: Some(message.into()),
+        }
+    }
+}
+
+/// A Run/RunOnce command paired from Shell-Core Events 9707 (start) and 9708 (finish).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AttributedRunCommand {
+    pub command: String,
+    pub executable_path: Option<String>,
+    pub process_id: u32,
+    pub started_utc: DateTime<Utc>,
+    pub after_desktop_ms: i64,
+    pub launch_duration_ms: Option<u64>,
+}
+
+/// Reason a boot's pre- or post-desktop Run-key attribution succeeded or could not be established.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AttributionState {
+    Ok,
+    LogUnreadable,
+    NoBootStart,
+    OutOfRange,
+    NoSession,
+    LateOnly,
+    Ambiguous,
+    OtherUser,
+}
+
+/// One half (pre-desktop or post-desktop) of boot startup attribution.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AttributionPart {
+    pub state: AttributionState,
+    pub commands: Vec<AttributedRunCommand>,
+    pub logon_at_utc: Option<DateTime<Utc>>,
+    pub ambiguous_times: Vec<DateTime<Utc>>,
+    pub later_logon_count: usize,
+}
+
+impl AttributionPart {
+    pub fn failed(state: AttributionState) -> Self {
+        Self {
+            state,
+            commands: Vec::new(),
+            logon_at_utc: None,
+            ambiguous_times: Vec::new(),
+            later_logon_count: 0,
+        }
+    }
+}
+
+/// Complete Run-key attribution for one boot, split at desktop appearance.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StartupAttribution {
+    pub pre_desktop: AttributionPart,
+    pub post_desktop: AttributionPart,
+}
+
+/// Origin category for an inventoried startup entry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StartupSourceKind {
+    RegistryRun,
+    RegistryRunOnce,
+    RegistryPolicyRun,
+    StartupFolder,
+    MsixStartupTask,
+    ScheduledTask,
+    WindowsService,
+    AdvancedAutorun,
+}
+
+/// Inventory scan tier controlling default vs advanced autorun coverage.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StartupTier {
+    Default,
+    Advanced,
+}
+
+/// Account or machine scope for a startup item.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StartupScope {
+    CurrentUser,
+    Machine,
+}
+
+/// Enabled/disabled state of a startup item.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StartupState {
+    Enabled,
+    Disabled,
+    Unknown,
+}
+
+/// Whether and how BootTime can modify a startup item.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ControlCapability {
+    Toggleable,
+    ElevationRequired,
+    ReadOnly,
+    SystemProtected,
+    PolicyManaged,
+}
+
+/// Trigger type that causes a startup entry to execute.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StartupTrigger {
+    Boot,
+    Logon,
+    Time,
+    Event,
+    ShellLoad,
+    ApplicationLaunch,
+    Other,
+}
+
+/// Normalized startup item from any supported source.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StartupItem {
+    pub id: String,
+    pub name: String,
+    pub source_kind: StartupSourceKind,
+    pub tier: StartupTier,
+    pub scope: StartupScope,
+    pub state: StartupState,
+    pub control_capability: ControlCapability,
+    pub location: String,
+    pub command: String,
+    pub executable_path: Option<String>,
+    pub exists: Option<bool>,
+    pub publisher: Option<String>,
+    pub description: Option<String>,
+    pub triggers: Vec<StartupTrigger>,
+    pub requires_elevation: bool,
+    pub observed_delay_ms: Option<u64>,
+    pub observed_launch_ms: Option<u64>,
+}
+
+/// Coverage completeness reported by an individual startup source scanner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CoverageStatus {
+    Complete,
+    Partial,
+    Unavailable,
+    AccessDenied,
+}
+
+/// Scan result for a single startup inventory source.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StartupSourceResult {
+    pub source_id: String,
+    pub source_kind: StartupSourceKind,
+    pub tier: StartupTier,
+    pub status: CoverageStatus,
+    pub items: Vec<StartupItem>,
+    pub error_message: Option<String>,
+}
+
+/// Aggregated startup inventory across all scanned sources.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StartupInventory {
+    pub scanned_at_utc: DateTime<Utc>,
+    pub include_advanced: bool,
+    pub sources: Vec<StartupSourceResult>,
+    pub items: Vec<StartupItem>,
+}
+
+/// Recorded state change used as a before/after benchmark baseline.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChangeBaseline {
+    pub id: String,
+    pub changed_at_utc: DateTime<Utc>,
+    pub startup_item_id: String,
+    pub startup_item_name: String,
+    pub source_kind: StartupSourceKind,
+    pub previous_state: StartupState,
+    pub new_state: StartupState,
+    pub note: Option<String>,
+}
+
+/// Difference for a single boot phase between two boots or boot windows.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PhaseDelta {
+    pub phase: String,
+    pub before_ms: Option<u64>,
+    pub after_ms: Option<u64>,
+    pub delta_ms: i64,
+    pub delta_pct: Option<f64>,
+}
+
+/// Diff between two startup inventory snapshots.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StartupInventoryDiff {
+    pub added: Vec<StartupItem>,
+    pub removed: Vec<StartupItem>,
+    pub enabled: Vec<StartupItem>,
+    pub disabled: Vec<StartupItem>,
+    pub unchanged_count: usize,
+}
+
+/// Comparison result for either a 1-vs-1 boot pair or a multi-boot baseline window.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BootComparison {
+    pub before_label: String,
+    pub after_label: String,
+    pub before_boot_count: usize,
+    pub after_boot_count: usize,
+    pub phase_deltas: Vec<PhaseDelta>,
+    pub startup_diff: Option<StartupInventoryDiff>,
+}
+
+/// Cross-boot aggregated slowdown ranking entry.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SlowdownRankingEntry {
+    pub key: String,
+    pub display_name: String,
+    pub kind: SlowdownKind,
+    pub occurrences: usize,
+    pub total_boots_sampled: usize,
+    pub avg_degradation_ms: f64,
+    pub max_degradation_ms: u64,
+    pub avg_total_ms: f64,
+    pub linked_startup_item_id: Option<String>,
+}
+
+/// Ordered entry in a boot phase waterfall view.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PhaseWaterfallEntry {
+    pub phase: String,
+    pub label: String,
+    pub duration_ms: Option<u64>,
+    pub start_offset_ms: Option<u64>,
+    pub is_summary: bool,
+    pub is_firmware: bool,
+}
+
+/// Read-access state of the Windows Diagnostics-Performance event log ACL.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AclState {
+    Granted,
+    NotGranted,
+    Unknown,
+}
+
+/// Status and backup metadata for event-log ACL management.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AclStatus {
+    pub state: AclState,
+    pub backup_exists: bool,
+    pub message: Option<String>,
+}
+
+/// Result of attempting to enable or disable a startup item.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToggleOutcome {
+    pub previous_state: StartupState,
+    pub new_state: StartupState,
+    pub verified: bool,
+    pub message: Option<String>,
+}

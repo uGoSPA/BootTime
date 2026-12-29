@@ -1,0 +1,667 @@
+import type { Lang } from '../utils/format';
+
+export type { Lang };
+
+const LANG_STORAGE_KEY = 'boottime.lang';
+
+const enUS = {
+  // App shell
+  appTitle: 'BootTime',
+  appSubtitle: 'Windows Boot Diagnostics & Startup Manager',
+  demoMode: 'Demo Mode',
+  demoModeHint: 'Showing simulated telemetry because the Tauri native backend is not attached.',
+  navOverview: 'Overview & Trends',
+  navWaterfall: 'Waterfall & Compare',
+  navStartup: 'Startup Manager',
+  navSettings: 'Settings & AI',
+  loading: 'Loading boot telemetry…',
+  refresh: 'Refresh',
+  retry: 'Retry',
+  dismiss: 'Dismiss',
+  loadError: 'Failed to load telemetry',
+  copied: 'Copied to clipboard',
+  copyFailed: 'Copy failed — please select and copy manually',
+
+  // Themes & languages
+  themeSystem: 'System',
+  themeLight: 'Light',
+  themeDark: 'Dark',
+  langEn: 'English',
+  langZh: '简体中文',
+
+  // Boot types
+  bootCold: 'Cold Boot',
+  bootFastStartup: 'Fast Startup',
+  bootUnknown: 'Unknown',
+  degraded: 'Degraded',
+  healthy: 'Normal',
+
+  // ACL banner & card
+  aclBannerTitle: 'Event Log read-only access is not granted',
+  aclBannerBody:
+    'Windows Diagnostics-Performance logs require read permission to capture completed Boot Records and Slowdown Items. Grant reversible read-only access once — no background service is installed.',
+  aclGrantBtn: 'Grant Read-Only Access',
+  aclGranting: 'Granting…',
+  aclRestoreBtn: 'Restore Default ACL',
+  aclRestoring: 'Restoring…',
+  aclGranted: 'Granted',
+  aclNotGranted: 'Not granted',
+  aclUnknown: 'Unknown',
+  aclBackupYes: 'Original ACL backup saved',
+  aclBackupNo: 'No backup yet',
+  aclGrantedToast: 'Read-only Event Log access granted.',
+  aclRestoredToast: 'Original Event Log ACL restored.',
+
+  // Pending current boot
+  pendingBadge: 'Current boot pending',
+  pendingBanner:
+    'The Boot Record for the current boot has not been written yet (Windows emits Event 100 after startup finishes and the system settles to idle).',
+  recordedBadge: 'Latest boot recorded',
+
+  // Overview KPIs
+  overviewTitle: 'Overview & Trends',
+  overviewSubtitle: 'Track OS startup duration, firmware POST, baseline changes, and recurring slowdowns.',
+  kpiCurrentBoot: 'Current Boot',
+  kpiCurrentBootHint: 'Session start anchor',
+  kpiFirmware: 'BIOS / UEFI Time',
+  kpiFirmwareHint: 'Firmware POST',
+  kpiTotalLatest: 'Latest Total Boot',
+  kpiTotalLatestHint: 'To desktop + after desktop',
+  kpiStartupApps: 'Startup Apps',
+  kpiStartupAppsHint: 'Event 100 reported',
+  kpiHistoryCoverage: 'History Coverage',
+  kpiHistoryBoots: 'recorded boots',
+  kpiHistoryBaselines: 'baselines',
+
+  // Boot Trend Chart
+  trendTitle: 'Boot Time Trend',
+  trendSubtitle: 'Stacked MainPath (to desktop) + PostBoot (after desktop). Click any vertical Change Baseline marker to compare.',
+  trendWindow7: 'Last 7',
+  trendWindow12: 'Last 12',
+  trendWindowAll: 'All',
+  trendMainPath: 'To desktop (MainPath)',
+  trendPostBoot: 'After desktop (PostBoot)',
+  trendDegraded: 'Degraded',
+  trendBaselineMarker: 'Change Baseline',
+  trendBaselineClickHint: 'Click marker to open A/B Compare',
+  trendNoData: 'No recorded boots available yet.',
+  trendTooltipFirmware: 'Firmware POST',
+  trendTooltipTotal: 'Total OS boot',
+  trendTooltipStartupApps: 'Startup apps',
+
+  // Baselines quick strip
+  baselinesTitle: 'Recorded Change Baselines',
+  baselinesEmpty: 'No startup item changes recorded yet. Toggling an item creates a baseline marker automatically.',
+  baselineCompareBtn: 'Compare',
+  baselineActionDisabled: 'Disabled',
+  baselineActionEnabled: 'Enabled',
+
+  // Slowdown ranking
+  rankingTitle: 'Top Recurring Slowdown Items',
+  rankingSubtitle: 'Aggregated across recent Boot Records by average degradation contribution.',
+  colItem: 'Item',
+  colKind: 'Category',
+  colOccurrences: 'Occurrences',
+  colAvgDelay: 'Avg Delay',
+  colMaxDelay: 'Max Delay',
+  colAvgTotal: 'Avg Total',
+  colLinked: 'Linked Startup Item',
+  linkedBadge: 'Manage item',
+  noRankingData: 'No slowdown items recorded in the sampled boots.',
+
+  // Waterfall & Compare page
+  waterfallTitle: 'Phase Waterfall & A/B Compare',
+  waterfallSubtitle: 'Inspect every Boot Phase down to Shell-Core Run-Key launches, or quantify changes across boots.',
+  modeSingle: 'Single Boot',
+  modeCompare: 'A/B Compare',
+  selectBootLabel: 'Select Boot Record',
+  phaseWaterfallTitle: 'Boot Phase Waterfall',
+  phaseWaterfallSubtitle: 'Sequential pre-desktop phases followed by aggregate MainPath, PostBoot, and Total OS boot bars. Firmware time precedes OS boot.',
+  phaseOffset: 'Start offset',
+  phaseDuration: 'Duration',
+  phaseShare: 'of total',
+  phaseMissing: 'Not reported',
+  phaseFirmwareNote: 'Precedes OS boot',
+
+  // Phase names
+  phase_firmware_ms: 'Firmware (BIOS/UEFI POST)',
+  phase_kernel_init_ms: 'Kernel init',
+  phase_driver_init_ms: 'Driver init',
+  phase_devices_init_ms: 'Devices init',
+  phase_prefetch_init_ms: 'Prefetch init',
+  phase_smss_init_ms: 'Session Manager (SMSS)',
+  phase_winlogon_init_ms: 'Winlogon init',
+  phase_explorer_init_ms: 'Explorer init',
+  phase_shell_startup_ms: 'Shell startup',
+  phase_main_path_ms: 'To desktop (MainPath)',
+  phase_user_logon_wait_ms: 'User logon wait',
+  phase_post_boot_ms: 'After desktop (PostBoot)',
+  phase_total_ms: 'Total OS boot',
+
+  // Slowdown sections
+  slowdownsBeforeTitle: 'Before Desktop Slowdowns',
+  slowdownsBeforeSubtitle: 'Drivers, services, devices, policies, core system, and session manager phases known to execute before the desktop appears.',
+  slowdownsUnknownTitle: 'Unplaced / Concurrent Slowdowns (Event 101 / 106)',
+  slowdownsUnknownSubtitle: 'Windows does not record when Event 101/106 items started. They may run during busy post-boot activity and are not necessarily Startup Items.',
+  slowdownsCaveat:
+    'Caveat: Event 101 application slowdowns (e.g., Search, Defender, or an app you opened right after sign-in) often reflect concurrent activity rather than configured autostart entries.',
+  slowdownsEmpty: 'None reported for this boot.',
+  totalLabel: 'Total',
+  delayLabel: 'Delay',
+
+  // Attribution timeline
+  attributionTitle: 'Shell-Core Run-Key Attribution',
+  attributionSubtitle: 'Paired Events 9707 (start) and 9708 (finish) anchored to Event 62170 AllLogonTasks. Duration reflects launcher handoff, not full app readiness.',
+  attrPreDesktop: 'Before Desktop',
+  attrPostDesktop: 'After Desktop',
+  attrNoCommands: 'No Run-Key commands recorded in this window.',
+  attrLogonAnchor: 'Logon anchor',
+  attrAfterDesktop: 'vs desktop',
+  attrHandoff: 'Handoff',
+  attrMissingData: 'Shell-Core attribution is unavailable for this boot.',
+  attr_ok: 'Verified',
+  attr_log_unreadable: 'Shell-Core log unreadable',
+  attr_no_boot_start: 'Boot start timestamp missing',
+  attr_out_of_range: 'Outside rolling Shell-Core log retention window',
+  attr_no_session: 'No matching user logon anchor found',
+  attr_late_only: 'Only later re-logons found (excluded)',
+  attr_ambiguous: 'Multiple ambiguous logon anchors',
+  attr_other_user: 'Logon belonged to another user SID',
+
+  // A/B Compare
+  compareSubTwoBoots: 'Compare Two Boots',
+  compareSubBaseline: 'Around Change Baseline',
+  compareBeforeBoot: 'Before Boot',
+  compareAfterBoot: 'After Boot',
+  compareBaselineSelect: 'Change Baseline',
+  compareWindowLabel: 'Window per side',
+  compareWindowAll: 'All',
+  compareMixedWarning:
+    'Mixed boot types detected: comparing a Cold Boot against a Fast Startup boot can skew Kernel, Driver, and MainPath timings.',
+  comparePhaseDeltaTitle: 'Boot Phase Delta',
+  comparePhaseDeltaSubtitle: 'Green (left) = faster after change. Red (right) = slower after change.',
+  compareFaster: 'Faster',
+  compareSlower: 'Slower',
+  compareUnchanged: 'Unchanged',
+  compareBeforeAvg: 'Before',
+  compareAfterAvg: 'After',
+  compareDelta: 'Delta',
+  compareBootsSuffix: 'boot(s)',
+  compareNeedTwo: 'Select a valid pair or baseline with boots on both sides to view deltas.',
+  startupDiffTitle: 'Startup Inventory Diff',
+  startupDiffSubtitle: 'Configuration changes between the compared snapshots.',
+  diffAdded: 'Added',
+  diffRemoved: 'Removed',
+  diffEnabled: 'Enabled',
+  diffDisabled: 'Disabled',
+  diffUnchanged: 'Unchanged',
+  diffNone: 'No items in this category.',
+  diffUnavailable: 'No paired startup snapshots available for this comparison.',
+
+  // Startup Manager page
+  startupTitle: 'Startup Manager',
+  startupSubtitle: 'Inspect and control persistent startup entries with automatic Change Baseline recording.',
+  showAdvanced: 'Show system & advanced autoruns',
+  showAdvancedHint: 'Adds scheduled tasks, Windows services, and advanced autoruns.',
+  searchPlaceholder: 'Search name, publisher, command, or path…',
+  filterAllSources: 'All sources',
+  filterAllStates: 'All states',
+  filterStateEnabled: 'Enabled',
+  filterStateDisabled: 'Disabled',
+  filterHasSlowdown: 'Has observed slowdown',
+  coverageTitle: 'Source Coverage',
+  colName: 'Startup Item',
+  colPublisher: 'Publisher',
+  colSource: 'Source',
+  colTriggers: 'Triggers',
+  colControl: 'State / Control',
+  colObserved: 'Observed',
+  colPath: 'Executable Path',
+  scopeCurrentUser: 'User',
+  scopeMachine: 'Machine',
+  noStartupMatches: 'No startup items match the current filters.',
+  toggleConfirmEnabled: 'Enabled "{name}" and recorded a Change Baseline.',
+  toggleConfirmDisabled: 'Disabled "{name}" and recorded a Change Baseline.',
+  toggleFailed: 'Could not change startup item',
+  capElevationTooltip: 'Requires administrator elevation on Windows',
+  capReadOnlyTooltip: 'Read-only entry; BootTime cannot toggle this source',
+  capSystemProtectedTooltip: 'Protected system entry; modification is blocked for safety',
+  capPolicyManagedTooltip: 'Managed by Group Policy; edit policy instead',
+  observedLaunchLabel: 'Launch',
+  observedDelayLabel: 'Delay',
+  missingTargetBadge: 'Missing file',
+  stateEnabled: 'Enabled',
+  stateDisabled: 'Disabled',
+  stateUnknown: 'Unknown',
+
+  // Startup sources
+  src_registry_run: 'Registry Run',
+  src_registry_run_once: 'Registry RunOnce',
+  src_registry_policy_run: 'Policy Run',
+  src_startup_folder: 'Startup Folder',
+  src_msix_startup_task: 'MSIX Startup Task',
+  src_scheduled_task: 'Scheduled Task',
+  src_windows_service: 'Windows Service',
+  src_advanced_autorun: 'Advanced Autorun',
+
+  // Triggers
+  trig_boot: 'Boot',
+  trig_logon: 'Logon',
+  trig_time: 'Time',
+  trig_event: 'Event',
+  trig_shell_load: 'Shell Load',
+  trig_application_launch: 'App Launch',
+  trig_other: 'Other',
+
+  // Coverage
+  cov_complete: 'Complete',
+  cov_partial: 'Partial',
+  cov_unavailable: 'Unavailable',
+  cov_access_denied: 'Access denied',
+
+  // Slowdown kinds
+  kind_app: 'App (101)',
+  kind_driver: 'Driver (102)',
+  kind_service: 'Service (103)',
+  kind_core_system: 'Core System (104)',
+  kind_prefetch: 'Prefetch (105)',
+  kind_background_prefetch: 'Bg Prefetch (106)',
+  kind_machine_policy: 'Machine Policy (107)',
+  kind_user_policy: 'User Policy (108)',
+  kind_device: 'Device (109)',
+  kind_session_manager: 'SMSS (110)',
+
+  // Settings & AI Access page
+  settingsTitle: 'Settings & AI Access',
+  settingsSubtitle: 'Configure appearance, Event Log permissions, local archival database, and read-only MCP integration.',
+  prefCardTitle: 'Language & Appearance',
+  prefLanguage: 'Display Language',
+  prefTheme: 'Color Theme',
+
+  aclCardTitle: 'Event Log Read-Only Access',
+  aclCardDesc:
+    'BootTime only reads Diagnostics-Performance Event Logs. Granting read-only ACL saves a backup first so you can restore the exact original permissions at any time.',
+  aclStatusLabel: 'ACL Status',
+  aclBackupLabel: 'Backup Status',
+
+  dbCardTitle: 'Local History Database',
+  dbCardDesc: 'Stored locally in WAL-mode SQLite. No telemetry ever leaves your machine unless you export or query it via MCP.',
+  dbPathLabel: 'Database Path',
+  dbBootsLabel: 'Boot Records',
+  dbRangeLabel: 'Date Range',
+  dbSnapshotsLabel: 'Startup Snapshots',
+  dbBaselinesLabel: 'Change Baselines',
+  dbExportBtn: 'Export History JSON',
+  dbExportSuccess: 'History exported to boottime-history.json.',
+  dbUninstallNoteTitle: 'Uninstall safety guarantee',
+  dbUninstallNoteBody:
+    'Uninstalling BootTime NEVER re-enables startup items you previously disabled. Your startup choices stay under your control.',
+
+  aiCardTitle: 'AI Access (MCP)',
+  aiCardBadge: 'Strictly Read-Only',
+  aiCardDesc:
+    'Connect Claude Desktop, Cursor, or any MCP-compatible assistant to inspect boot trends, slowdowns, and startup changes over local stdio — with zero write tools.',
+  aiCopyPromptBtn: 'Copy AI Setup Prompt',
+  aiCopyJsonBtn: 'Copy JSON Config',
+  aiJsonLabel: 'mcpServers Configuration',
+  aiToolsLabel: 'Exposed Read-Only Tools',
+  aiPrivacyTitle: 'Privacy Normalization Preview',
+  aiPrivacySubtitle: 'Applied automatically before any path or command leaves the MCP server:',
+  aiPrivacyBefore: 'Raw local value',
+  aiPrivacyAfter: 'Sent to AI assistant',
+
+  changeHistoryTitle: 'Recent Change History',
+  changeHistorySubtitle: 'Every startup item toggle creates an anchored Change Baseline for before/after verification.',
+  colChangedAt: 'Timestamp',
+  colTransition: 'Change',
+  colNote: 'Note',
+};
+
+export type TranslationKeys = keyof typeof enUS;
+
+const zhCN: Record<TranslationKeys, string> = {
+  // App shell
+  appTitle: 'BootTime',
+  appSubtitle: 'Windows 开机诊断与启动项管理',
+  demoMode: '演示模式',
+  demoModeHint: '当前未连接 Tauri 原生后端，正在展示模拟遥测数据。',
+  navOverview: '总览与趋势',
+  navWaterfall: '单次剖析与对比',
+  navStartup: '开机项管理',
+  navSettings: '设置与 AI 访问',
+  loading: '正在加载开机遥测数据…',
+  refresh: '刷新',
+  retry: '重试',
+  dismiss: '关闭',
+  loadError: '加载遥测数据失败',
+  copied: '已复制到剪贴板',
+  copyFailed: '复制失败，请手动选中复制',
+
+  // Themes & languages
+  themeSystem: '跟随系统',
+  themeLight: '浅色',
+  themeDark: '深色',
+  langEn: 'English',
+  langZh: '简体中文',
+
+  // Boot types
+  bootCold: '冷启动',
+  bootFastStartup: '快速启动',
+  bootUnknown: '未知',
+  degraded: '偏慢异常',
+  healthy: '正常',
+
+  // ACL banner & card
+  aclBannerTitle: '尚未授予事件日志只读权限',
+  aclBannerBody:
+    '读取 Windows Diagnostics-Performance 日志需要只读权限，才能记录已完成的开机摘要与拖慢项。只需一键授权一次（可随时恢复），不会安装任何后台服务。',
+  aclGrantBtn: '一键授予只读权限',
+  aclGranting: '正在授权…',
+  aclRestoreBtn: '恢复默认 ACL',
+  aclRestoring: '正在恢复…',
+  aclGranted: '已授权',
+  aclNotGranted: '未授权',
+  aclUnknown: '未知',
+  aclBackupYes: '已保存原始 ACL 备份',
+  aclBackupNo: '尚无备份',
+  aclGrantedToast: '已授予事件日志只读访问权限。',
+  aclRestoredToast: '已恢复原始事件日志 ACL 权限。',
+
+  // Pending current boot
+  pendingBadge: '本次开机待生成',
+  pendingBanner:
+    '本次开机的记录尚未生成（Windows 会在开机完成、系统空闲一段时间后才写入 Event 100）。',
+  recordedBadge: '最新开机已记录',
+
+  // Overview KPIs
+  overviewTitle: '总览与趋势',
+  overviewSubtitle: '持续追踪系统开机耗时、BIOS/UEFI 用时、变更基线与高频拖慢项。',
+  kpiCurrentBoot: '本次开机时刻',
+  kpiCurrentBootHint: '当前系统会话起始时间',
+  kpiFirmware: 'BIOS / UEFI 用时',
+  kpiFirmwareHint: '固件自检到移交内核',
+  kpiTotalLatest: '最近总开机耗时',
+  kpiTotalLatestHint: '进入桌面 + 桌面后',
+  kpiStartupApps: '启动应用数',
+  kpiStartupAppsHint: 'Event 100 上报',
+  kpiHistoryCoverage: '历史记录',
+  kpiHistoryBoots: '条开机记录',
+  kpiHistoryBaselines: '条基线',
+
+  // Boot Trend Chart
+  trendTitle: '开机耗时趋势',
+  trendSubtitle: '堆叠显示“到桌面 (MainPath)”与“桌面后 (PostBoot)”。点击任意垂直变更基线标记即可跳转 A/B 对比。',
+  trendWindow7: '最近 7 次',
+  trendWindow12: '最近 12 次',
+  trendWindowAll: '全部',
+  trendMainPath: '到桌面 (MainPath)',
+  trendPostBoot: '桌面后 (PostBoot)',
+  trendDegraded: '偏慢异常',
+  trendBaselineMarker: '变更基线',
+  trendBaselineClickHint: '点击标记进入 A/B 对比',
+  trendNoData: '暂无已记录的开机数据。',
+  trendTooltipFirmware: '固件 POST',
+  trendTooltipTotal: '系统总开机耗时',
+  trendTooltipStartupApps: '启动应用数',
+
+  // Baselines quick strip
+  baselinesTitle: '已记录的变更基线',
+  baselinesEmpty: '暂无启动项变更记录。启停任意启动项会自动生成变更基线标记。',
+  baselineCompareBtn: '对比',
+  baselineActionDisabled: '已禁用',
+  baselineActionEnabled: '已启用',
+
+  // Slowdown ranking
+  rankingTitle: '跨启动高频拖慢项排行',
+  rankingSubtitle: '按最近多次开机记录的平均额外延迟聚合排序。',
+  colItem: '项目',
+  colKind: '类别',
+  colOccurrences: '出现次数',
+  colAvgDelay: '平均延迟',
+  colMaxDelay: '最大延迟',
+  colAvgTotal: '平均耗时',
+  colLinked: '关联启动项',
+  linkedBadge: '前往管理',
+  noRankingData: '采样开机记录中未发现拖慢项。',
+
+  // Waterfall & Compare page
+  waterfallTitle: '单次剖析与 A/B 对比',
+  waterfallSubtitle: '深入查看每个开机阶段与 Shell-Core Run 键启动时间线，或量化优化前后的差异。',
+  modeSingle: '单次剖析',
+  modeCompare: 'A/B 对比',
+  selectBootLabel: '选择开机记录',
+  phaseWaterfallTitle: '开机阶段瀑布图',
+  phaseWaterfallSubtitle: '按顺序展示桌面出现前的各子阶段，并汇总到桌面、桌面后与总耗时。固件时间独立于 OS 启动之前。',
+  phaseOffset: '起始偏移',
+  phaseDuration: '耗时',
+  phaseShare: '占比',
+  phaseMissing: '未上报',
+  phaseFirmwareNote: '位于系统启动前',
+
+  // Phase names
+  phase_firmware_ms: '固件 (BIOS/UEFI POST)',
+  phase_kernel_init_ms: '内核初始化',
+  phase_driver_init_ms: '驱动初始化',
+  phase_devices_init_ms: '设备初始化',
+  phase_prefetch_init_ms: '预读 (Prefetch)',
+  phase_smss_init_ms: '会话管理器 (SMSS)',
+  phase_winlogon_init_ms: '登录初始化 (Winlogon)',
+  phase_explorer_init_ms: '桌面外壳 (Explorer)',
+  phase_shell_startup_ms: 'Shell 启动阶段',
+  phase_main_path_ms: '到桌面 (MainPath)',
+  phase_user_logon_wait_ms: '等待用户输入密码',
+  phase_post_boot_ms: '桌面后 (PostBoot)',
+  phase_total_ms: '系统总开机耗时',
+
+  // Slowdown sections
+  slowdownsBeforeTitle: '桌面出现前的拖慢项',
+  slowdownsBeforeSubtitle: '语义上确定运行于桌面出现之前的驱动、服务、设备、策略、核心系统与会话管理器阶段。',
+  slowdownsUnknownTitle: '未标明起点的拖慢项 (Event 101 / 106)',
+  slowdownsUnknownSubtitle: 'Windows 未记录 Event 101/106 项的启动时刻，可能发生在桌面出现后的繁忙并发期，不一定是开机自启项。',
+  slowdownsCaveat:
+    '注意：Event 101 应用拖慢项（例如搜索、Defender 或登录后立即手动打开的软件）往往反映并发活动，而非配置的自启动项。',
+  slowdownsEmpty: '本次开机未报告此类拖慢项。',
+  totalLabel: '总耗时',
+  delayLabel: '额外延迟',
+
+  // Attribution timeline
+  attributionTitle: 'Shell-Core Run 键启动归因',
+  attributionSubtitle: '基于 Event 62170 AllLogonTasks 锚点配对 Event 9707（启动）与 9708（结束）。耗时仅代表启动交接，不等同于应用完全就绪。',
+  attrPreDesktop: '桌面出现前',
+  attrPostDesktop: '桌面出现后',
+  attrNoCommands: '该时间窗口内未捕获到 Run 键命令。',
+  attrLogonAnchor: '登录锚点',
+  attrAfterDesktop: '相对桌面',
+  attrHandoff: '启动交接',
+  attrMissingData: '本次开机无 Shell-Core 归因数据。',
+  attr_ok: '已归因',
+  attr_log_unreadable: 'Shell-Core 日志不可读',
+  attr_no_boot_start: '缺少开机起始时间戳',
+  attr_out_of_range: '已超出 Shell-Core 滚动日志保留窗口',
+  attr_no_session: '未找到匹配的登录锚点',
+  attr_late_only: '仅发现更晚的重新登录（已排除）',
+  attr_ambiguous: '存在多个模糊的登录锚点',
+  attr_other_user: '登录属于其他用户 SID',
+
+  // A/B Compare
+  compareSubTwoBoots: '任意两次对比',
+  compareSubBaseline: '围绕变更基线',
+  compareBeforeBoot: '变更前开机',
+  compareAfterBoot: '变更后开机',
+  compareBaselineSelect: '变更基线',
+  compareWindowLabel: '每侧采样次数',
+  compareWindowAll: '全部',
+  compareMixedWarning:
+    '检测到混合启动类型：冷启动与快速启动对比会导致内核、驱动和到桌面耗时出现偏差。',
+  comparePhaseDeltaTitle: '开机阶段耗时变化',
+  comparePhaseDeltaSubtitle: '绿色（向左）= 变快；红色（向右）= 变慢。',
+  compareFaster: '变快',
+  compareSlower: '变慢',
+  compareUnchanged: '无变化',
+  compareBeforeAvg: '之前',
+  compareAfterAvg: '之后',
+  compareDelta: '变化',
+  compareBootsSuffix: '次开机',
+  compareNeedTwo: '请选择有效的两次开机，或两侧均有样本的变更基线以查看差异。',
+  startupDiffTitle: '启动项快照差异',
+  startupDiffSubtitle: '对比快照之间的配置变更。',
+  diffAdded: '新增',
+  diffRemoved: '移除',
+  diffEnabled: '启用',
+  diffDisabled: '禁用',
+  diffUnchanged: '未变化',
+  diffNone: '该分类下没有变更项。',
+  diffUnavailable: '此次对比没有可用的配对启动项快照。',
+
+  // Startup Manager page
+  startupTitle: '开机项管理',
+  startupSubtitle: '管理持久化启动项，每次启停变更都会自动记录变更基线以便后续验证效果。',
+  showAdvanced: '显示系统与高级自启项',
+  showAdvancedHint: '追加扫描计划任务、Windows 服务与高级自启项。',
+  searchPlaceholder: '搜索名称、发布商、命令或路径…',
+  filterAllSources: '全部来源',
+  filterAllStates: '全部状态',
+  filterStateEnabled: '已启用',
+  filterStateDisabled: '已禁用',
+  filterHasSlowdown: '存在观测拖慢',
+  coverageTitle: '来源覆盖状态',
+  colName: '启动项',
+  colPublisher: '发布商',
+  colSource: '来源',
+  colTriggers: '触发方式',
+  colControl: '状态 / 控制',
+  colObserved: '观测耗时',
+  colPath: '可执行文件路径',
+  scopeCurrentUser: '用户',
+  scopeMachine: '系统',
+  noStartupMatches: '没有符合当前筛选条件的启动项。',
+  toggleConfirmEnabled: '已启用「{name}」，并记录变更基线。',
+  toggleConfirmDisabled: '已禁用「{name}」，并记录变更基线。',
+  toggleFailed: '修改启动项失败',
+  capElevationTooltip: '在 Windows 上修改此项需要管理员权限',
+  capReadOnlyTooltip: '只读项：BootTime 无法切换此来源',
+  capSystemProtectedTooltip: '受保护的系统项：为确保安全禁止修改',
+  capPolicyManagedTooltip: '由组策略托管，请通过策略调整',
+  observedLaunchLabel: '启动',
+  observedDelayLabel: '延迟',
+  missingTargetBadge: '文件缺失',
+  stateEnabled: '已启用',
+  stateDisabled: '已禁用',
+  stateUnknown: '未知',
+
+  // Startup sources
+  src_registry_run: '注册表 Run',
+  src_registry_run_once: '注册表 RunOnce',
+  src_registry_policy_run: '策略 Run',
+  src_startup_folder: '启动文件夹',
+  src_msix_startup_task: 'MSIX 启动任务',
+  src_scheduled_task: '计划任务',
+  src_windows_service: 'Windows 服务',
+  src_advanced_autorun: '高级自启项',
+
+  // Triggers
+  trig_boot: '开机',
+  trig_logon: '登录',
+  trig_time: '定时',
+  trig_event: '事件',
+  trig_shell_load: 'Shell 加载',
+  trig_application_launch: '应用启动',
+  trig_other: '其他',
+
+  // Coverage
+  cov_complete: '完整',
+  cov_partial: '部分',
+  cov_unavailable: '不可用',
+  cov_access_denied: '无权限',
+
+  // Slowdown kinds
+  kind_app: '应用 (101)',
+  kind_driver: '驱动 (102)',
+  kind_service: '服务 (103)',
+  kind_core_system: '核心系统 (104)',
+  kind_prefetch: '预读 (105)',
+  kind_background_prefetch: '后台预读 (106)',
+  kind_machine_policy: '计算机策略 (107)',
+  kind_user_policy: '用户策略 (108)',
+  kind_device: '设备 (109)',
+  kind_session_manager: '会话管理器 (110)',
+
+  // Settings & AI Access page
+  settingsTitle: '设置与 AI 访问',
+  settingsSubtitle: '配置界面语言、主题、事件日志权限、本地历史数据库与只读 MCP 服务。',
+  prefCardTitle: '语言与外观',
+  prefLanguage: '界面语言',
+  prefTheme: '配色主题',
+
+  aclCardTitle: '事件日志只读访问权限',
+  aclCardDesc:
+    'BootTime 仅读取 Diagnostics-Performance 事件日志。授权前会自动备份原始 ACL，随时可一键恢复。',
+  aclStatusLabel: 'ACL 状态',
+  aclBackupLabel: '备份状态',
+
+  dbCardTitle: '本地历史数据库',
+  dbCardDesc: '使用 WAL 模式 SQLite 本地存储。除非您主动导出或通过 MCP 查询，否则任何数据都不会离开本机。',
+  dbPathLabel: '数据库路径',
+  dbBootsLabel: '开机记录数',
+  dbRangeLabel: '时间范围',
+  dbSnapshotsLabel: '启动项快照数',
+  dbBaselinesLabel: '变更基线数',
+  dbExportBtn: '导出历史 JSON',
+  dbExportSuccess: '历史记录已导出为 boottime-history.json。',
+  dbUninstallNoteTitle: '卸载安全承诺',
+  dbUninstallNoteBody:
+    '卸载 BootTime 绝不会重新启用您此前禁用的任何启动项，所有启动配置始终由您掌控。',
+
+  aiCardTitle: 'AI 访问 (MCP)',
+  aiCardBadge: '严格只读',
+  aiCardDesc:
+    '连接 Claude Desktop、Cursor 或任意支持 MCP 的助手，通过本地 stdio 只读分析开机趋势、拖慢项与变更效果——零写入权限。',
+  aiCopyPromptBtn: '一键复制 AI 配置提示词',
+  aiCopyJsonBtn: '一键复制 JSON 配置',
+  aiJsonLabel: 'mcpServers 配置',
+  aiToolsLabel: '公开的只读工具',
+  aiPrivacyTitle: '隐私脱敏预览',
+  aiPrivacySubtitle: '在任何路径或命令离开 MCP 服务前自动执行标准化脱敏：',
+  aiPrivacyBefore: '本机原始值',
+  aiPrivacyAfter: '发送给 AI 助手',
+
+  changeHistoryTitle: '最近变更历史',
+  changeHistorySubtitle: '每次启停启动项都会生成变更基线，用于后续开机效果验证。',
+  colChangedAt: '变更时间',
+  colTransition: '状态变更',
+  colNote: '备注',
+};
+
+export const translations: Record<Lang, Record<TranslationKeys, string>> = {
+  'en-US': enUS,
+  'zh-CN': zhCN,
+};
+
+export function detectInitialLang(): Lang {
+  if (typeof window !== 'undefined') {
+    try {
+      const saved = window.localStorage.getItem(LANG_STORAGE_KEY);
+      if (saved === 'en-US' || saved === 'zh-CN') return saved;
+    } catch {
+      // ignore storage errors
+    }
+    const navLang = (window.navigator?.language ?? '').toLowerCase();
+    if (navLang.startsWith('zh')) return 'zh-CN';
+  }
+  return 'en-US';
+}
+
+export function persistLang(lang: Lang): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(LANG_STORAGE_KEY, lang);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function t(lang: Lang, key: TranslationKeys, vars?: Record<string, string | number>): string {
+  const raw = translations[lang][key] ?? translations['en-US'][key] ?? key;
+  if (!vars) return raw;
+  return raw.replace(/\{(\w+)\}/g, (_, k: string) => String(vars[k] ?? `{${k}}`));
+}
