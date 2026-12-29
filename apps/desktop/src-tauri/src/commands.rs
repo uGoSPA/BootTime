@@ -405,8 +405,13 @@ pub fn toggle_startup_item(
     let outcome = startup.set_startup_item_enabled(&item_id, enabled)?;
 
     let changed_at_utc = before_ts + Duration::milliseconds(1);
+    let seq = {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static BASELINE_SEQ: AtomicU64 = AtomicU64::new(1);
+        BASELINE_SEQ.fetch_add(1, Ordering::Relaxed)
+    };
     let baseline = ChangeBaseline {
-        id: format!("chg-{}", changed_at_utc.format("%Y%m%dT%H%M%S%.3fZ")),
+        id: format!("chg-{}-{seq}", changed_at_utc.format("%Y%m%dT%H%M%S%.9fZ")),
         changed_at_utc,
         startup_item_id: item.id,
         startup_item_name: item.name,

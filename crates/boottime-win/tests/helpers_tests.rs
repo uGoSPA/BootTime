@@ -1,6 +1,8 @@
+#[cfg(not(windows))]
+use boottime_core::{AclManager, AclState, BootTelemetryHost, StartupInventoryHost};
 use boottime_core::{
-    AclManager, AclState, BootTelemetryHost, ControlCapability, CoverageStatus, ReadStatus,
-    StartupInventoryHost, StartupScope, StartupSourceKind, StartupState, StartupTier,
+    ControlCapability, CoverageStatus, ReadStatus, StartupScope, StartupSourceKind, StartupState,
+    StartupTier,
 };
 use boottime_win::helpers::{
     bytes_to_hex, can_toggle_capability, classify_win_event_error, decode_startup_approved,
@@ -13,6 +15,7 @@ use boottime_win::ps_decode::{
     decode_startup_inventory_json, parse_boot_events_xml_batch, parse_shell_core_xml_batch,
     parse_slowdown_events_xml_batch,
 };
+#[cfg(not(windows))]
 use boottime_win::WindowsHost;
 use chrono::{TimeZone, Utc};
 
