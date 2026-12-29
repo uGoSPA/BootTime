@@ -554,7 +554,19 @@ pub fn toggle_startup_item(
         }
     }
 
-    let before_ts = Utc::now();
+    let mut before_ts = Utc::now();
+    if let Ok(Some(latest_snap)) = ctx.store.latest_startup_snapshot() {
+        if before_ts <= latest_snap.scanned_at_utc {
+            before_ts = latest_snap.scanned_at_utc + Duration::milliseconds(1);
+        }
+    }
+    if let Ok(baselines) = ctx.store.list_change_baselines(1) {
+        if let Some(latest_base) = baselines.first() {
+            if before_ts <= latest_base.changed_at_utc {
+                before_ts = latest_base.changed_at_utc + Duration::milliseconds(1);
+            }
+        }
+    }
     before_inventory.scanned_at_utc = before_ts;
     ctx.store.save_startup_snapshot(&before_inventory)?;
 

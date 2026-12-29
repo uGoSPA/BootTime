@@ -398,7 +398,19 @@ pub fn toggle_startup_item(
         }
     }
 
-    let before_ts = Utc::now();
+    let mut before_ts = Utc::now();
+    if let Ok(Some(latest_snap)) = store.latest_startup_snapshot() {
+        if before_ts <= latest_snap.scanned_at_utc {
+            before_ts = latest_snap.scanned_at_utc + Duration::milliseconds(1);
+        }
+    }
+    if let Ok(baselines) = store.list_change_baselines(1) {
+        if let Some(latest_base) = baselines.first() {
+            if before_ts <= latest_base.changed_at_utc {
+                before_ts = latest_base.changed_at_utc + Duration::milliseconds(1);
+            }
+        }
+    }
     before_inventory.scanned_at_utc = before_ts;
     store.save_startup_snapshot(&before_inventory)?;
 
@@ -535,9 +547,9 @@ pub fn export_history_json(
 mod tests {
     use super::*;
     use boottime_core::{
-        AclState, BootEventRead, BootPhaseBreakdown, BootType, CoverageStatus, InMemoryHost,
-        SlowdownKind, SlowdownPlacement, StartupItem, StartupScope, StartupSourceKind,
-        StartupSourceResult, StartupState, StartupTier, StartupTrigger,
+        BootEventRead, BootPhaseBreakdown, BootType, CoverageStatus, InMemoryHost, SlowdownKind,
+        SlowdownPlacement, StartupItem, StartupScope, StartupSourceKind, StartupSourceResult,
+        StartupState, StartupTier, StartupTrigger,
     };
     use chrono::TimeZone;
 
