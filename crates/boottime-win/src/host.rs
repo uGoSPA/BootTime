@@ -1,10 +1,12 @@
 //! Concrete [`WindowsHost`] adapter implementing the three [`boottime_core`] host seams.
 
 use boottime_core::{
-    AclManager, AclState, AclStatus, BootEventRead, BootRecord, BootTelemetryHost, CoreError,
-    CurrentBootInfo, ReadStatus, ShellCoreSnapshot, SlowdownItem, StartupInventory,
-    StartupInventoryHost, ToggleOutcome,
+    AclManager, AclStatus, BootEventRead, BootRecord, BootTelemetryHost, CoreError,
+    CurrentBootInfo, ShellCoreSnapshot, SlowdownItem, StartupInventory, StartupInventoryHost,
+    ToggleOutcome,
 };
+#[cfg(not(windows))]
+use boottime_core::{AclState, ReadStatus};
 use chrono::{DateTime, Utc};
 
 #[cfg(not(windows))]
