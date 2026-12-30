@@ -122,7 +122,7 @@ To also restore the Event Log ACL backup and delete `%APPDATA%\BootTime` and `%L
 > [!NOTE]
 > Uninstalling BootTime **never** re-enables Windows startup items that you previously disabled.
 
-## 🔐 Event Log Access &amp; Privacy
+## 🔐 Event Log Access & Privacy
 
 Windows restricts `Microsoft-Windows-Diagnostics-Performance/Operational` to administrators by default. Startup management works without elevated rights; granting read-only access (`0x1`) once lets the desktop app, CLI, and MCP read boot timings normally:
 
@@ -180,7 +180,7 @@ Pair `boottime --mcp` with [skills/boottime/SKILL.md](skills/boottime/SKILL.md) 
 - **Desktop runtime**: Microsoft Edge WebView2 Runtime (preinstalled on Windows 11)
 - **CLI / MCP**: Zero external runtime dependencies
 
-## 📚 Architecture &amp; Docs
+## 📚 Architecture & Docs
 
 | Path | Description |
 | --- | --- |

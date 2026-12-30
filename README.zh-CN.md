@@ -17,7 +17,7 @@
     <a href="#-功能特性">功能特性</a> ·
     <a href="#-为什么选择-boottime">对比</a> ·
     <a href="#-安装">安装</a> ·
-    <a href="#-cli-与-ai-访问-mcp">CLI 与 MCP</a> ·
+    <a href="#-cli-与-ai-访问mcp">CLI 与 MCP</a> ·
     <a href="#-卸载">卸载</a> ·
     <a href="#-从源码构建">构建</a>
   </p>
