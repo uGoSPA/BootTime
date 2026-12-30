@@ -4,7 +4,7 @@ version = "3.2.0"
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/uGoSPA/BootTime"
-description = "BootTime v3 desktop GUI built with Tauri v2"
+description = "BootTime"
 
 [[bin]]
 name = "BootTime"

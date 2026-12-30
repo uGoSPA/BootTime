@@ -526,3 +526,90 @@ fn windows_host_degrades_gracefully_on_non_windows() {
     assert!(host.grant_read_only_acl().is_err());
     assert!(host.restore_acl_from_backup().is_err());
 }
+
+#[test]
+fn registry_and_integration_helpers_parse_cleanly() {
+    assert_eq!(
+        boottime_win::helpers::format_startup_run_command(
+            r#"  "C:\Program Files\BootTime\BootTime.exe"  "#
+        ),
+        r#""C:\Program Files\BootTime\BootTime.exe" --post-boot"#
+    );
+
+    let reg_sz = "\nHKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\n    BootTime    REG_SZ    \"C:\\Apps\\BootTime.exe\" --post-boot\n";
+    assert_eq!(
+        boottime_win::helpers::parse_reg_query_string_value(reg_sz, "BootTime").as_deref(),
+        Some(r#""C:\Apps\BootTime.exe" --post-boot"#)
+    );
+    assert!(boottime_win::helpers::parse_reg_query_string_value(reg_sz, "Other").is_none());
+
+    let reg_bin = "\nHKEY_CURRENT_USER\\...\\StartupApproved\\Run\n    BootTime    REG_BINARY    030000001122334455667788\n";
+    let decoded = boottime_win::helpers::parse_reg_query_binary_hex(reg_bin, "BootTime").unwrap();
+    assert_eq!(decoded.len(), 12);
+    assert_eq!(decode_startup_approved(&decoded), StartupState::Disabled);
+
+    let reg_dword = "\nHKEY_CURRENT_USER\\...\\Notifications\\Settings\\io.github.ugospa.boottime\n    Enabled    REG_DWORD    0x0\n";
+    assert_eq!(
+        boottime_win::helpers::parse_reg_query_dword_value(reg_dword, "Enabled"),
+        Some(0)
+    );
+    let reg_dword_dec = "    ShowInSettings    REG_DWORD    1\n";
+    assert_eq!(
+        boottime_win::helpers::parse_reg_query_dword_value(reg_dword_dec, "ShowInSettings"),
+        Some(1)
+    );
+
+    assert!(boottime_win::helpers::is_allowed_windows_settings_uri(
+        "ms-settings:startupapps"
+    ));
+    assert!(boottime_win::helpers::is_allowed_windows_settings_uri(
+        "MS-SETTINGS:notifications"
+    ));
+    assert!(!boottime_win::helpers::is_allowed_windows_settings_uri(
+        "ms-settings:privacy"
+    ));
+    assert!(!boottime_win::helpers::is_allowed_windows_settings_uri(
+        "https://example.com"
+    ));
+
+    let dir = std::env::temp_dir().join(format!("boottime-icon-test-{}", std::process::id()));
+    let icon_path = dir.join("icons").join("boottime.png");
+    let sample = b"png-bytes-v1";
+    boottime_win::helpers::materialize_icon_png(&icon_path, sample).unwrap();
+    assert_eq!(std::fs::read(&icon_path).unwrap(), sample);
+    // Idempotent second call.
+    boottime_win::helpers::materialize_icon_png(&icon_path, sample).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[cfg(not(windows))]
+#[test]
+fn windows_host_app_integration_degrades_gracefully_on_non_windows() {
+    use boottime_core::{AppIntegrationHost, BootNotificationPayload, StartupRegistrationState};
+    let host = WindowsHost::new();
+    assert_eq!(
+        host.query_startup_registration(),
+        (StartupRegistrationState::NotRegistered, None)
+    );
+    assert!(host.set_startup_registration("BootTime.exe", true).is_err());
+    assert!(host
+        .ensure_windows_identity("BootTime.exe", "icon.png")
+        .is_err());
+    assert!(host.unregister_windows_integration().is_ok());
+    assert_eq!(host.query_notification_integration(), (false, None));
+    let payload = BootNotificationPayload {
+        boot_id: "b1".to_string(),
+        title: "t".to_string(),
+        summary_line: "s".to_string(),
+        detail_line: None,
+        launch_uri: "boottime://boot/b1".to_string(),
+        action_label: "Open".to_string(),
+        attribution: "BootTime".to_string(),
+    };
+    assert!(host.send_boot_notification(&payload).is_err());
+    assert!(host.open_windows_settings("https://evil.example").is_err());
+    assert!(host
+        .open_windows_settings("ms-settings:startupapps")
+        .is_err());
+    boottime_win::set_current_process_aumid("io.github.ugospa.boottime");
+}

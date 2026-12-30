@@ -4,7 +4,7 @@ use rusqlite::{params, Connection, Transaction, TransactionBehavior};
 use crate::error::StorageError;
 
 /// Latest schema version supported by this build of `boottime-storage`.
-pub const LATEST_SCHEMA_VERSION: i64 = 1;
+pub const LATEST_SCHEMA_VERSION: i64 = 2;
 
 const MIGRATION_V1: &str = r#"
 CREATE TABLE IF NOT EXISTS boots (
@@ -70,7 +70,15 @@ CREATE INDEX IF NOT EXISTS idx_change_baselines_changed_at
     ON change_baselines(changed_at_utc DESC, id DESC);
 "#;
 
-const MIGRATIONS: &[(i64, &str)] = &[(1, MIGRATION_V1)];
+const MIGRATION_V2: &str = r#"
+CREATE TABLE IF NOT EXISTS app_preferences (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    updated_at_utc TEXT NOT NULL
+);
+"#;
+
+const MIGRATIONS: &[(i64, &str)] = &[(1, MIGRATION_V1), (2, MIGRATION_V2)];
 
 /// Runs idempotent forward schema migrations tracked via the `schema_version` table.
 pub(crate) fn apply_migrations(conn: &Connection) -> Result<(), StorageError> {

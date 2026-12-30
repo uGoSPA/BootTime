@@ -2,11 +2,12 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use boottime_core::{
-    compare_baseline_window, compare_boots as core_compare_boots, correlate_startup_inventory,
-    diff_startup_inventories, rank_slowdowns, resolve_boot_startup_default, AclManager, AclState,
-    AclStatus, BootComparison, BootRecord, BootTelemetryHost, ChangeBaseline, ControlCapability,
-    CurrentBootInfo, ReadStatus, SlowdownItem, SlowdownRankingEntry, StartupInventory,
-    StartupInventoryHost,
+    build_boot_notification_payload, compare_baseline_window, compare_boots as core_compare_boots,
+    correlate_startup_inventory, diff_startup_inventories, rank_slowdowns,
+    resolve_boot_startup_default, AclManager, AclState, AclStatus, AppIntegrationHost,
+    BackgroundSettings, BootComparison, BootRecord, BootTelemetryHost, ChangeBaseline,
+    ControlCapability, CurrentBootInfo, ReadStatus, SlowdownItem, SlowdownRankingEntry,
+    StartupInventory, StartupInventoryHost,
 };
 use boottime_storage::HistoryStore;
 use chrono::{DateTime, Duration, Utc};
@@ -14,6 +15,7 @@ use serde_json::json;
 
 use crate::dto::{BootDetailDto, BootOverviewDto, HistoryExportDto, McpConfigDto, ToggleResultDto};
 use crate::error::CommandError;
+use crate::post_boot::{build_background_settings, ensure_installed_icon_png, prefer_zh_language};
 
 /// Exact 7 read-only MCP tool names exposed by `boottime --mcp` and `skills/boottime/SKILL.md`.
 pub const MCP_READ_ONLY_TOOLS: &[&str] = &[
@@ -543,6 +545,157 @@ pub fn export_history_json(
     Ok(serde_json::to_string_pretty(&dump)?)
 }
 
+/// IPC handler for `get_background_settings`.
+pub fn get_background_settings(
+    integration: &dyn AppIntegrationHost,
+    store: &HistoryStore,
+) -> Result<BackgroundSettings, CommandError> {
+    build_background_settings(integration, store)
+}
+
+/// IPC handler for `set_startup_task_enabled`.
+///
+/// When enabling, best-effort ensures Windows identity/icon metadata is present so BootTime
+/// appears with its icon in Windows Settings > Apps > Startup.
+pub fn set_startup_task_enabled(
+    integration: &dyn AppIntegrationHost,
+    store: &HistoryStore,
+    exe_path: &str,
+    enabled: bool,
+) -> Result<BackgroundSettings, CommandError> {
+    if enabled {
+        if let Ok(icon_path) = ensure_installed_icon_png() {
+            let _ = integration.ensure_windows_identity(exe_path, &icon_path);
+        }
+    }
+    integration.set_startup_registration(exe_path, enabled)?;
+    build_background_settings(integration, store)
+}
+
+/// IPC handler for `set_post_boot_notify_enabled`.
+pub fn set_post_boot_notify_enabled(
+    integration: &dyn AppIntegrationHost,
+    store: &HistoryStore,
+    enabled: bool,
+) -> Result<BackgroundSettings, CommandError> {
+    store.set_post_boot_notify_enabled(enabled)?;
+    build_background_settings(integration, store)
+}
+
+/// IPC handler for `set_preferred_language`.
+pub fn set_preferred_language(store: &HistoryStore, lang: String) -> Result<(), CommandError> {
+    let trimmed = lang.trim();
+    if trimmed.is_empty() {
+        return Err(CommandError::Usage(
+            "preferred language tag must not be empty".to_string(),
+        ));
+    }
+    store.set_preferred_language(trimmed)?;
+    Ok(())
+}
+
+/// IPC handler for `send_test_boot_notification`.
+///
+/// Works even before Event Log ACL access is granted by falling back to a realistic sample boot
+/// record when local history is empty.
+pub fn send_test_boot_notification(
+    telemetry: &dyn BootTelemetryHost,
+    integration: &dyn AppIntegrationHost,
+    store: &HistoryStore,
+    exe_path: &str,
+    lang: Option<String>,
+) -> Result<(), CommandError> {
+    if let Ok(icon_path) = ensure_installed_icon_png() {
+        let _ = integration.ensure_windows_identity(exe_path, &icon_path);
+    }
+    let _ = sync_telemetry_into_store(telemetry, store, DEFAULT_OVERVIEW_SYNC_BOOTS);
+
+    let is_zh = lang
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_ascii_lowercase().starts_with("zh"))
+        .unwrap_or_else(|| prefer_zh_language(store));
+
+    let boots = store.list_boots(10)?;
+    let (sample_boot, prev_boot, top_slowdown);
+    let (latest_ref, prev_ref, slow_ref) = if let Some(latest) = boots.first() {
+        let prev = boots
+            .iter()
+            .skip(1)
+            .find(|b| b.boot_type == latest.boot_type);
+        top_slowdown = store.get_slowdowns(&latest.boot_id)?.into_iter().next();
+        (latest, prev, top_slowdown.as_ref())
+    } else {
+        let now = Utc::now();
+        let start = now - Duration::seconds(32);
+        sample_boot = BootRecord {
+            boot_id: "sample-boot-preview".to_string(),
+            boot_start_utc: start,
+            recorded_at_utc: now,
+            start_known: true,
+            boot_start_raw: Some(start.to_rfc3339()),
+            boot_type: boottime_core::BootType::Cold,
+            is_degraded: false,
+            firmware_ms: Some(4_800),
+            phases: boottime_core::BootPhaseBreakdown {
+                firmware_ms: Some(4_800),
+                kernel_init_ms: Some(1_100),
+                driver_init_ms: Some(2_400),
+                devices_init_ms: Some(900),
+                prefetch_init_ms: Some(500),
+                smss_init_ms: Some(700),
+                winlogon_init_ms: Some(1_200),
+                explorer_init_ms: Some(2_100),
+                shell_startup_ms: Some(1_600),
+                main_path_ms: 11_800,
+                post_boot_ms: 7_400,
+                total_ms: 19_200,
+                user_logon_wait_ms: 0,
+            },
+            startup_apps_count: 6,
+        };
+        prev_boot = BootRecord {
+            boot_id: "sample-boot-prev".to_string(),
+            phases: boottime_core::BootPhaseBreakdown {
+                total_ms: 21_600,
+                ..sample_boot.phases.clone()
+            },
+            ..sample_boot.clone()
+        };
+        (&sample_boot, Some(&prev_boot), None)
+    };
+
+    let payload = build_boot_notification_payload(latest_ref, prev_ref, slow_ref, is_zh);
+    integration.send_boot_notification(&payload)?;
+    Ok(())
+}
+
+/// IPC handler for `repair_windows_identity`.
+pub fn repair_windows_identity(
+    integration: &dyn AppIntegrationHost,
+    store: &HistoryStore,
+    exe_path: &str,
+) -> Result<BackgroundSettings, CommandError> {
+    let icon_path = ensure_installed_icon_png()?;
+    integration.ensure_windows_identity(exe_path, &icon_path)?;
+    build_background_settings(integration, store)
+}
+
+/// IPC handler for `open_windows_settings`.
+pub fn open_windows_settings(
+    integration: &dyn AppIntegrationHost,
+    uri: String,
+) -> Result<(), CommandError> {
+    if !boottime_win::helpers::is_allowed_windows_settings_uri(&uri) {
+        return Err(CommandError::Usage(format!(
+            "unsupported Windows Settings URI: {uri}"
+        )));
+    }
+    integration.open_windows_settings(&uri)?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -761,5 +914,71 @@ mod tests {
         assert_eq!(cfg.tools.len(), 7);
         let parsed: serde_json::Value = serde_json::from_str(&cfg.json_config).unwrap();
         assert_eq!(parsed["mcpServers"]["boottime"]["command"], "boottime");
+    }
+
+    #[test]
+    fn background_settings_notifications_identity_and_uri_guard_work_offline() {
+        let (host, _, _) = make_host();
+        let store = HistoryStore::open_in_memory().unwrap();
+
+        let initial = get_background_settings(&host, &store).unwrap();
+        assert!(!initial.startup_task_enabled);
+        assert!(initial.post_boot_notify_enabled);
+        assert!(!initial.effective_post_boot_notify);
+
+        let enabled =
+            set_startup_task_enabled(&host, &store, r"C:\Apps\BootTime.exe", true).unwrap();
+        assert!(enabled.startup_task_enabled);
+        assert!(enabled.effective_post_boot_notify);
+        assert!(enabled.windows_app_identity_registered);
+
+        let notify_off = set_post_boot_notify_enabled(&host, &store, false).unwrap();
+        assert!(notify_off.startup_task_enabled);
+        assert!(!notify_off.post_boot_notify_enabled);
+        assert!(!notify_off.effective_post_boot_notify);
+
+        set_post_boot_notify_enabled(&host, &store, true).unwrap();
+        let parent_off =
+            set_startup_task_enabled(&host, &store, r"C:\Apps\BootTime.exe", false).unwrap();
+        assert!(!parent_off.startup_task_enabled);
+        assert!(parent_off.post_boot_notify_enabled);
+        assert!(!parent_off.effective_post_boot_notify);
+
+        assert!(set_preferred_language(&store, "   ".to_string()).is_err());
+        set_preferred_language(&store, "zh-CN".to_string()).unwrap();
+        assert_eq!(
+            store.get_preferred_language().unwrap().as_deref(),
+            Some("zh-CN")
+        );
+
+        let repaired = repair_windows_identity(&host, &store, r"C:\Apps\BootTime.exe").unwrap();
+        assert!(repaired.windows_app_identity_registered);
+
+        // Test notification with real boots from host.
+        send_test_boot_notification(&host, &host, &store, r"C:\Apps\BootTime.exe", None).unwrap();
+        assert_eq!(host.sent_notifications().len(), 1);
+        assert!(host.sent_notifications()[0].title.contains("开机完成"));
+
+        // Test notification with empty store falls back to sample record.
+        let empty_host = InMemoryHost::new();
+        let empty_store = HistoryStore::open_in_memory().unwrap();
+        send_test_boot_notification(
+            &empty_host,
+            &empty_host,
+            &empty_store,
+            r"C:\Apps\BootTime.exe",
+            Some("en-US".to_string()),
+        )
+        .unwrap();
+        assert_eq!(empty_host.sent_notifications().len(), 1);
+        assert!(empty_host.sent_notifications()[0]
+            .title
+            .contains("Boot complete"));
+
+        // URI allowlist.
+        assert!(open_windows_settings(&host, "ms-settings:startupapps".to_string()).is_ok());
+        assert!(open_windows_settings(&host, "ms-settings:notifications".to_string()).is_ok());
+        assert!(open_windows_settings(&host, "https://example.com".to_string()).is_err());
+        assert_eq!(host.opened_settings_uris().len(), 2);
     }
 }

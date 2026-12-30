@@ -1,17 +1,19 @@
 use chrono::{DateTime, Duration, Utc};
 
 use boottime_core::{
-    build_phase_waterfall, compare_baseline_window, compare_boots, correlate_startup_inventory,
-    diff_startup_inventories, executable_basename, extract_executable_path,
-    normalize_executable_key, normalize_startup_items, parse_boot_event_100, parse_event_data,
-    parse_shell_core_event, parse_slowdown_event, rank_slowdowns, redact_command_args,
-    resolve_boot_startup, resolve_boot_startup_default, sanitize_path, AclManager, AclState,
-    AclStatus, AttributionConfig, AttributionState, BootEventRead, BootPhaseBreakdown, BootRecord,
-    BootTelemetryHost, BootType, ChangeBaseline, ControlCapability, CoverageStatus,
-    CurrentBootInfo, InMemoryHost, LogonAnchor, ParsedShellEvent, PrivacyContext, ReadStatus,
-    RunKeyEvent, ShellCoreSnapshot, SlowdownItem, SlowdownKind, SlowdownPlacement,
-    StartupInventory, StartupInventoryHost, StartupItem, StartupScope, StartupSourceKind,
-    StartupSourceResult, StartupState, StartupTier, StartupTrigger,
+    build_boot_notification_payload, build_phase_waterfall, compare_baseline_window, compare_boots,
+    correlate_startup_inventory, diff_startup_inventories, executable_basename,
+    extract_executable_path, format_toast_xml, normalize_executable_key, normalize_startup_items,
+    parse_boot_event_100, parse_boottime_launch_uri, parse_event_data, parse_shell_core_event,
+    parse_slowdown_event, rank_slowdowns, redact_command_args, resolve_boot_startup,
+    resolve_boot_startup_default, sanitize_path, AclManager, AclState, AclStatus,
+    AppIntegrationHost, AttributionConfig, AttributionState, BootEventRead, BootPhaseBreakdown,
+    BootRecord, BootTelemetryHost, BootType, ChangeBaseline, ControlCapability, CoverageStatus,
+    CurrentBootInfo, InMemoryHost, LaunchTarget, LogonAnchor, ParsedShellEvent, PrivacyContext,
+    ReadStatus, RunKeyEvent, ShellCoreSnapshot, SlowdownItem, SlowdownKind, SlowdownPlacement,
+    StartupInventory, StartupInventoryHost, StartupItem, StartupRegistrationState, StartupScope,
+    StartupSourceKind, StartupSourceResult, StartupState, StartupTier, StartupTrigger,
+    WINDOWS_NOTIFICATIONS_SETTINGS_URI, WINDOWS_STARTUP_SETTINGS_URI,
 };
 
 fn ts(s: &str) -> DateTime<Utc> {
@@ -903,4 +905,156 @@ fn in_memory_host_implements_all_seams_and_serde_roundtrips() {
     let json = serde_json::to_string(&b1).expect("serialize");
     let decoded: BootRecord = serde_json::from_str(&json).expect("deserialize");
     assert_eq!(decoded, b1);
+}
+
+#[test]
+fn notification_payload_covers_deltas_languages_and_slowdowns() {
+    let prev_cold = sample_boot(
+        "2026-12-28T08:00:00.000Z",
+        12_000,
+        8_000,
+        2_000,
+        Some(5_000),
+    );
+    let mut fast_boot = sample_boot(
+        "2026-12-29T08:00:00.000Z",
+        10_000,
+        6_000,
+        1_500,
+        Some(4_500),
+    );
+    fast_boot.boot_type = BootType::Cold;
+    let slowdown = SlowdownItem {
+        event_id: 101,
+        kind: SlowdownKind::App,
+        name: "MyApp<Helper>&\"Test\"".to_string(),
+        friendly_name: Some("MyApp<Helper>&\"Test\"".to_string()),
+        display_name: "MyApp<Helper>&\"Test\"".to_string(),
+        total_ms: 4_200,
+        degradation_ms: 2_300,
+        boot_start_raw: "2026-12-29T08:00:00.000Z".to_string(),
+        placement: SlowdownPlacement::Unknown,
+    };
+
+    let en_faster =
+        build_boot_notification_payload(&fast_boot, Some(&prev_cold), Some(&slowdown), false);
+    assert!(en_faster.title.contains("16.0 s"));
+    assert!(en_faster.summary_line.contains("Firmware 4.5 s"));
+    assert_eq!(
+        en_faster.launch_uri,
+        format!("boottime://boot/{}", fast_boot.boot_id)
+    );
+    let detail = en_faster.detail_line.as_deref().expect("detail line");
+    assert!(detail.contains("-4.0 s faster"));
+    assert!(detail.contains("Top delay: MyApp<Helper>&\"Test\" (+2.3 s)"));
+
+    let zh_slower = build_boot_notification_payload(&prev_cold, Some(&fast_boot), None, true);
+    assert!(zh_slower.title.contains("开机完成"));
+    assert!(zh_slower
+        .detail_line
+        .as_deref()
+        .expect("zh detail")
+        .contains("比上次冷启动慢 4.0 秒"));
+
+    let zh_same = build_boot_notification_payload(&prev_cold, Some(&prev_cold), None, true);
+    assert!(zh_same
+        .detail_line
+        .as_deref()
+        .expect("same detail")
+        .contains("耗时相同"));
+
+    let en_no_prev = build_boot_notification_payload(&fast_boot, None, None, false);
+    assert!(en_no_prev.detail_line.is_none());
+
+    let xml = format_toast_xml(&en_faster);
+    assert!(xml.contains("&lt;Helper&gt;&amp;&quot;Test&quot;"));
+    assert!(xml.contains(r#"activationType="protocol""#));
+    assert!(xml.contains(r#"<audio src="ms-winsoundevent:Notification.Default" />"#));
+}
+
+#[test]
+fn parse_boottime_launch_uri_validates_routes_and_ids() {
+    assert_eq!(
+        parse_boottime_launch_uri("boottime://boot/boot_2026-12-29:01"),
+        Some(LaunchTarget {
+            page: "waterfall".to_string(),
+            boot_id: Some("boot_2026-12-29:01".to_string()),
+        })
+    );
+    assert_eq!(
+        parse_boottime_launch_uri("BOOTTIME://settings/"),
+        Some(LaunchTarget {
+            page: "settings".to_string(),
+            boot_id: None,
+        })
+    );
+    assert_eq!(
+        parse_boottime_launch_uri("boottime://overview"),
+        Some(LaunchTarget {
+            page: "overview".to_string(),
+            boot_id: None,
+        })
+    );
+    assert!(parse_boottime_launch_uri("http://boot/abc").is_none());
+    assert!(parse_boottime_launch_uri("boottime://boot/../etc").is_none());
+    assert!(parse_boottime_launch_uri("boottime://boot/bad id").is_none());
+    assert!(parse_boottime_launch_uri("boottime://unknown").is_none());
+    assert!(parse_boottime_launch_uri("boottime://").is_none());
+}
+
+#[test]
+fn in_memory_host_tracks_app_integration_state() {
+    let host = InMemoryHost::new()
+        .with_startup_registration(StartupRegistrationState::NotRegistered, None)
+        .with_windows_identity(false, None);
+
+    assert_eq!(
+        host.query_startup_registration(),
+        (StartupRegistrationState::NotRegistered, None)
+    );
+    assert_eq!(host.query_notification_integration(), (false, None));
+
+    let (state, cmd) = host
+        .set_startup_registration(r"C:\Apps\BootTime.exe", true)
+        .expect("enable startup");
+    assert_eq!(state, StartupRegistrationState::Enabled);
+    assert_eq!(
+        cmd.as_deref(),
+        Some(r#""C:\Apps\BootTime.exe" --post-boot"#)
+    );
+
+    let (state, _) = host
+        .set_startup_registration(r"C:\Apps\BootTime.exe", false)
+        .expect("disable startup");
+    assert_eq!(state, StartupRegistrationState::Disabled);
+
+    host.ensure_windows_identity(r"C:\Apps\BootTime.exe", r"C:\Apps\boottime.png")
+        .expect("ensure identity");
+    assert_eq!(host.query_notification_integration(), (true, Some(true)));
+
+    let boot = sample_boot("2026-12-29T08:00:00.000Z", 9_000, 3_000, 1_000, None);
+    let payload = build_boot_notification_payload(&boot, None, None, false);
+    host.send_boot_notification(&payload).expect("send toast");
+    assert_eq!(host.sent_notifications(), vec![payload]);
+
+    host.open_windows_settings(WINDOWS_STARTUP_SETTINGS_URI)
+        .expect("open startup");
+    host.open_windows_settings(WINDOWS_NOTIFICATIONS_SETTINGS_URI)
+        .expect("open notifications");
+    assert!(host.open_windows_settings("https://example.com").is_err());
+    assert_eq!(
+        host.opened_settings_uris(),
+        vec![
+            WINDOWS_STARTUP_SETTINGS_URI.to_string(),
+            WINDOWS_NOTIFICATIONS_SETTINGS_URI.to_string(),
+        ]
+    );
+
+    host.unregister_windows_integration().expect("unregister");
+    assert!(host.was_unregistered());
+    assert_eq!(
+        host.query_startup_registration(),
+        (StartupRegistrationState::NotRegistered, None)
+    );
+    assert!(!host.query_notification_integration().0);
 }

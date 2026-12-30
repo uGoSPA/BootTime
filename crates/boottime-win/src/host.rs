@@ -148,3 +148,117 @@ impl AclManager for WindowsHost {
         }
     }
 }
+
+impl boottime_core::AppIntegrationHost for WindowsHost {
+    fn query_startup_registration(
+        &self,
+    ) -> (boottime_core::StartupRegistrationState, Option<String>) {
+        #[cfg(windows)]
+        {
+            crate::windows_impl::query_startup_registration()
+        }
+        #[cfg(not(windows))]
+        {
+            (boottime_core::StartupRegistrationState::NotRegistered, None)
+        }
+    }
+
+    fn set_startup_registration(
+        &self,
+        exe_path: &str,
+        enabled: bool,
+    ) -> Result<(boottime_core::StartupRegistrationState, Option<String>), CoreError> {
+        #[cfg(windows)]
+        {
+            crate::windows_impl::set_startup_registration(exe_path, enabled)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (exe_path, enabled);
+            Err(CoreError::Unsupported(UNSUPPORTED_MSG.to_string()))
+        }
+    }
+
+    fn ensure_windows_identity(
+        &self,
+        exe_path: &str,
+        icon_png_path: &str,
+    ) -> Result<(), CoreError> {
+        #[cfg(windows)]
+        {
+            crate::windows_impl::ensure_windows_identity(exe_path, icon_png_path)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (exe_path, icon_png_path);
+            Err(CoreError::Unsupported(UNSUPPORTED_MSG.to_string()))
+        }
+    }
+
+    fn unregister_windows_integration(&self) -> Result<(), CoreError> {
+        #[cfg(windows)]
+        {
+            crate::windows_impl::unregister_windows_integration()
+        }
+        #[cfg(not(windows))]
+        {
+            Ok(())
+        }
+    }
+
+    fn query_notification_integration(&self) -> (bool, Option<bool>) {
+        #[cfg(windows)]
+        {
+            crate::windows_impl::query_notification_integration()
+        }
+        #[cfg(not(windows))]
+        {
+            (false, None)
+        }
+    }
+
+    fn send_boot_notification(
+        &self,
+        payload: &boottime_core::BootNotificationPayload,
+    ) -> Result<(), CoreError> {
+        #[cfg(windows)]
+        {
+            crate::windows_impl::send_boot_notification(payload)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = payload;
+            Err(CoreError::Unsupported(UNSUPPORTED_MSG.to_string()))
+        }
+    }
+
+    fn open_windows_settings(&self, uri: &str) -> Result<(), CoreError> {
+        if !crate::helpers::is_allowed_windows_settings_uri(uri) {
+            return Err(CoreError::InvalidField {
+                field: "uri".to_string(),
+                value: uri.to_string(),
+            });
+        }
+        #[cfg(windows)]
+        {
+            crate::windows_impl::open_windows_settings(uri)
+        }
+        #[cfg(not(windows))]
+        {
+            Err(CoreError::Unsupported(UNSUPPORTED_MSG.to_string()))
+        }
+    }
+}
+
+/// Sets the explicit AppUserModelID for the current process so Windows associates Toast
+/// notifications and taskbar identity with BootTime's registered icon and name.
+pub fn set_current_process_aumid(aumid: &str) {
+    #[cfg(windows)]
+    {
+        crate::windows_impl::set_current_process_aumid(aumid);
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = aumid;
+    }
+}

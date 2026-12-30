@@ -1,4 +1,4 @@
-﻿# BootTime Windows Uninstaller.
+# BootTime Windows Uninstaller.
 #
 # Safety guarantee:
 #   This script NEVER re-enables Windows startup items that the user previously disabled.
@@ -99,6 +99,43 @@ function Remove-UserPathEntry {
     }
 }
 
+function Remove-BootTimeOwnWindowsRegistration {
+    # Remove ONLY BootTime's own 5 HKCU entries and materialized notification icon.
+    # NEVER re-enable or modify third-party Windows startup items that the user disabled.
+    $aumid = 'io.github.ugospa.boottime'
+    $runValues = @(
+        @{ Path = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'; Name = 'BootTime' },
+        @{ Path = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'; Name = 'BootTime' }
+    )
+    foreach ($entry in $runValues) {
+        if (Test-Path -LiteralPath $entry.Path) {
+            Remove-ItemProperty -LiteralPath $entry.Path -Name $entry.Name -ErrorAction SilentlyContinue
+        }
+    }
+
+    $keys = @(
+        "HKCU:\Software\Classes\AppUserModelId\$aumid",
+        "HKCU:\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\$aumid",
+        'HKCU:\Software\Classes\boottime'
+    )
+    foreach ($key in $keys) {
+        if (Test-Path -LiteralPath $key) {
+            Remove-Item -LiteralPath $key -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+
+    if (-not [string]::IsNullOrWhiteSpace($env:LOCALAPPDATA)) {
+        $iconFile = Join-Path $env:LOCALAPPDATA 'BootTime\icons\boottime.png'
+        if (Test-Path -LiteralPath $iconFile) {
+            Remove-Item -LiteralPath $iconFile -Force -ErrorAction SilentlyContinue
+        }
+        $iconDir = Split-Path -Parent $iconFile
+        if ((Test-Path -LiteralPath $iconDir) -and (@(Get-ChildItem -LiteralPath $iconDir -Force -ErrorAction SilentlyContinue).Count -eq 0)) {
+            Remove-Item -LiteralPath $iconDir -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
+
 # Reject non-Windows PowerShell Core hosts clearly.
 if ($PSVersionTable.PSEdition -eq 'Core' -and -not $IsWindows) {
     throw 'BootTime is a Windows tool and cannot be uninstalled on this operating system.'
@@ -121,6 +158,9 @@ $roamingRoot = if (-not [string]::IsNullOrWhiteSpace($env:APPDATA)) {
 
 # 1. Gracefully stop any running BootTime / boottime processes.
 Stop-BootTimeProcesses
+
+# 1b. Cleanly remove ONLY BootTime's own Windows startup, identity, notification, and URI scheme entries.
+Remove-BootTimeOwnWindowsRegistration
 
 # 2. If purging, restore original Event Log ACL BEFORE deleting data directories.
 if ($doPurge -and (Test-Path -LiteralPath $binExe)) {

@@ -314,6 +314,25 @@ export interface ListChangeHistoryArgs {
   limit?: number;
 }
 
+export type StartupRegistrationState = 'not_registered' | 'enabled' | 'disabled';
+
+export interface BackgroundSettings {
+  startup_task_enabled: boolean;
+  startup_registration: StartupRegistrationState;
+  startup_command: string | null;
+  post_boot_notify_enabled: boolean;
+  effective_post_boot_notify: boolean;
+  windows_app_identity_registered: boolean;
+  windows_notifications_enabled: boolean | null;
+  last_notified_boot_id: string | null;
+  last_post_boot_run_utc: string | null;
+}
+
+export interface LaunchTarget {
+  page: string;
+  boot_id: string | null;
+}
+
 export interface BootTimeClient {
   isDemo: boolean;
   getBootOverview(): Promise<BootOverviewDto>;
@@ -329,4 +348,12 @@ export interface BootTimeClient {
   restoreAcl(): Promise<AclStatus>;
   getMcpConfig(): Promise<McpConfigDto>;
   exportHistoryJson(): Promise<string>;
+  getBackgroundSettings(): Promise<BackgroundSettings>;
+  setStartupTaskEnabled(enabled: boolean): Promise<BackgroundSettings>;
+  setPostBootNotifyEnabled(enabled: boolean): Promise<BackgroundSettings>;
+  setPreferredLanguage(lang: string): Promise<void>;
+  sendTestBootNotification(lang?: string): Promise<void>;
+  repairWindowsIdentity(): Promise<BackgroundSettings>;
+  openWindowsSettings(uri: string): Promise<void>;
+  getLaunchTarget(): Promise<LaunchTarget | null>;
 }

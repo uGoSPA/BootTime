@@ -441,3 +441,113 @@ fn rights_grant_read(rights: &str) -> bool {
         .iter()
         .any(|chunk| matches!(chunk, b"GA" | b"GR" | b"FA" | b"FR"))
 }
+
+/// Formats the `HKCU\...\Run` command line for BootTime's post-boot runner.
+pub fn format_startup_run_command(exe_path: &str) -> String {
+    let trimmed = exe_path.trim().trim_matches('"');
+    format!("\"{trimmed}\" --post-boot")
+}
+
+/// Parses a `reg query <key> /v <value>` output line for `REG_SZ` or `REG_EXPAND_SZ`.
+pub fn parse_reg_query_string_value(output: &str, value_name: &str) -> Option<String> {
+    for line in output.lines() {
+        let trimmed = line.trim();
+        let Some((name, rest)) = split_first_token(trimmed) else {
+            continue;
+        };
+        if !name.eq_ignore_ascii_case(value_name) {
+            continue;
+        }
+        let Some((reg_type, data)) = split_first_token(rest) else {
+            continue;
+        };
+        if reg_type.eq_ignore_ascii_case("REG_SZ") || reg_type.eq_ignore_ascii_case("REG_EXPAND_SZ")
+        {
+            return Some(data.trim_end().to_string());
+        }
+    }
+    None
+}
+
+/// Parses a `reg query <key> /v <value>` output line for `REG_BINARY` into raw bytes.
+pub fn parse_reg_query_binary_hex(output: &str, value_name: &str) -> Option<Vec<u8>> {
+    for line in output.lines() {
+        let trimmed = line.trim();
+        let Some((name, rest)) = split_first_token(trimmed) else {
+            continue;
+        };
+        if !name.eq_ignore_ascii_case(value_name) {
+            continue;
+        }
+        let Some((reg_type, data)) = split_first_token(rest) else {
+            continue;
+        };
+        if reg_type.eq_ignore_ascii_case("REG_BINARY") {
+            return hex_to_bytes(data.trim());
+        }
+    }
+    None
+}
+
+/// Parses a `reg query <key> /v <value>` output line for `REG_DWORD` (hex or decimal).
+pub fn parse_reg_query_dword_value(output: &str, value_name: &str) -> Option<u32> {
+    for line in output.lines() {
+        let trimmed = line.trim();
+        let Some((name, rest)) = split_first_token(trimmed) else {
+            continue;
+        };
+        if !name.eq_ignore_ascii_case(value_name) {
+            continue;
+        }
+        let Some((reg_type, data)) = split_first_token(rest) else {
+            continue;
+        };
+        if reg_type.eq_ignore_ascii_case("REG_DWORD") {
+            let token = data.split_whitespace().next()?;
+            if let Some(hex) = token
+                .strip_prefix("0x")
+                .or_else(|| token.strip_prefix("0X"))
+            {
+                return u32::from_str_radix(hex, 16).ok();
+            }
+            return token.parse::<u32>().ok();
+        }
+    }
+    None
+}
+
+/// Returns `true` only for allowlisted Windows Settings deep-link URIs.
+pub fn is_allowed_windows_settings_uri(uri: &str) -> bool {
+    let trimmed = uri.trim();
+    trimmed.eq_ignore_ascii_case(boottime_core::WINDOWS_STARTUP_SETTINGS_URI)
+        || trimmed.eq_ignore_ascii_case(boottime_core::WINDOWS_NOTIFICATIONS_SETTINGS_URI)
+}
+
+/// Ensures `path` exists with exact `bytes` (creating parent directories as needed).
+/// Skips rewriting when the existing file already matches `bytes`.
+pub fn materialize_icon_png(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
+    if let Ok(existing) = std::fs::read(path) {
+        if existing == bytes {
+            return Ok(());
+        }
+    }
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            std::fs::create_dir_all(parent)
+                .map_err(|err| format!("failed to create icon directory: {err}"))?;
+        }
+    }
+    std::fs::write(path, bytes).map_err(|err| format!("failed to write notification icon: {err}"))
+}
+
+fn split_first_token(input: &str) -> Option<(&str, &str)> {
+    let trimmed = input.trim_start();
+    let idx = trimmed.find(char::is_whitespace)?;
+    let first = &trimmed[..idx];
+    let rest = trimmed[idx..].trim_start();
+    if first.is_empty() {
+        None
+    } else {
+        Some((first, rest))
+    }
+}

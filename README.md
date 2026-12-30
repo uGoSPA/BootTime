@@ -40,7 +40,7 @@ BootTime reads Windows' built-in event logs on demand, archives boot history int
 | Cold Boot vs. Fast Startup | Detected and warned automatically before comparing boots | Not distinguished |
 | Startup inventory coverage | 5 high-signal default sources + expandable system tasks, services &amp; advanced autoruns | Partial (`Run` keys / folders only or noisy flat lists) |
 | Optimization verification | Automatic **Change Baseline** snapshots &amp; A/B phase delta comparison | Manual guesswork |
-| Background footprint | Zero resident daemon or tray service | Often requires background helpers |
+| Background footprint | No resident daemon or tray — optional 1-shot post-boot check (toggleable in Settings) | Often requires background helpers |
 | Automation &amp; AI | Native CLI (`--json`) + standalone read-only stdio MCP (7 tools) + Agent Skill | GUI only |
 
 ## ✨ Features
@@ -55,8 +55,8 @@ BootTime reads Windows' built-in event logs on demand, archives boot history int
 <td width="50%" valign="top"><b>Desktop GUI + Native CLI</b><br>Dual binaries share one Rust core: <code>BootTime.exe</code> (Fluent WinUI 3 style, Light/Dark/System, <code>en-US</code>/<code>zh-CN</code>, <code>Ctrl+1</code>–<code>5</code>) and <code>boottime.exe</code> (clean pipes and zero console flash).</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>Read-Only AI Access (MCP)</b><br><code>boottime --mcp</code> serves 7 strictly read-only JSON-RPC 2.0 tools over stdio with automatic path/argument redaction (<code>%USERPROFILE%</code>, <code>%LOCALAPPDATA%</code>, <code>&lt;user&gt;</code>, <code>&lt;host&gt;</code>, <code>&lt;args redacted&gt;</code>) and companion <a href="skills/boottime/SKILL.md">Agent Skill</a>.</td>
-<td width="50%" valign="top"><b>Reversible &amp; Zero-Residue</b><br>One-time reversible read-only Event Log ACL (<code>setup-acl</code> / <code>--restore</code>), optional data purge on uninstall, and an explicit guarantee that uninstalling <b>never re-enables</b> startup items you disabled.</td>
+<td width="50%" valign="top"><b>Post-Boot Briefing &amp; Windows Settings Integration</b><br>Optional one-shot logon check (<code>BootTime.exe --post-boot</code>) sends a native Windows Toast summarizing boot duration, phase breakdown, delta vs. previous boot, and top delay (click opens the waterfall). Both the check and notification are toggleable with visible parent/child dependency, and BootTime registers its own AUMID &amp; icon so it appears cleanly in Windows <b>Apps &gt; Startup</b> and <b>System &gt; Notifications</b>.</td>
+<td width="50%" valign="top"><b>Read-Only AI Access (MCP) &amp; Clean Uninstall</b><br><code>boottime --mcp</code> serves 7 strictly read-only tools over stdio with automatic path/argument redaction and companion <a href="skills/boottime/SKILL.md">Agent Skill</a>. Uninstalling cleans up BootTime's own 5 HKCU entries and <b>never re-enables</b> startup items you disabled.</td>
 </tr>
 </table>
 
@@ -148,6 +148,7 @@ Global flags `--json`, `--lang en|zh`, and `--db <path>` apply to every command.
 | `boottime compare --before <id1> --after <id2>` | Phase delta and startup diff between two boots |
 | `boottime compare --baseline <id> --window 3` | Before/after window comparison around a Change Baseline |
 | `boottime history [--limit 20]` | List recorded Change Baselines |
+| `boottime background [status\|enable-startup\|disable-startup\|enable-notify\|disable-notify\|test-notify\|repair-identity]` | Inspect or configure post-boot startup check, briefing notification, and Windows identity |
 | `boottime ui` | Launch sibling `BootTime.exe` desktop GUI |
 | `boottime --mcp` | Start the standalone read-only stdio JSON-RPC 2.0 MCP server |
 

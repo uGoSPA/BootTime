@@ -6,6 +6,7 @@ pub mod diagnostics;
 pub mod error;
 pub mod host;
 pub mod model;
+pub mod notification;
 pub mod privacy;
 pub mod startup;
 pub mod xml;
@@ -18,8 +19,13 @@ pub use diagnostics::{
     rank_slowdowns,
 };
 pub use error::CoreError;
-pub use host::{AclManager, BootTelemetryHost, InMemoryHost, StartupInventoryHost};
+pub use host::{
+    AclManager, AppIntegrationHost, BootTelemetryHost, InMemoryHost, StartupInventoryHost,
+};
 pub use model::*;
+pub use notification::{
+    build_boot_notification_payload, format_toast_xml, parse_boottime_launch_uri,
+};
 pub use privacy::{redact_command_args, sanitize_path, PrivacyContext};
 pub use startup::{
     correlate_startup_inventory, executable_basename, extract_executable_path,

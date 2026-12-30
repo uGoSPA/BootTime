@@ -1,5 +1,6 @@
 import type {
   AclStatus,
+  BackgroundSettings,
   BootComparison,
   BootDetailDto,
   BootOverviewDto,
@@ -9,6 +10,7 @@ import type {
   CompareBootsArgs,
   GetBootDetailArgs,
   GetSlowdownRankingArgs,
+  LaunchTarget,
   ListBootsArgs,
   ListChangeHistoryArgs,
   ListStartupItemsArgs,
@@ -589,6 +591,64 @@ export function createMockClient(): BootTimeClient {
     );
   };
 
+  let backgroundState: BackgroundSettings = {
+    startup_task_enabled: true,
+    startup_registration: 'enabled',
+    startup_command: '"C:\\Program Files\\BootTime\\BootTime.exe" --post-boot',
+    post_boot_notify_enabled: true,
+    effective_post_boot_notify: true,
+    windows_app_identity_registered: true,
+    windows_notifications_enabled: true,
+    last_notified_boot_id: DEMO_BOOTS[0]?.boot_id ?? null,
+    last_post_boot_run_utc: DEMO_BOOTS[0]?.recorded_at_utc ?? new Date().toISOString(),
+  };
+
+  const getBackgroundSettings = async (): Promise<BackgroundSettings> => ({
+    ...backgroundState,
+  });
+
+  const setStartupTaskEnabled = async (enabled: boolean): Promise<BackgroundSettings> => {
+    backgroundState = {
+      ...backgroundState,
+      startup_task_enabled: enabled,
+      startup_registration: enabled ? 'enabled' : 'disabled',
+      effective_post_boot_notify: enabled && backgroundState.post_boot_notify_enabled,
+    };
+    return { ...backgroundState };
+  };
+
+  const setPostBootNotifyEnabled = async (enabled: boolean): Promise<BackgroundSettings> => {
+    backgroundState = {
+      ...backgroundState,
+      post_boot_notify_enabled: enabled,
+      effective_post_boot_notify: backgroundState.startup_task_enabled && enabled,
+    };
+    return { ...backgroundState };
+  };
+
+  const setPreferredLanguage = async (_lang: string): Promise<void> => {
+    // Demo mode stores UI language in localStorage via persistLang.
+  };
+
+  const sendTestBootNotification = async (_lang?: string): Promise<void> => {
+    // Demo mode surfaces confirmation via in-app toast stack.
+  };
+
+  const repairWindowsIdentity = async (): Promise<BackgroundSettings> => {
+    backgroundState = {
+      ...backgroundState,
+      windows_app_identity_registered: true,
+      windows_notifications_enabled: backgroundState.windows_notifications_enabled ?? true,
+    };
+    return { ...backgroundState };
+  };
+
+  const openWindowsSettings = async (_uri: string): Promise<void> => {
+    // Demo mode surfaces a toast describing the Windows Settings URI.
+  };
+
+  const getLaunchTarget = async (): Promise<LaunchTarget | null> => null;
+
   return {
     isDemo: true,
     getBootOverview,
@@ -604,5 +664,13 @@ export function createMockClient(): BootTimeClient {
     restoreAcl,
     getMcpConfig,
     exportHistoryJson,
+    getBackgroundSettings,
+    setStartupTaskEnabled,
+    setPostBootNotifyEnabled,
+    setPreferredLanguage,
+    sendTestBootNotification,
+    repairWindowsIdentity,
+    openWindowsSettings,
+    getLaunchTarget,
   };
 }

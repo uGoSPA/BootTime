@@ -27,6 +27,16 @@
   SendMessage 0xffff 0x001a 0 "STR:Environment" /TIMEOUT=5000
 !macroend
 
+!macro _BOOTTIME_CLEANUP_OWN_REGISTRY
+  ; Remove ONLY BootTime's own HKCU startup, identity, notification, and URI scheme entries.
+  ; NEVER re-enable or modify third-party Windows startup items that the user disabled.
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "BootTime"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "BootTime"
+  DeleteRegKey HKCU "Software\Classes\AppUserModelId\io.github.ugospa.boottime"
+  DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\io.github.ugospa.boottime"
+  DeleteRegKey HKCU "Software\Classes\boottime"
+!macroend
+
 !macro NSIS_HOOK_PREINSTALL
   ; Gracefully stop any running BootTime / boottime processes before install or upgrade.
   !insertmacro _BOOTTIME_STOP_PROCESSES
@@ -35,13 +45,22 @@
 !macro NSIS_HOOK_POSTINSTALL
   ; Add $INSTDIR to User PATH idempotently (safe against truncation and substring collisions).
   !insertmacro _BOOTTIME_ADD_TO_PATH
+
+  ; Register BootTime's AUMID, icon, URI scheme, and default post-boot startup check on fresh
+  ; install (upgrades preserve an existing user-disabled StartupApproved state).
+  IfFileExists "$INSTDIR\BootTime.exe" 0 +2
+    nsExec::ExecToLog '"$INSTDIR\BootTime.exe" --register-defaults'
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
   ; Gracefully stop any running BootTime / boottime processes before uninstall.
   !insertmacro _BOOTTIME_STOP_PROCESSES
 
+  ; Cleanly remove ONLY BootTime's own Windows integration entries (always runs, even silently).
   ; Never re-enable Windows startup items that the user previously disabled.
+  IfFileExists "$INSTDIR\BootTime.exe" 0 +2
+    nsExec::ExecToLog '"$INSTDIR\BootTime.exe" --unregister-app'
+
   ; Skip interactive prompts during silent uninstalls so automated runs never hang.
   IfSilent boottime_preuninst_done
 
@@ -71,6 +90,9 @@ boottime_preuninst_done:
 !macro NSIS_HOOK_POSTUNINSTALL
   ; Remove $INSTDIR from User PATH cleanly (exact case-insensitive match).
   !insertmacro _BOOTTIME_REMOVE_FROM_PATH
+
+  ; Fallback cleanup of BootTime's own 5 HKCU entries in case BootTime.exe was already missing.
+  !insertmacro _BOOTTIME_CLEANUP_OWN_REGISTRY
 
   ; Delete user data directories only if the user opted in during NSIS_HOOK_PREUNINSTALL.
   ; Use ReadEnvStr so per-machine uninstalls never touch %ProgramData%.

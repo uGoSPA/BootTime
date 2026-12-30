@@ -12,17 +12,21 @@ use std::process::Command as ProcessCommand;
 
 use boottime_core::privacy::PrivacyContext;
 use boottime_core::{
-    build_phase_waterfall, compare_baseline_window, compare_boots, correlate_startup_inventory,
-    diff_startup_inventories, rank_slowdowns, AclManager, AclStatus, BootComparison, BootRecord,
-    BootTelemetryHost, ChangeBaseline, ControlCapability, CurrentBootInfo, PhaseWaterfallEntry,
-    ReadStatus, SlowdownItem, SlowdownRankingEntry, StartupAttribution, StartupInventory,
-    StartupInventoryHost, StartupItem, StartupSourceKind, StartupState, ToggleOutcome,
+    build_boot_notification_payload, build_phase_waterfall, compare_baseline_window, compare_boots,
+    correlate_startup_inventory, diff_startup_inventories, rank_slowdowns, AclManager, AclStatus,
+    AppIntegrationHost, BackgroundSettings, BootComparison, BootRecord, BootTelemetryHost,
+    ChangeBaseline, ControlCapability, CurrentBootInfo, PhaseWaterfallEntry, ReadStatus,
+    SlowdownItem, SlowdownRankingEntry, StartupAttribution, StartupInventory, StartupInventoryHost,
+    StartupItem, StartupRegistrationState, StartupSourceKind, StartupState, ToggleOutcome,
 };
-use boottime_storage::{HistoryStats, HistoryStore};
+use boottime_storage::{default_notification_icon_path, HistoryStats, HistoryStore};
 use chrono::{Duration, Utc};
 use serde::{Deserialize, Serialize};
 
-use crate::cli::{Cli, Command, CompareArgs, SetupAclArgs, StartupArgs, ToggleArgs};
+use crate::cli::{
+    BackgroundAction, BackgroundArgs, Cli, Command, CompareArgs, SetupAclArgs, StartupArgs,
+    ToggleArgs,
+};
 use crate::error::CliError;
 use crate::i18n::{Lang, Text};
 use crate::render::{
@@ -36,6 +40,7 @@ pub struct AppContext<'a> {
     pub telemetry: &'a dyn BootTelemetryHost,
     pub startup: &'a dyn StartupInventoryHost,
     pub acl: &'a dyn AclManager,
+    pub integration: &'a dyn AppIntegrationHost,
     pub store: &'a HistoryStore,
     pub privacy: PrivacyContext,
     pub use_color: bool,
@@ -120,6 +125,9 @@ pub fn run_cli<W: Write>(args: Cli, ctx: &AppContext<'_>, out: &mut W) -> Result
         }
         Some(Command::SetupAcl(acl_args)) => {
             run_setup_acl_cmd(&acl_args, args.json, ctx, text, out)
+        }
+        Some(Command::Background(bg_args)) => {
+            run_background_cmd(&bg_args, args.json, ctx, lang, out)
         }
         Some(Command::Ui) => run_ui_cmd(),
     }
@@ -404,6 +412,132 @@ fn run_setup_acl_cmd<W: Write>(
         write_json(out, &status)?;
     } else {
         out.write_all(render_acl_status(text, &status).as_bytes())?;
+    }
+    Ok(())
+}
+
+fn resolve_gui_exe_for_cli() -> String {
+    if let Ok(current_exe) = std::env::current_exe() {
+        if let Some(dir) = current_exe.parent() {
+            let sibling = dir.join("BootTime.exe");
+            if sibling.is_file() {
+                return sibling.to_string_lossy().into_owned();
+            }
+        }
+        return current_exe.to_string_lossy().into_owned();
+    }
+    "BootTime.exe".to_string()
+}
+
+fn build_background_settings(ctx: &AppContext<'_>) -> Result<BackgroundSettings, CliError> {
+    let (startup_registration, startup_command) = ctx.integration.query_startup_registration();
+    let startup_task_enabled = startup_registration == StartupRegistrationState::Enabled;
+    let post_boot_notify_enabled = ctx.store.get_post_boot_notify_enabled()?;
+    let (windows_app_identity_registered, windows_notifications_enabled) =
+        ctx.integration.query_notification_integration();
+    let last_notified_boot_id = ctx.store.get_last_notified_boot_id()?;
+    let last_post_boot_run_utc = ctx.store.get_last_post_boot_run_utc()?;
+
+    Ok(BackgroundSettings {
+        startup_task_enabled,
+        startup_registration,
+        startup_command,
+        post_boot_notify_enabled,
+        effective_post_boot_notify: startup_task_enabled && post_boot_notify_enabled,
+        windows_app_identity_registered,
+        windows_notifications_enabled,
+        last_notified_boot_id,
+        last_post_boot_run_utc,
+    })
+}
+
+fn run_background_cmd<W: Write>(
+    args: &BackgroundArgs,
+    as_json: bool,
+    ctx: &AppContext<'_>,
+    lang: Lang,
+    out: &mut W,
+) -> Result<(), CliError> {
+    let action = args.action.unwrap_or(BackgroundAction::Status);
+    let gui_exe = resolve_gui_exe_for_cli();
+    let is_zh = matches!(lang, Lang::Zh);
+
+    match action {
+        BackgroundAction::Status => {}
+        BackgroundAction::EnableStartup => {
+            ctx.integration.set_startup_registration(&gui_exe, true)?;
+        }
+        BackgroundAction::DisableStartup => {
+            ctx.integration.set_startup_registration(&gui_exe, false)?;
+        }
+        BackgroundAction::EnableNotify => {
+            ctx.store.set_post_boot_notify_enabled(true)?;
+        }
+        BackgroundAction::DisableNotify => {
+            ctx.store.set_post_boot_notify_enabled(false)?;
+        }
+        BackgroundAction::RepairIdentity => {
+            let icon_path = default_notification_icon_path();
+            ctx.integration
+                .ensure_windows_identity(&gui_exe, &icon_path.to_string_lossy())?;
+        }
+        BackgroundAction::TestNotify => {
+            let _ = sync_host_to_store(ctx.telemetry, ctx.store, 10);
+            let boots = ctx.store.list_boots(10)?;
+            let latest = boots
+                .first()
+                .ok_or_else(|| CliError::NotFound("no boot records available".to_string()))?;
+            let prev = boots
+                .iter()
+                .skip(1)
+                .find(|b| b.boot_type == latest.boot_type);
+            let top_slow = ctx.store.get_slowdowns(&latest.boot_id)?.into_iter().next();
+            let payload = build_boot_notification_payload(latest, prev, top_slow.as_ref(), is_zh);
+            ctx.integration.send_boot_notification(&payload)?;
+            if as_json {
+                write_json(out, &payload)?;
+            } else if is_zh {
+                writeln!(out, "已发送测试开机简报通知：{}", payload.title)?;
+            } else {
+                writeln!(
+                    out,
+                    "Sent test boot briefing notification: {}",
+                    payload.title
+                )?;
+            }
+            return Ok(());
+        }
+    }
+
+    let settings = build_background_settings(ctx)?;
+    if as_json {
+        write_json(out, &settings)?;
+    } else if is_zh {
+        writeln!(
+            out,
+            "开机后台检查：{:?} ({})\n开机时长简报通知：{}（实际生效：{}）\nWindows 应用身份注册：{}\nWindows 系统通知开关：{:?}\n启动命令：{}\n最近运行：{:?}",
+            settings.startup_registration,
+            if settings.startup_task_enabled { "已开启" } else { "已关闭" },
+            if settings.post_boot_notify_enabled { "已开启" } else { "已关闭" },
+            if settings.effective_post_boot_notify { "是" } else { "否" },
+            if settings.windows_app_identity_registered { "已注册" } else { "未注册" },
+            settings.windows_notifications_enabled,
+            settings.startup_command.as_deref().unwrap_or("-"),
+            settings.last_post_boot_run_utc,
+        )?;
+    } else {
+        writeln!(
+            out,
+            "Startup check: {:?} ({})\nPost-boot briefing notification: {} (effective: {})\nWindows app identity registered: {}\nWindows notification setting: {:?}\nStartup command: {}\nLast run: {:?}",
+            settings.startup_registration,
+            if settings.startup_task_enabled { "enabled" } else { "disabled" },
+            if settings.post_boot_notify_enabled { "enabled" } else { "disabled" },
+            if settings.effective_post_boot_notify { "yes" } else { "no" },
+            if settings.windows_app_identity_registered { "yes" } else { "no" },
+            settings.windows_notifications_enabled,
+            settings.startup_command.as_deref().unwrap_or("-"),
+            settings.last_post_boot_run_utc,
+        )?;
     }
     Ok(())
 }

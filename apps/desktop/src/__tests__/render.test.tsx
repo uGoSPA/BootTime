@@ -145,10 +145,11 @@ describe('SSR rendering of all 4 core pages', () => {
 
   it('renders SettingsAiPage with Argus-style MCP panel, exact 7 tools, and redaction preview', async () => {
     const client = createMockClient();
-    const [overview, mcpConfig, baselines] = await Promise.all([
+    const [overview, mcpConfig, baselines, backgroundSettings] = await Promise.all([
       client.getBootOverview(),
       client.getMcpConfig(),
       client.listChangeHistory(),
+      client.getBackgroundSettings(),
     ]);
 
     const html = renderToStaticMarkup(
@@ -156,6 +157,14 @@ describe('SSR rendering of all 4 core pages', () => {
         overview={overview}
         mcpConfig={mcpConfig}
         baselines={baselines}
+        backgroundSettings={backgroundSettings}
+        bgBusy={false}
+        onToggleStartupTask={noop}
+        onTogglePostBootNotify={noop}
+        onEnableStartupAndNotify={noop}
+        onSendTestNotification={noop}
+        onRepairIdentity={noop}
+        onOpenWindowsSettings={noop}
         lang="en-US"
         onLangChange={noop}
         theme="system"
@@ -169,6 +178,9 @@ describe('SSR rendering of all 4 core pages', () => {
       />,
     );
 
+    expect(html).toContain('Background Tasks &amp; Boot Notifications');
+    expect(html).toContain('Depends on startup check');
+    expect(html).toContain('io.github.ugospa.boottime');
     expect(html).toContain('AI Access (MCP)');
     expect(html).toContain('Copy AI Setup Prompt');
     expect(html).toContain('Copy JSON Config');
@@ -181,6 +193,55 @@ describe('SSR rendering of all 4 core pages', () => {
     for (const tool of mcpConfig.tools) {
       expect(html).toContain(tool);
     }
+  });
+
+  it('renders SettingsAiPage dependency-paused and Windows-muted states cleanly', async () => {
+    const client = createMockClient();
+    const [overview, mcpConfig, baselines, bg] = await Promise.all([
+      client.getBootOverview(),
+      client.getMcpConfig(),
+      client.listChangeHistory(),
+      client.getBackgroundSettings(),
+    ]);
+
+    const pausedHtml = renderToStaticMarkup(
+      <SettingsAiPage
+        overview={overview}
+        mcpConfig={mcpConfig}
+        baselines={baselines}
+        backgroundSettings={{
+          ...bg,
+          startup_task_enabled: false,
+          startup_registration: 'disabled',
+          post_boot_notify_enabled: true,
+          effective_post_boot_notify: false,
+          windows_app_identity_registered: false,
+          windows_notifications_enabled: false,
+        }}
+        bgBusy={false}
+        onToggleStartupTask={noop}
+        onTogglePostBootNotify={noop}
+        onEnableStartupAndNotify={noop}
+        onSendTestNotification={noop}
+        onRepairIdentity={noop}
+        onOpenWindowsSettings={noop}
+        lang="en-US"
+        onLangChange={noop}
+        theme="light"
+        onThemeChange={noop}
+        aclBusy={false}
+        onGrantAcl={noop}
+        onRestoreAcl={noop}
+        onExportJson={noop}
+        onCopyText={async () => {}}
+        onJumpToBaselineCompare={noop}
+      />,
+    );
+
+    expect(pausedHtml).toContain('Disabled in Startup');
+    expect(pausedHtml).toContain('Enable startup check &amp; notifications');
+    expect(pausedHtml).toContain('currently turned off in Windows Settings');
+    expect(pausedHtml).toContain('Repair Registration');
   });
 
   it('renders AboutPage in en-US and zh-CN with version, shortcuts, and MITNC-1.0 license', () => {

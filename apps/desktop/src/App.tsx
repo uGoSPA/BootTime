@@ -13,6 +13,7 @@ import {
   type WaterfallMode,
 } from './pages/WaterfallComparePage';
 import type {
+  BackgroundSettings,
   BootComparison,
   BootDetailDto,
   BootOverviewDto,
@@ -41,6 +42,8 @@ export function App() {
   const [ranking, setRanking] = useState<SlowdownRankingEntry[]>([]);
   const [baselines, setBaselines] = useState<ChangeBaseline[]>([]);
   const [mcpConfig, setMcpConfig] = useState<McpConfigDto | null>(null);
+  const [backgroundSettings, setBackgroundSettings] = useState<BackgroundSettings | null>(null);
+  const [bgBusy, setBgBusy] = useState(false);
 
   // Waterfall & Compare state
   const [waterfallMode, setWaterfallMode] = useState<WaterfallMode>('single');
@@ -111,10 +114,36 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  const handleLangChange = useCallback((next: Lang) => {
-    setLang(next);
-    persistLang(next);
-  }, []);
+  // Sync initial UI language and handle deep-link activation from `boottime://` Toast clicks
+  useEffect(() => {
+    void client.setPreferredLanguage(lang).catch(() => {});
+    void client
+      .getLaunchTarget()
+      .then((target) => {
+        if (!target) return;
+        if (target.page === 'waterfall') {
+          if (target.boot_id) setSelectedBootId(target.boot_id);
+          setWaterfallMode('single');
+          setActivePage('waterfall');
+        } else if (target.page === 'settings') {
+          setActivePage('settings');
+        } else if (target.page === 'overview') {
+          setActivePage('overview');
+        }
+      })
+      .catch(() => {});
+    // Only run once on initial mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [client]);
+
+  const handleLangChange = useCallback(
+    (next: Lang) => {
+      setLang(next);
+      persistLang(next);
+      void client.setPreferredLanguage(next).catch(() => {});
+    },
+    [client],
+  );
 
   const loadCoreData = useCallback(
     async (isManualRefresh = false) => {
@@ -123,13 +152,14 @@ export function App() {
         else setLoading(true);
         setError(null);
 
-        const [ov, bootList, rankList, blList, inv, mcp] = await Promise.all([
+        const [ov, bootList, rankList, blList, inv, mcp, bg] = await Promise.all([
           client.getBootOverview(),
           client.listBoots({ limit: 50 }),
           client.getSlowdownRanking({ limitBoots: 12, top: 15 }),
           client.listChangeHistory({ limit: 50 }),
           client.listStartupItems({ includeAdvanced }),
           client.getMcpConfig(),
+          client.getBackgroundSettings(),
         ]);
 
         setOverview(ov);
@@ -138,6 +168,7 @@ export function App() {
         setBaselines(blList);
         setInventory(inv);
         setMcpConfig(mcp);
+        setBackgroundSettings(bg);
 
         if (bootList.length > 0) {
           setSelectedBootId((prev) =>
@@ -313,6 +344,98 @@ export function App() {
     }
   }, [client, lang, pushToast]);
 
+  const handleToggleStartupTask = useCallback(
+    async (enabled: boolean) => {
+      try {
+        setBgBusy(true);
+        const next = await client.setStartupTaskEnabled(enabled);
+        setBackgroundSettings(next);
+        pushToast(
+          enabled ? 'success' : 'info',
+          t(lang, enabled ? 'bgStartupEnabledToast' : 'bgStartupDisabledToast'),
+        );
+      } catch (err) {
+        pushToast('error', err instanceof Error ? err.message : String(err));
+      } finally {
+        setBgBusy(false);
+      }
+    },
+    [client, lang, pushToast],
+  );
+
+  const handleTogglePostBootNotify = useCallback(
+    async (enabled: boolean) => {
+      try {
+        setBgBusy(true);
+        const next = await client.setPostBootNotifyEnabled(enabled);
+        setBackgroundSettings(next);
+        pushToast(
+          enabled ? 'success' : 'info',
+          t(lang, enabled ? 'bgNotifyEnabledToast' : 'bgNotifyDisabledToast'),
+        );
+      } catch (err) {
+        pushToast('error', err instanceof Error ? err.message : String(err));
+      } finally {
+        setBgBusy(false);
+      }
+    },
+    [client, lang, pushToast],
+  );
+
+  const handleEnableStartupAndNotify = useCallback(async () => {
+    try {
+      setBgBusy(true);
+      await client.setStartupTaskEnabled(true);
+      const next = await client.setPostBootNotifyEnabled(true);
+      setBackgroundSettings(next);
+      pushToast('success', t(lang, 'bgBothEnabledToast'));
+    } catch (err) {
+      pushToast('error', err instanceof Error ? err.message : String(err));
+    } finally {
+      setBgBusy(false);
+    }
+  }, [client, lang, pushToast]);
+
+  const handleSendTestNotification = useCallback(async () => {
+    try {
+      setBgBusy(true);
+      await client.sendTestBootNotification(lang);
+      pushToast('success', t(lang, 'bgTestSentToast'));
+    } catch (err) {
+      pushToast('error', err instanceof Error ? err.message : String(err));
+    } finally {
+      setBgBusy(false);
+    }
+  }, [client, lang, pushToast]);
+
+  const handleRepairIdentity = useCallback(async () => {
+    try {
+      setBgBusy(true);
+      const next = await client.repairWindowsIdentity();
+      setBackgroundSettings(next);
+      pushToast('success', t(lang, 'bgIdentityRepairedToast'));
+    } catch (err) {
+      pushToast('error', err instanceof Error ? err.message : String(err));
+    } finally {
+      setBgBusy(false);
+    }
+  }, [client, lang, pushToast]);
+
+  const handleOpenWindowsSettings = useCallback(
+    async (uri: string) => {
+      if (client.isDemo) {
+        pushToast('info', t(lang, 'bgDemoSettingsOpened', { uri }));
+        return;
+      }
+      try {
+        await client.openWindowsSettings(uri);
+      } catch (err) {
+        pushToast('error', err instanceof Error ? err.message : String(err));
+      }
+    },
+    [client, lang, pushToast],
+  );
+
   const handleExportJson = useCallback(async () => {
     try {
       const json = await client.exportHistoryJson();
@@ -452,6 +575,14 @@ export function App() {
                 overview={overview}
                 mcpConfig={mcpConfig}
                 baselines={baselines}
+                backgroundSettings={backgroundSettings}
+                bgBusy={bgBusy}
+                onToggleStartupTask={(enabled) => void handleToggleStartupTask(enabled)}
+                onTogglePostBootNotify={(enabled) => void handleTogglePostBootNotify(enabled)}
+                onEnableStartupAndNotify={() => void handleEnableStartupAndNotify()}
+                onSendTestNotification={() => void handleSendTestNotification()}
+                onRepairIdentity={() => void handleRepairIdentity()}
+                onOpenWindowsSettings={(uri) => void handleOpenWindowsSettings(uri)}
                 lang={lang}
                 onLangChange={handleLangChange}
                 theme={theme}

@@ -83,8 +83,35 @@ pub enum Command {
     #[command(name = "setup-acl")]
     SetupAcl(SetupAclArgs),
 
+    /// Inspect or configure BootTime's own startup check, post-boot notification, and Windows identity.
+    Background(BackgroundArgs),
+
     /// Launch the sibling BootTime.exe desktop GUI.
     Ui,
+}
+
+#[derive(Debug, Args)]
+pub struct BackgroundArgs {
+    #[command(subcommand)]
+    pub action: Option<BackgroundAction>,
+}
+
+#[derive(Debug, Subcommand, Clone, Copy, PartialEq, Eq)]
+pub enum BackgroundAction {
+    /// Show current startup registration, notification toggle, and Windows integration status.
+    Status,
+    /// Enable BootTime's post-boot startup check (and Windows Startup entry).
+    EnableStartup,
+    /// Disable BootTime's post-boot startup check via Windows StartupApproved.
+    DisableStartup,
+    /// Enable post-boot duration briefing notifications.
+    EnableNotify,
+    /// Disable post-boot duration briefing notifications.
+    DisableNotify,
+    /// Send a test post-boot duration briefing Toast notification.
+    TestNotify,
+    /// Repair Windows AppUserModelID, icon, and protocol handler registration.
+    RepairIdentity,
 }
 
 #[derive(Debug, Args)]

@@ -33,6 +33,7 @@ fn main() -> ExitCode {
         telemetry: &host,
         startup: &host,
         acl: &host,
+        integration: &host,
         store: &store,
         privacy: PrivacyContext::from_env(),
         use_color: !cli.mcp && color_enabled(),

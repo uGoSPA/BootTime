@@ -3,15 +3,18 @@
 mod commands;
 mod dto;
 mod error;
+mod post_boot;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use boottime_core::{
-    AclStatus, BootComparison, BootRecord, ChangeBaseline, SlowdownRankingEntry, StartupInventory,
+    parse_boottime_launch_uri, AclStatus, AppIntegrationHost, BackgroundSettings, BootComparison,
+    BootRecord, ChangeBaseline, LaunchTarget, SlowdownRankingEntry, StartupInventory,
+    BOOTTIME_AUMID,
 };
 use boottime_storage::{default_db_path, HistoryStore};
-use boottime_win::WindowsHost;
+use boottime_win::{set_current_process_aumid, WindowsHost};
 use tauri::State;
 
 use crate::dto::{BootDetailDto, BootOverviewDto, McpConfigDto, ToggleResultDto};
@@ -22,21 +25,30 @@ struct AppState {
     store: Mutex<HistoryStore>,
     db_path: String,
     exe_dir: Option<PathBuf>,
+    exe_path: String,
+    launch_target: Mutex<Option<LaunchTarget>>,
 }
 
 impl AppState {
-    fn open_default() -> Result<Self, CommandError> {
+    fn open_default(launch_target: Option<LaunchTarget>) -> Result<Self, CommandError> {
         let db_path_buf = default_db_path();
         let store = HistoryStore::open(&db_path_buf)?;
-        let exe_dir = std::env::current_exe()
-            .ok()
+        let current_exe = std::env::current_exe().ok();
+        let exe_dir = current_exe
+            .as_deref()
             .and_then(|path| path.parent().map(Path::to_path_buf));
+        let exe_path = current_exe
+            .as_ref()
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "BootTime.exe".to_string());
 
         Ok(Self {
             host: WindowsHost::new(),
             store: Mutex::new(store),
             db_path: db_path_buf.to_string_lossy().into_owned(),
             exe_dir,
+            exe_path,
+            launch_target: Mutex::new(launch_target),
         })
     }
 
@@ -195,11 +207,145 @@ async fn export_history_json(state: State<'_, Arc<AppState>>) -> Result<String, 
     .await
 }
 
+#[tauri::command]
+async fn get_background_settings(
+    state: State<'_, Arc<AppState>>,
+) -> Result<BackgroundSettings, CommandError> {
+    run_blocking(&state, |app| {
+        let store = app.lock_store()?;
+        commands::get_background_settings(&app.host, &store)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn set_startup_task_enabled(
+    state: State<'_, Arc<AppState>>,
+    enabled: bool,
+) -> Result<BackgroundSettings, CommandError> {
+    run_blocking(&state, move |app| {
+        let store = app.lock_store()?;
+        commands::set_startup_task_enabled(&app.host, &store, &app.exe_path, enabled)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn set_post_boot_notify_enabled(
+    state: State<'_, Arc<AppState>>,
+    enabled: bool,
+) -> Result<BackgroundSettings, CommandError> {
+    run_blocking(&state, move |app| {
+        let store = app.lock_store()?;
+        commands::set_post_boot_notify_enabled(&app.host, &store, enabled)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn set_preferred_language(
+    state: State<'_, Arc<AppState>>,
+    lang: String,
+) -> Result<(), CommandError> {
+    run_blocking(&state, move |app| {
+        let store = app.lock_store()?;
+        commands::set_preferred_language(&store, lang)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn send_test_boot_notification(
+    state: State<'_, Arc<AppState>>,
+    lang: Option<String>,
+) -> Result<(), CommandError> {
+    run_blocking(&state, move |app| {
+        let store = app.lock_store()?;
+        commands::send_test_boot_notification(&app.host, &app.host, &store, &app.exe_path, lang)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn repair_windows_identity(
+    state: State<'_, Arc<AppState>>,
+) -> Result<BackgroundSettings, CommandError> {
+    run_blocking(&state, |app| {
+        let store = app.lock_store()?;
+        commands::repair_windows_identity(&app.host, &store, &app.exe_path)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn open_windows_settings(
+    state: State<'_, Arc<AppState>>,
+    uri: String,
+) -> Result<(), CommandError> {
+    run_blocking(&state, move |app| {
+        commands::open_windows_settings(&app.host, uri)
+    })
+    .await
+}
+
+#[tauri::command]
+fn get_launch_target(state: State<'_, Arc<AppState>>) -> Option<LaunchTarget> {
+    state
+        .launch_target
+        .lock()
+        .ok()
+        .and_then(|mut guard| guard.take())
+}
+
 fn main() {
-    let app_state = Arc::new(AppState::open_default().unwrap_or_else(|err| {
+    set_current_process_aumid(BOOTTIME_AUMID);
+
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let host = WindowsHost::new();
+
+    if args.iter().any(|a| a == "--unregister-app") {
+        let _ = post_boot::run_unregister_app(&host);
+        return;
+    }
+
+    if args.iter().any(|a| a == "--register-defaults") {
+        let exe_path = post_boot::resolve_gui_exe_path();
+        if let Ok(icon_path) = post_boot::ensure_installed_icon_png() {
+            let _ = post_boot::run_register_defaults(&host, &exe_path, &icon_path);
+        }
+        return;
+    }
+
+    if args.iter().any(|a| a == "--post-boot") {
+        let db_path = default_db_path();
+        if let Ok(store) = HistoryStore::open(&db_path) {
+            let exe_path = post_boot::resolve_gui_exe_path();
+            if let Ok(icon_path) = post_boot::ensure_installed_icon_png() {
+                let _ = post_boot::run_post_boot_worker(
+                    &host,
+                    &host,
+                    &store,
+                    &exe_path,
+                    &icon_path,
+                    post_boot::PostBootConfig::default(),
+                );
+            }
+        }
+        return;
+    }
+
+    let launch_target = args.iter().find_map(|a| parse_boottime_launch_uri(a));
+
+    let app_state = Arc::new(AppState::open_default(launch_target).unwrap_or_else(|err| {
         eprintln!("failed to initialize BootTime history database: {err}");
         std::process::exit(1);
     }));
+
+    // Best-effort self-heal of Windows Settings icon/AUMID/protocol registration on GUI launch
+    // without re-enabling a user-disabled startup entry.
+    if let Ok(icon_path) = post_boot::ensure_installed_icon_png() {
+        let _ = host.ensure_windows_identity(&app_state.exe_path, &icon_path);
+    }
 
     tauri::Builder::default()
         .manage(app_state)
@@ -217,6 +363,14 @@ fn main() {
             restore_acl,
             get_mcp_config,
             export_history_json,
+            get_background_settings,
+            set_startup_task_enabled,
+            set_post_boot_notify_enabled,
+            set_preferred_language,
+            send_test_boot_notification,
+            repair_windows_identity,
+            open_windows_settings,
+            get_launch_target,
         ])
         .run(tauri::generate_context!())
         .expect("error while running BootTime desktop application");

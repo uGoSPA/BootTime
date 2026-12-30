@@ -1,16 +1,22 @@
 import { useState } from 'react';
 import {
+  AlertTriangle,
   ArrowRight,
+  Bell,
   Check,
   Copy,
+  CornerDownRight,
   Database,
   Download,
+  ExternalLink,
   Lock,
   ShieldCheck,
   Sparkles,
+  Wrench,
 } from 'lucide-react';
 import { t, type Lang } from '../i18n';
 import type {
+  BackgroundSettings,
   BootOverviewDto,
   ChangeBaseline,
   McpConfigDto,
@@ -22,6 +28,14 @@ interface SettingsAiPageProps {
   overview: BootOverviewDto;
   mcpConfig: McpConfigDto | null;
   baselines: ChangeBaseline[];
+  backgroundSettings: BackgroundSettings | null;
+  bgBusy: boolean;
+  onToggleStartupTask: (enabled: boolean) => void;
+  onTogglePostBootNotify: (enabled: boolean) => void;
+  onEnableStartupAndNotify: () => void;
+  onSendTestNotification: () => void;
+  onRepairIdentity: () => void;
+  onOpenWindowsSettings: (uri: string) => void;
   lang: Lang;
   onLangChange: (lang: Lang) => void;
   theme: ThemePreference;
@@ -57,6 +71,14 @@ export function SettingsAiPage({
   overview,
   mcpConfig,
   baselines,
+  backgroundSettings,
+  bgBusy,
+  onToggleStartupTask,
+  onTogglePostBootNotify,
+  onEnableStartupAndNotify,
+  onSendTestNotification,
+  onRepairIdentity,
+  onOpenWindowsSettings,
   lang,
   onLangChange,
   theme,
@@ -214,6 +236,234 @@ export function SettingsAiPage({
           </div>
         </section>
       </div>
+
+      {/* Background Tasks & Post-Boot Notifications */}
+      {backgroundSettings && (
+        <section className="win-card p-5" aria-label={t(lang, 'bgCardTitle')}>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex items-start gap-2.5">
+              <Bell className="mt-0.5 h-4 w-4 shrink-0 text-[var(--win-accent)]" />
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-[15px] font-semibold text-[var(--win-ink)]">
+                    {t(lang, 'bgCardTitle')}
+                  </h2>
+                  <span className="rounded-[4px] border border-[var(--win-stroke-strong)] bg-[var(--win-layer-subtle)] px-2 py-0.5 text-[11px] font-medium text-[var(--win-ink-2)]">
+                    {t(lang, 'bgCardBadge')}
+                  </span>
+                </div>
+                <p className="mt-1 max-w-3xl text-[12px] leading-relaxed text-[var(--win-ink-2)]">
+                  {t(lang, 'bgCardSubtitle')}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-4 space-y-0">
+            {/* Parent Row: Post-boot startup check */}
+            <div className="win-card-subtle p-4">
+              <div className="flex items-start justify-between gap-4">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[13px] font-semibold text-[var(--win-ink)]">
+                      {t(lang, 'bgParentTitle')}
+                    </span>
+                    <span
+                      className={`rounded-[4px] border px-2 py-0.5 text-[10.5px] font-medium ${
+                        backgroundSettings.startup_registration === 'enabled'
+                          ? 'border-[var(--win-success-stroke)] bg-[var(--win-success-bg)] text-[var(--win-success)]'
+                          : 'border-[var(--win-stroke-strong)] bg-[var(--win-card)] text-[var(--win-ink-2)]'
+                      }`}
+                    >
+                      {backgroundSettings.startup_registration === 'enabled'
+                        ? t(lang, 'bgRegEnabled')
+                        : backgroundSettings.startup_registration === 'disabled'
+                          ? t(lang, 'bgRegDisabled')
+                          : t(lang, 'bgRegNotRegistered')}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-[12px] leading-relaxed text-[var(--win-ink-2)]">
+                    {t(lang, 'bgParentDesc')}
+                  </p>
+                  <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-[var(--win-ink-2)]">
+                    <span>{t(lang, 'bgParentRegistryNote')}</span>
+                    <span className="tabular-nums">
+                      {t(lang, 'bgLastRunLabel')}:{' '}
+                      <strong className="font-medium text-[var(--win-ink)]">
+                        {backgroundSettings.last_post_boot_run_utc
+                          ? formatDateTime(backgroundSettings.last_post_boot_run_utc, lang)
+                          : t(lang, 'bgNeverRun')}
+                      </strong>
+                    </span>
+                  </div>
+                  {backgroundSettings.startup_command && (
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px]">
+                      <span className="text-[var(--win-ink-2)]">
+                        {t(lang, 'bgParentCommandLabel')}:
+                      </span>
+                      <code className="break-all rounded-[4px] border border-[var(--win-stroke)] bg-[var(--win-card)] px-2 py-0.5 font-mono text-[10.5px] text-[var(--win-ink)]">
+                        {backgroundSettings.startup_command}
+                      </code>
+                    </div>
+                  )}
+                </div>
+
+                <FluentSwitch
+                  checked={backgroundSettings.startup_task_enabled}
+                  disabled={bgBusy}
+                  label={t(lang, 'bgParentTitle')}
+                  onChange={onToggleStartupTask}
+                />
+              </div>
+            </div>
+
+            {/* Child Row connected with vertical rail showing parent dependency */}
+            <div className="relative ml-5 border-l-2 border-[var(--win-stroke-strong)] pt-3 pl-5">
+              <div
+                aria-hidden="true"
+                className="absolute top-8 -left-[2px] h-[2px] w-5 bg-[var(--win-stroke-strong)]"
+              />
+              <div
+                className={`rounded-md border p-4 transition ${
+                  backgroundSettings.startup_task_enabled
+                    ? 'border-[var(--win-stroke)] bg-[var(--win-layer-subtle)]'
+                    : 'border-[var(--win-stroke)] bg-[var(--win-layer-subtle)] opacity-85'
+                }`}
+              >
+                <div className="flex items-start justify-between gap-4">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <CornerDownRight className="h-3.5 w-3.5 shrink-0 text-[var(--win-ink-2)]" />
+                      <span
+                        className={`text-[13px] font-semibold ${
+                          backgroundSettings.startup_task_enabled
+                            ? 'text-[var(--win-ink)]'
+                            : 'text-[var(--win-ink-2)]'
+                        }`}
+                      >
+                        {t(lang, 'bgChildTitle')}
+                      </span>
+                      <span className="rounded-[4px] border border-[var(--win-stroke-strong)] bg-[var(--win-card)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--win-ink-2)]">
+                        {t(lang, 'bgDependsPill')}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-[12px] leading-relaxed text-[var(--win-ink-2)]">
+                      {t(lang, 'bgChildDesc')}
+                    </p>
+                  </div>
+
+                  <FluentSwitch
+                    checked={backgroundSettings.post_boot_notify_enabled}
+                    disabled={!backgroundSettings.startup_task_enabled || bgBusy}
+                    label={t(lang, 'bgChildTitle')}
+                    onChange={onTogglePostBootNotify}
+                  />
+                </div>
+
+                {!backgroundSettings.startup_task_enabled && (
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-md border border-[var(--win-stroke-strong)] bg-[var(--win-card)] px-3 py-2.5 text-[12px]">
+                    <span className="min-w-0 flex-1 text-[var(--win-ink-2)]">
+                      {t(lang, 'bgPausedNote')}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={bgBusy}
+                      onClick={onEnableStartupAndNotify}
+                      className="win-btn-accent shrink-0 px-3 py-1 text-[11.5px] font-medium disabled:cursor-not-allowed disabled:opacity-45"
+                    >
+                      {t(lang, 'bgQuickEnableBtn')}
+                    </button>
+                  </div>
+                )}
+
+                {backgroundSettings.windows_notifications_enabled === false && (
+                  <div
+                    role="alert"
+                    className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-md border border-[var(--win-warning-stroke)] bg-[var(--win-warning-bg)] px-3 py-2.5 text-[12px]"
+                  >
+                    <div className="flex min-w-0 flex-1 items-start gap-2">
+                      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--win-warning)]" />
+                      <span className="text-[var(--win-ink)]">
+                        {t(lang, 'bgWinMutedWarning')}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onOpenWindowsSettings('ms-settings:notifications')}
+                      className="win-control inline-flex shrink-0 items-center gap-1 px-2.5 py-1 text-[11.5px] font-medium"
+                    >
+                      {t(lang, 'bgWinOpenNotifLink')}
+                      <ExternalLink className="h-3 w-3" />
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Windows Integration Footer */}
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--win-stroke)] pt-4">
+            <div className="flex flex-wrap items-center gap-2 text-[12px]">
+              <span className="font-medium text-[var(--win-ink)]">
+                {t(lang, 'bgIdentityTitle')}
+              </span>
+              <span
+                className={`rounded-[4px] border px-2 py-0.5 text-[10.5px] font-medium ${
+                  backgroundSettings.windows_app_identity_registered
+                    ? 'border-[var(--win-success-stroke)] bg-[var(--win-success-bg)] text-[var(--win-success)]'
+                    : 'border-[var(--win-warning-stroke)] bg-[var(--win-warning-bg)] text-[var(--win-warning)]'
+                }`}
+              >
+                {backgroundSettings.windows_app_identity_registered
+                  ? t(lang, 'bgIdentityRegistered')
+                  : t(lang, 'bgIdentityMissing')}
+              </span>
+              <code className="font-mono text-[10.5px] text-[var(--win-ink-2)]">
+                io.github.ugospa.boottime
+              </code>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={bgBusy}
+                onClick={onSendTestNotification}
+                className="win-control inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                <Bell className="h-3.5 w-3.5" />
+                {t(lang, 'bgSendTestBtn')}
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenWindowsSettings('ms-settings:startupapps')}
+                className="win-control inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium"
+              >
+                {t(lang, 'bgOpenStartupSettingsBtn')}
+                <ExternalLink className="h-3 w-3" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenWindowsSettings('ms-settings:notifications')}
+                className="win-control inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium"
+              >
+                {t(lang, 'bgOpenNotifSettingsBtn')}
+                <ExternalLink className="h-3 w-3" />
+              </button>
+              {!backgroundSettings.windows_app_identity_registered && (
+                <button
+                  type="button"
+                  disabled={bgBusy}
+                  onClick={onRepairIdentity}
+                  className="win-btn-accent inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  <Wrench className="h-3.5 w-3.5" />
+                  {t(lang, 'bgRepairBtn')}
+                </button>
+              )}
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* History Database Card */}
       <section className="win-card p-5">
@@ -452,5 +702,41 @@ function StatBox({ label, value }: { label: string; value: string }) {
         {value}
       </div>
     </div>
+  );
+}
+
+function FluentSwitch({
+  checked,
+  disabled,
+  label,
+  onChange,
+}: {
+  checked: boolean;
+  disabled?: boolean;
+  label: string;
+  onChange: (next: boolean) => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      disabled={disabled}
+      onClick={() => onChange(!checked)}
+      className={`relative inline-flex h-[22px] w-[42px] shrink-0 items-center rounded-full border transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--win-accent)] disabled:cursor-not-allowed disabled:opacity-45 ${
+        checked
+          ? 'border-[var(--win-accent)] bg-[var(--win-accent)]'
+          : 'border-[var(--win-stroke-strong)] bg-[var(--win-control)]'
+      }`}
+    >
+      <span
+        className={`inline-block h-[14px] w-[14px] rounded-full transition-transform ${
+          checked
+            ? 'translate-x-[22px] bg-[var(--win-on-accent)]'
+            : 'translate-x-[3px] bg-[var(--win-ink-2)]'
+        }`}
+      />
+    </button>
   );
 }

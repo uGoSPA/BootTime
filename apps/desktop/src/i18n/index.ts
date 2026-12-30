@@ -332,7 +332,7 @@ const enUS = {
   aboutCliLabel: 'CLI & MCP',
   aboutCliValue: 'boottime.exe (--mcp read-only stdio server, 7 tools)',
   aboutFootprintLabel: 'Background Footprint',
-  aboutFootprintValue: 'Zero resident daemon or tray service',
+  aboutFootprintValue: 'No resident daemon; optional one-shot post-boot check (toggleable in Settings)',
   aboutShortcutsTitle: 'Keyboard Shortcuts',
   aboutSafetyTitle: 'Privacy & Uninstall Guarantee',
   aboutPrivacyBody:
@@ -340,6 +340,47 @@ const enUS = {
   aboutLicenseTitle: 'License',
   aboutLicenseBody:
     'MIT + NO CLAUDE License (MITNC-1.0) © 2026 Jiaze Xiao. Custom license excluding Anthropic, PBC and its affiliates from the license grant.',
+
+  // Background tasks & post-boot notifications
+  bgCardTitle: 'Background Tasks & Boot Notifications',
+  bgCardSubtitle:
+    'Every non-user-initiated background action is transparent and controllable. Nothing runs continuously or stays in the system tray.',
+  bgCardBadge: '1-shot on logon · no daemon',
+  bgParentTitle: 'Post-boot startup check',
+  bgParentDesc:
+    'Runs once after Windows sign-in (BootTime.exe --post-boot), waits for Diagnostics-Performance Event 100 to finalize, syncs local history, and exits immediately.',
+  bgParentRegistryNote: 'Two-way synced with Windows Settings > Apps > Startup via StartupApproved.',
+  bgParentCommandLabel: 'HKCU Run command',
+  bgLastRunLabel: 'Last run',
+  bgNeverRun: 'Not run yet',
+  bgRegEnabled: 'Enabled in Startup',
+  bgRegDisabled: 'Disabled in Startup',
+  bgRegNotRegistered: 'Not registered',
+  bgChildTitle: 'Post-boot duration briefing notification',
+  bgChildDesc:
+    'Shows a native Windows Toast summarizing total boot time, firmware/main-path/post-boot breakdown, delta vs. previous same-type boot, and top delay. Clicking opens the waterfall view.',
+  bgDependsPill: 'Depends on startup check',
+  bgPausedNote:
+    'Paused because the post-boot startup check is turned off. Your notification preference is preserved and resumes once the startup check is enabled again.',
+  bgQuickEnableBtn: 'Enable startup check & notifications',
+  bgWinMutedWarning:
+    'Notifications for BootTime are currently turned off in Windows Settings. Re-enable them there to receive boot briefings.',
+  bgWinOpenNotifLink: 'Open Notification Settings',
+  bgIdentityTitle: 'Windows Settings Integration & Icon',
+  bgIdentityRegistered: 'Identity & icon registered',
+  bgIdentityMissing: 'Not registered',
+  bgSendTestBtn: 'Send Test Briefing',
+  bgOpenStartupSettingsBtn: 'Windows Startup Settings',
+  bgOpenNotifSettingsBtn: 'Windows Notification Settings',
+  bgRepairBtn: 'Repair Registration',
+  bgTestSentToast: 'Sent a test boot briefing notification.',
+  bgIdentityRepairedToast: 'Windows app identity, icon, and protocol handler updated.',
+  bgStartupEnabledToast: 'Post-boot startup check enabled.',
+  bgStartupDisabledToast: 'Post-boot startup check disabled (preserved in Windows Startup as Off).',
+  bgNotifyEnabledToast: 'Post-boot briefing notifications enabled.',
+  bgNotifyDisabledToast: 'Post-boot briefing notifications disabled.',
+  bgBothEnabledToast: 'Post-boot startup check and briefing notifications enabled.',
+  bgDemoSettingsOpened: 'In the desktop app this opens Windows Settings ({uri}).',
 };
 
 export type TranslationKeys = keyof typeof enUS;
@@ -672,7 +713,7 @@ const zhCN: Record<TranslationKeys, string> = {
   aboutCliLabel: 'CLI 与 MCP',
   aboutCliValue: 'boottime.exe（--mcp 严格只读 stdio 服务，7 个工具）',
   aboutFootprintLabel: '后台占用',
-  aboutFootprintValue: '零后台常驻进程、零常驻托盘',
+  aboutFootprintValue: '无后台常驻进程；仅可选的一次性登录后开机检查（可在设置中关闭）',
   aboutShortcutsTitle: '快捷键',
   aboutSafetyTitle: '隐私与卸载承诺',
   aboutPrivacyBody:
@@ -680,6 +721,47 @@ const zhCN: Record<TranslationKeys, string> = {
   aboutLicenseTitle: '许可证',
   aboutLicenseBody:
     'MIT + NO CLAUDE License (MITNC-1.0) © 2026 Jiaze Xiao。自定义协议，明确排除 Anthropic, PBC 及其关联方获取授权。',
+
+  // Background tasks & post-boot notifications
+  bgCardTitle: '后台任务与开机简报通知',
+  bgCardSubtitle:
+    '一切非用户主动触发的后台动作均透明可见且可随时开关，无后台常驻守护进程或托盘驻留。',
+  bgCardBadge: '登录后单次运行 · 无常驻进程',
+  bgParentTitle: '开机后检查任务',
+  bgParentDesc:
+    '在 Windows 登录后执行一次（BootTime.exe --post-boot），等待 Diagnostics-Performance Event 100 落盘并同步本地历史，随后立即退出。',
+  bgParentRegistryNote: '通过 StartupApproved 与 Windows「设置 > 应用 > 启动」双向同步。',
+  bgParentCommandLabel: 'HKCU Run 启动命令',
+  bgLastRunLabel: '上次运行',
+  bgNeverRun: '尚未运行',
+  bgRegEnabled: '启动项已启用',
+  bgRegDisabled: '启动项已禁用',
+  bgRegNotRegistered: '未注册',
+  bgChildTitle: '开机时长简报通知',
+  bgChildDesc:
+    '发送原生 Windows Toast 通知，汇总总耗时、固件/主路径/桌面后拆解、与上次同类型启动对比及主要拖慢项；点击可打开阶段瀑布图。',
+  bgDependsPill: '依赖于开机后检查任务',
+  bgPausedNote:
+    '因「开机后检查任务」已关闭，通知当前已暂停；你的开关偏好已保留，重新开启上级任务后自动恢复生效。',
+  bgQuickEnableBtn: '一键开启检查任务与通知',
+  bgWinMutedWarning:
+    'Windows 系统设置中已关闭 BootTime 的通知权限，请前往系统设置重新开启以接收开机简报。',
+  bgWinOpenNotifLink: '打开通知设置',
+  bgIdentityTitle: 'Windows 系统设置集成与图标',
+  bgIdentityRegistered: '身份与图标已注册',
+  bgIdentityMissing: '未注册',
+  bgSendTestBtn: '发送测试简报',
+  bgOpenStartupSettingsBtn: 'Windows 启动设置',
+  bgOpenNotifSettingsBtn: 'Windows 通知设置',
+  bgRepairBtn: '修复注册信息',
+  bgTestSentToast: '已发送一条测试开机简报通知。',
+  bgIdentityRepairedToast: '已更新 Windows 应用身份、图标与协议处理器。',
+  bgStartupEnabledToast: '已开启开机后检查任务。',
+  bgStartupDisabledToast: '已关闭开机后检查任务（在 Windows 启动设置中保留为“关”）。',
+  bgNotifyEnabledToast: '已开启开机时长简报通知。',
+  bgNotifyDisabledToast: '已关闭开机时长简报通知。',
+  bgBothEnabledToast: '已同时开启开机后检查任务与简报通知。',
+  bgDemoSettingsOpened: '在桌面应用中将打开 Windows 系统设置（{uri}）。',
 };
 
 export const translations: Record<Lang, Record<TranslationKeys, string>> = {

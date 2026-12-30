@@ -5,27 +5,32 @@
 //! to avoid script-injection bugs with quotes, spaces, or localized names.
 
 use std::fs;
+use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::process::Command;
 
 use boottime_core::{
-    BootEventRead, BootRecord, CoreError, CurrentBootInfo, ReadStatus, ShellCoreSnapshot,
-    SlowdownItem, StartupInventory, StartupItem, StartupScope, StartupSourceKind, StartupState,
-    ToggleOutcome,
+    format_toast_xml, BootEventRead, BootNotificationPayload, BootRecord, CoreError,
+    CurrentBootInfo, ReadStatus, ShellCoreSnapshot, SlowdownItem, StartupInventory, StartupItem,
+    StartupRegistrationState, StartupScope, StartupSourceKind, StartupState, ToggleOutcome,
+    BOOTTIME_AUMID, BOOTTIME_RUN_VALUE_NAME, BOOTTIME_URI_SCHEME,
 };
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
 
 use crate::helpers::{
-    bytes_to_hex, can_toggle_capability, classify_win_event_error, default_acl_backup_path,
-    encode_startup_approved, extract_sddl_from_wevtutil_gl, sddl_append_read_ace,
-    sddl_has_read_ace, split_event_xml_documents, unix_to_filetime,
+    bytes_to_hex, can_toggle_capability, classify_win_event_error, decode_startup_approved,
+    default_acl_backup_path, encode_startup_approved, extract_sddl_from_wevtutil_gl,
+    format_startup_run_command, parse_reg_query_binary_hex, parse_reg_query_dword_value,
+    parse_reg_query_string_value, sddl_append_read_ace, sddl_has_read_ace,
+    split_event_xml_documents, unix_to_filetime,
 };
 use crate::ps_decode::{
     decode_startup_inventory_json, parse_boot_events_xml_batch, parse_shell_core_xml_batch,
     parse_slowdown_events_xml_batch,
 };
 
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const DIAG_PERF_CHANNEL: &str = "Microsoft-Windows-Diagnostics-Performance/Operational";
 const SHELL_CORE_CHANNEL: &str = "Microsoft-Windows-Shell-Core/Operational";
 const FIRMWARE_REG_KEY: &str = r"HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Power";
@@ -39,7 +44,7 @@ struct CurrentBootPayload {
 
 fn run_command(program: &str, args: &[&str], envs: &[(&str, &str)]) -> Result<String, CoreError> {
     let mut cmd = Command::new(program);
-    cmd.args(args);
+    cmd.args(args).creation_flags(CREATE_NO_WINDOW);
     for (k, v) in envs {
         cmd.env(k, v);
     }
@@ -87,6 +92,7 @@ fn query_wevtutil_xml(channel: &str, query: &str, extra_args: &[&str]) -> Result
     args.extend_from_slice(extra_args);
     let output = Command::new("wevtutil")
         .args(&args)
+        .creation_flags(CREATE_NO_WINDOW)
         .output()
         .map_err(|err| format!("failed to execute `wevtutil`: {err}"))?;
 
@@ -813,4 +819,463 @@ pub fn restore_acl_from_backup() -> Result<boottime_core::AclStatus, CoreError> 
         backup_exists: false,
         message: Some("restored original event-log SDDL from backup".to_string()),
     })
+}
+
+const HKCU_RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+const HKCU_STARTUP_APPROVED_RUN_KEY: &str =
+    r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+
+fn hkcu_aumid_key() -> String {
+    format!(r"HKCU\Software\Classes\AppUserModelId\{BOOTTIME_AUMID}")
+}
+
+fn hkcu_notif_settings_key() -> String {
+    format!(
+        r"HKCU\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\{BOOTTIME_AUMID}"
+    )
+}
+
+fn hkcu_protocol_key() -> String {
+    format!(r"HKCU\Software\Classes\{BOOTTIME_URI_SCHEME}")
+}
+
+struct ComGuard {
+    uninitialize: bool,
+}
+
+impl ComGuard {
+    fn init_mta() -> Self {
+        use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
+        let hr = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+        let uninitialize = hr.is_ok();
+        Self { uninitialize }
+    }
+}
+
+impl Drop for ComGuard {
+    fn drop(&mut self) {
+        if self.uninitialize {
+            use windows::Win32::System::Com::CoUninitialize;
+            unsafe {
+                CoUninitialize();
+            }
+        }
+    }
+}
+
+pub(crate) fn set_current_process_aumid(aumid: &str) {
+    use windows::core::HSTRING;
+    use windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
+    let wide = HSTRING::from(aumid);
+    let _ = unsafe { SetCurrentProcessExplicitAppUserModelID(&wide) };
+}
+
+pub(crate) fn query_startup_registration() -> (StartupRegistrationState, Option<String>) {
+    let run_out = run_command(
+        "reg",
+        &["query", HKCU_RUN_KEY, "/v", BOOTTIME_RUN_VALUE_NAME],
+        &[],
+    )
+    .ok();
+    let command = run_out
+        .as_deref()
+        .and_then(|out| parse_reg_query_string_value(out, BOOTTIME_RUN_VALUE_NAME));
+
+    if command.is_none() {
+        return (StartupRegistrationState::NotRegistered, None);
+    }
+
+    let approved_out = run_command(
+        "reg",
+        &[
+            "query",
+            HKCU_STARTUP_APPROVED_RUN_KEY,
+            "/v",
+            BOOTTIME_RUN_VALUE_NAME,
+        ],
+        &[],
+    )
+    .ok();
+    let approved_state = approved_out
+        .as_deref()
+        .and_then(|out| parse_reg_query_binary_hex(out, BOOTTIME_RUN_VALUE_NAME))
+        .map(|bytes| decode_startup_approved(&bytes));
+
+    let state = match approved_state {
+        Some(StartupState::Disabled) => StartupRegistrationState::Disabled,
+        _ => StartupRegistrationState::Enabled,
+    };
+    (state, command)
+}
+
+pub(crate) fn set_startup_registration(
+    exe_path: &str,
+    enabled: bool,
+) -> Result<(StartupRegistrationState, Option<String>), CoreError> {
+    let command = format_startup_run_command(exe_path);
+    run_command(
+        "reg",
+        &[
+            "add",
+            HKCU_RUN_KEY,
+            "/v",
+            BOOTTIME_RUN_VALUE_NAME,
+            "/t",
+            "REG_SZ",
+            "/d",
+            &command,
+            "/f",
+        ],
+        &[],
+    )?;
+
+    let filetime = if enabled {
+        0
+    } else {
+        unix_to_filetime(Utc::now())
+    };
+    let blob_hex = bytes_to_hex(&encode_startup_approved(enabled, filetime));
+    run_command(
+        "reg",
+        &[
+            "add",
+            HKCU_STARTUP_APPROVED_RUN_KEY,
+            "/v",
+            BOOTTIME_RUN_VALUE_NAME,
+            "/t",
+            "REG_BINARY",
+            "/d",
+            &blob_hex,
+            "/f",
+        ],
+        &[],
+    )?;
+
+    let state = if enabled {
+        StartupRegistrationState::Enabled
+    } else {
+        StartupRegistrationState::Disabled
+    };
+    Ok((state, Some(command)))
+}
+
+pub(crate) fn ensure_windows_identity(
+    exe_path: &str,
+    icon_png_path: &str,
+) -> Result<(), CoreError> {
+    let aumid_key = hkcu_aumid_key();
+    // Use the raw filesystem path for Win32 AppUserModelId IconUri so both Settings and Toast
+    // Action Center load the transparent PNG directly with no background pill.
+    run_command(
+        "reg",
+        &[
+            "add",
+            &aumid_key,
+            "/v",
+            "DisplayName",
+            "/t",
+            "REG_SZ",
+            "/d",
+            "BootTime",
+            "/f",
+        ],
+        &[],
+    )?;
+    run_command(
+        "reg",
+        &[
+            "add",
+            &aumid_key,
+            "/v",
+            "IconUri",
+            "/t",
+            "REG_SZ",
+            "/d",
+            icon_png_path,
+            "/f",
+        ],
+        &[],
+    )?;
+    run_command(
+        "reg",
+        &[
+            "add",
+            &aumid_key,
+            "/v",
+            "IconBackgroundColor",
+            "/t",
+            "REG_SZ",
+            "/d",
+            "0",
+            "/f",
+        ],
+        &[],
+    )?;
+    run_command(
+        "reg",
+        &[
+            "add",
+            &aumid_key,
+            "/v",
+            "ShowInSettings",
+            "/t",
+            "REG_DWORD",
+            "/d",
+            "1",
+            "/f",
+        ],
+        &[],
+    )?;
+
+    // Ensure Notification Settings entry exists without overwriting user-controlled `Enabled`.
+    let notif_key = hkcu_notif_settings_key();
+    let _ = run_command(
+        "reg",
+        &[
+            "add",
+            &notif_key,
+            "/v",
+            "ShowInActionCenter",
+            "/t",
+            "REG_DWORD",
+            "/d",
+            "1",
+            "/f",
+        ],
+        &[],
+    );
+
+    // Register per-user `boottime://` URI scheme for Toast click activation.
+    let proto_key = hkcu_protocol_key();
+    let proto_cmd_key = format!(r"{proto_key}\shell\open\command");
+    let proto_icon_key = format!(r"{proto_key}\DefaultIcon");
+    let exe_trimmed = exe_path.trim().trim_matches('"');
+    let proto_cmd = format!("\"{exe_trimmed}\" \"%1\"");
+    let proto_icon = format!("\"{exe_trimmed}\",0");
+
+    run_command(
+        "reg",
+        &[
+            "add",
+            &proto_key,
+            "/ve",
+            "/t",
+            "REG_SZ",
+            "/d",
+            "URL:BootTime Protocol",
+            "/f",
+        ],
+        &[],
+    )?;
+    run_command(
+        "reg",
+        &[
+            "add",
+            &proto_key,
+            "/v",
+            "URL Protocol",
+            "/t",
+            "REG_SZ",
+            "/d",
+            "",
+            "/f",
+        ],
+        &[],
+    )?;
+    let _ = run_command(
+        "reg",
+        &[
+            "add",
+            &proto_icon_key,
+            "/ve",
+            "/t",
+            "REG_SZ",
+            "/d",
+            &proto_icon,
+            "/f",
+        ],
+        &[],
+    );
+    run_command(
+        "reg",
+        &[
+            "add",
+            &proto_cmd_key,
+            "/ve",
+            "/t",
+            "REG_SZ",
+            "/d",
+            &proto_cmd,
+            "/f",
+        ],
+        &[],
+    )?;
+
+    // Best-effort: stamp PKEY_AppUserModel_ID onto BootTime Start Menu shortcuts.
+    stamp_start_menu_shortcuts_aumid();
+    Ok(())
+}
+
+fn stamp_start_menu_shortcuts_aumid() {
+    let _com = ComGuard::init_mta();
+    let mut dirs = Vec::new();
+    if let Some(appdata) = std::env::var_os("APPDATA") {
+        dirs.push(
+            Path::new(&appdata)
+                .join("Microsoft")
+                .join("Windows")
+                .join("Start Menu")
+                .join("Programs"),
+        );
+    }
+    if let Some(progdata) = std::env::var_os("ProgramData") {
+        dirs.push(
+            Path::new(&progdata)
+                .join("Microsoft")
+                .join("Windows")
+                .join("Start Menu")
+                .join("Programs"),
+        );
+    }
+    for dir in dirs {
+        visit_shortcuts_and_stamp(&dir, 0);
+    }
+}
+
+fn visit_shortcuts_and_stamp(dir: &Path, depth: usize) {
+    if depth > 2 {
+        return;
+    }
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            visit_shortcuts_and_stamp(&path, depth + 1);
+            continue;
+        }
+        let is_boottime_lnk = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("lnk"))
+            && path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .is_some_and(|s| s.to_ascii_lowercase().contains("boottime"));
+        if is_boottime_lnk {
+            let _ = set_shortcut_aumid(&path, BOOTTIME_AUMID);
+        }
+    }
+}
+
+fn set_shortcut_aumid(lnk_path: &Path, aumid: &str) -> windows::core::Result<()> {
+    use windows::core::HSTRING;
+    use windows::Win32::Storage::EnhancedStorage::PKEY_AppUserModel_ID;
+    use windows::Win32::System::Com::IBindCtx;
+    use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
+    use windows::Win32::UI::Shell::PropertiesSystem::{
+        IPropertyStore, SHGetPropertyStoreFromParsingName, GPS_READWRITE,
+    };
+
+    let path_str = HSTRING::from(lnk_path.as_os_str());
+    let store: IPropertyStore =
+        unsafe { SHGetPropertyStoreFromParsingName(&path_str, None::<&IBindCtx>, GPS_READWRITE)? };
+    let propvar = PROPVARIANT::from(aumid);
+    unsafe {
+        store.SetValue(&PKEY_AppUserModel_ID, &propvar)?;
+        store.Commit()?;
+    }
+    Ok(())
+}
+
+pub(crate) fn unregister_windows_integration() -> Result<(), CoreError> {
+    // Delete ONLY BootTime's own 5 HKCU entries; never touch third-party startup items.
+    let _ = run_command(
+        "reg",
+        &["delete", HKCU_RUN_KEY, "/v", BOOTTIME_RUN_VALUE_NAME, "/f"],
+        &[],
+    );
+    let _ = run_command(
+        "reg",
+        &[
+            "delete",
+            HKCU_STARTUP_APPROVED_RUN_KEY,
+            "/v",
+            BOOTTIME_RUN_VALUE_NAME,
+            "/f",
+        ],
+        &[],
+    );
+    let aumid_key = hkcu_aumid_key();
+    let _ = run_command("reg", &["delete", &aumid_key, "/f"], &[]);
+    let notif_key = hkcu_notif_settings_key();
+    let _ = run_command("reg", &["delete", &notif_key, "/f"], &[]);
+    let proto_key = hkcu_protocol_key();
+    let _ = run_command("reg", &["delete", &proto_key, "/f"], &[]);
+    Ok(())
+}
+
+pub(crate) fn query_notification_integration() -> (bool, Option<bool>) {
+    let aumid_key = hkcu_aumid_key();
+    let identity_registered = run_command("reg", &["query", &aumid_key, "/v", "DisplayName"], &[])
+        .ok()
+        .and_then(|out| parse_reg_query_string_value(&out, "DisplayName"))
+        .is_some();
+
+    let notif_key = hkcu_notif_settings_key();
+    let notifications_enabled = run_command("reg", &["query", &notif_key, "/v", "Enabled"], &[])
+        .ok()
+        .and_then(|out| parse_reg_query_dword_value(&out, "Enabled"))
+        .map(|val| val != 0);
+
+    (identity_registered, notifications_enabled)
+}
+
+pub(crate) fn send_boot_notification(payload: &BootNotificationPayload) -> Result<(), CoreError> {
+    use windows::core::HSTRING;
+    use windows::Data::Xml::Dom::XmlDocument;
+    use windows::UI::Notifications::{ToastNotification, ToastNotificationManager};
+
+    let _com = ComGuard::init_mta();
+    let xml = format_toast_xml(payload);
+    let doc = XmlDocument::new()
+        .map_err(|err| CoreError::Host(format!("failed to create Toast XML document: {err}")))?;
+    doc.LoadXml(&HSTRING::from(xml))
+        .map_err(|err| CoreError::Host(format!("failed to load Toast XML: {err}")))?;
+    let toast = ToastNotification::CreateToastNotification(&doc)
+        .map_err(|err| CoreError::Host(format!("failed to build ToastNotification: {err}")))?;
+    let notifier =
+        ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(BOOTTIME_AUMID))
+            .map_err(|err| CoreError::Host(format!("failed to create Toast notifier: {err}")))?;
+    notifier
+        .Show(&toast)
+        .map_err(|err| CoreError::Host(format!("failed to display Toast notification: {err}")))?;
+    Ok(())
+}
+
+pub(crate) fn open_windows_settings(uri: &str) -> Result<(), CoreError> {
+    use windows::core::{HSTRING, PCWSTR};
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+    let op = HSTRING::from("open");
+    let file = HSTRING::from(uri);
+    let res = unsafe {
+        ShellExecuteW(
+            None,
+            &op,
+            &file,
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    if (res.0 as isize) <= 32 {
+        return Err(CoreError::Host(format!(
+            "ShellExecuteW failed to open `{uri}` (code {})",
+            res.0 as isize
+        )));
+    }
+    Ok(())
 }

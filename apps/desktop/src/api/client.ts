@@ -1,5 +1,6 @@
 import type {
   AclStatus,
+  BackgroundSettings,
   BootComparison,
   BootDetailDto,
   BootOverviewDto,
@@ -9,6 +10,7 @@ import type {
   CompareBootsArgs,
   GetBootDetailArgs,
   GetSlowdownRankingArgs,
+  LaunchTarget,
   ListBootsArgs,
   ListChangeHistoryArgs,
   ListStartupItemsArgs,
@@ -63,6 +65,17 @@ function createTauriClient(): BootTimeClient {
     restoreAcl: () => call<AclStatus>('restore_acl'),
     getMcpConfig: () => call<McpConfigDto>('get_mcp_config'),
     exportHistoryJson: () => call<string>('export_history_json'),
+    getBackgroundSettings: () => call<BackgroundSettings>('get_background_settings'),
+    setStartupTaskEnabled: (enabled: boolean) =>
+      call<BackgroundSettings>('set_startup_task_enabled', { enabled }),
+    setPostBootNotifyEnabled: (enabled: boolean) =>
+      call<BackgroundSettings>('set_post_boot_notify_enabled', { enabled }),
+    setPreferredLanguage: (lang: string) => call<void>('set_preferred_language', { lang }),
+    sendTestBootNotification: (lang?: string) =>
+      call<void>('send_test_boot_notification', lang ? { lang } : {}),
+    repairWindowsIdentity: () => call<BackgroundSettings>('repair_windows_identity'),
+    openWindowsSettings: (uri: string) => call<void>('open_windows_settings', { uri }),
+    getLaunchTarget: () => call<LaunchTarget | null>('get_launch_target'),
   };
 }
 

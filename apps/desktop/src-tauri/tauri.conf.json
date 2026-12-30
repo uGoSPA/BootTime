@@ -28,6 +28,7 @@
   },
   "bundle": {
     "active": true,
+    "publisher": "uGoSPA",
     "targets": ["nsis"],
     "icon": [
       "icons/icon.png",

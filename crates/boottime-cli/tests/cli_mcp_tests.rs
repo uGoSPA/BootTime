@@ -323,6 +323,7 @@ fn cli_root_legacy_flags_verbose_json_and_zh() {
         telemetry: &host,
         startup: &host,
         acl: &host,
+        integration: &host,
         store: &store,
         privacy: privacy_ctx(),
         use_color: false,
@@ -366,6 +367,7 @@ fn cli_graceful_access_denied_degradation() {
         telemetry: &host,
         startup: &host,
         acl: &host,
+        integration: &host,
         store: &store,
         privacy: privacy_ctx(),
         use_color: false,
@@ -389,6 +391,7 @@ fn cli_subcommands_phases_startup_toggle_compare_history_acl() {
         telemetry: &host,
         startup: &host,
         acl: &host,
+        integration: &host,
         store: &store,
         privacy: privacy_ctx(),
         use_color: false,
@@ -528,6 +531,7 @@ fn mcp_stdio_protocol_all_seven_tools_privacy_and_readonly() {
         telemetry: &host,
         startup: &host,
         acl: &host,
+        integration: &host,
         store: &store,
         privacy: privacy_ctx(),
         use_color: false,
@@ -664,4 +668,69 @@ fn mcp_stdio_protocol_all_seven_tools_privacy_and_readonly() {
 
     // id 13: unknown RPC method -> JSON-RPC -32601
     assert_eq!(lines[12]["error"]["code"], -32601);
+}
+
+#[test]
+fn cli_background_subcommand_manages_startup_notify_and_identity() {
+    let (host, _, _) = build_fixture_host();
+    let store = HistoryStore::open_in_memory().expect("in-memory store");
+    let ctx = AppContext {
+        telemetry: &host,
+        startup: &host,
+        acl: &host,
+        integration: &host,
+        store: &store,
+        privacy: privacy_ctx(),
+        use_color: false,
+        lang_override: Some(Lang::En),
+    };
+
+    // Default status (fresh install: notify pref defaults to true, startup not yet registered)
+    let status_json = run_args(&["boottime", "background", "--json"], &ctx);
+    let parsed: Value = serde_json::from_str(&status_json).expect("valid json");
+    assert_eq!(parsed["post_boot_notify_enabled"], true);
+    assert_eq!(parsed["startup_task_enabled"], false);
+    assert_eq!(parsed["effective_post_boot_notify"], false);
+
+    // Enable startup
+    let en_json = run_args(
+        &["boottime", "background", "enable-startup", "--json"],
+        &ctx,
+    );
+    let parsed: Value = serde_json::from_str(&en_json).expect("valid json");
+    assert_eq!(parsed["startup_task_enabled"], true);
+    assert_eq!(parsed["effective_post_boot_notify"], true);
+
+    // Disable notify (parent remains enabled)
+    let dis_n = run_args(
+        &["boottime", "background", "disable-notify", "--json"],
+        &ctx,
+    );
+    let parsed: Value = serde_json::from_str(&dis_n).expect("valid json");
+    assert_eq!(parsed["startup_task_enabled"], true);
+    assert_eq!(parsed["post_boot_notify_enabled"], false);
+    assert_eq!(parsed["effective_post_boot_notify"], false);
+
+    // Enable notify & disable startup -> child pref stays true, effective becomes false
+    run_args(&["boottime", "background", "enable-notify"], &ctx);
+    let dis_s = run_args(
+        &["boottime", "background", "disable-startup", "--json"],
+        &ctx,
+    );
+    let parsed: Value = serde_json::from_str(&dis_s).expect("valid json");
+    assert_eq!(parsed["startup_task_enabled"], false);
+    assert_eq!(parsed["post_boot_notify_enabled"], true);
+    assert_eq!(parsed["effective_post_boot_notify"], false);
+
+    // Repair identity & send test notification
+    let rep = run_args(
+        &["boottime", "background", "repair-identity", "--json"],
+        &ctx,
+    );
+    let parsed: Value = serde_json::from_str(&rep).expect("valid json");
+    assert_eq!(parsed["windows_app_identity_registered"], true);
+
+    let test_out = run_args(&["boottime", "background", "test-notify"], &ctx);
+    assert!(test_out.contains("Sent test"));
+    assert_eq!(host.sent_notifications().len(), 1);
 }

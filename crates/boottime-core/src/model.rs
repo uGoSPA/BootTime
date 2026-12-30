@@ -535,3 +535,60 @@ pub struct ToggleOutcome {
     pub verified: bool,
     pub message: Option<String>,
 }
+
+/// Stable Windows AppUserModelID used for Start Menu shortcuts, Toast notifications, and Settings.
+pub const BOOTTIME_AUMID: &str = "io.github.ugospa.boottime";
+
+/// Registry value name under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
+pub const BOOTTIME_RUN_VALUE_NAME: &str = "BootTime";
+
+/// Custom per-user URL protocol scheme for Toast click activation.
+pub const BOOTTIME_URI_SCHEME: &str = "boottime";
+
+/// Windows Settings deep-link URI for Startup Apps.
+pub const WINDOWS_STARTUP_SETTINGS_URI: &str = "ms-settings:startupapps";
+
+/// Windows Settings deep-link URI for Notifications.
+pub const WINDOWS_NOTIFICATIONS_SETTINGS_URI: &str = "ms-settings:notifications";
+
+/// Observed Windows Startup registration state for BootTime's own post-boot runner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StartupRegistrationState {
+    NotRegistered,
+    Enabled,
+    Disabled,
+}
+
+/// Combined live Windows integration and preference state for background sync and notifications.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BackgroundSettings {
+    pub startup_task_enabled: bool,
+    pub startup_registration: StartupRegistrationState,
+    pub startup_command: Option<String>,
+    pub post_boot_notify_enabled: bool,
+    pub effective_post_boot_notify: bool,
+    pub windows_app_identity_registered: bool,
+    pub windows_notifications_enabled: Option<bool>,
+    pub last_notified_boot_id: Option<String>,
+    pub last_post_boot_run_utc: Option<DateTime<Utc>>,
+}
+
+/// Structured content for a post-boot duration briefing notification.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BootNotificationPayload {
+    pub boot_id: String,
+    pub title: String,
+    pub summary_line: String,
+    pub detail_line: Option<String>,
+    pub launch_uri: String,
+    pub action_label: String,
+    pub attribution: String,
+}
+
+/// Parsed deep-link target from a `boottime://` activation URI.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LaunchTarget {
+    pub page: String,
+    pub boot_id: Option<String>,
+}

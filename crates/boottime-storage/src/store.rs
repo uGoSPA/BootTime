@@ -471,7 +471,89 @@ impl HistoryStore {
             baseline_count: u64::try_from(baseline_count_i64).unwrap_or(0),
         })
     }
+
+    /// Reads a raw string preference value by key.
+    pub fn get_preference(&self, key: &str) -> Result<Option<String>, StorageError> {
+        self.conn
+            .query_row(
+                "SELECT value FROM app_preferences WHERE key = ?1",
+                params![key],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(StorageError::from)
+    }
+
+    /// Inserts or updates a raw string preference value by key.
+    pub fn set_preference(&self, key: &str, value: &str) -> Result<(), StorageError> {
+        let updated_at_utc = format_utc(Utc::now());
+        self.conn.execute(
+            r#"
+            INSERT INTO app_preferences (key, value, updated_at_utc)
+            VALUES (?1, ?2, ?3)
+            ON CONFLICT(key) DO UPDATE SET
+                value = excluded.value,
+                updated_at_utc = excluded.updated_at_utc
+            "#,
+            params![key, value, updated_at_utc],
+        )?;
+        Ok(())
+    }
+
+    /// Whether post-boot duration briefing notifications are enabled (defaults to `true`).
+    pub fn get_post_boot_notify_enabled(&self) -> Result<bool, StorageError> {
+        Ok(match self.get_preference(PREF_POST_BOOT_NOTIFY_ENABLED)? {
+            Some(v) => !matches!(v.trim().to_ascii_lowercase().as_str(), "false" | "0" | "no"),
+            None => true,
+        })
+    }
+
+    /// Persists the post-boot duration briefing notification preference.
+    pub fn set_post_boot_notify_enabled(&self, enabled: bool) -> Result<(), StorageError> {
+        self.set_preference(
+            PREF_POST_BOOT_NOTIFY_ENABLED,
+            if enabled { "true" } else { "false" },
+        )
+    }
+
+    /// Reads the user's preferred UI/notification language tag (e.g., `en-US` or `zh-CN`).
+    pub fn get_preferred_language(&self) -> Result<Option<String>, StorageError> {
+        self.get_preference(PREF_PREFERRED_LANGUAGE)
+    }
+
+    /// Persists the user's preferred UI/notification language tag.
+    pub fn set_preferred_language(&self, lang: &str) -> Result<(), StorageError> {
+        self.set_preference(PREF_PREFERRED_LANGUAGE, lang.trim())
+    }
+
+    /// Reads the last `boot_id` for which a post-boot notification was dispatched.
+    pub fn get_last_notified_boot_id(&self) -> Result<Option<String>, StorageError> {
+        self.get_preference(PREF_LAST_NOTIFIED_BOOT_ID)
+    }
+
+    /// Persists the last `boot_id` for which a post-boot notification was dispatched.
+    pub fn set_last_notified_boot_id(&self, boot_id: &str) -> Result<(), StorageError> {
+        self.set_preference(PREF_LAST_NOTIFIED_BOOT_ID, boot_id)
+    }
+
+    /// Reads the UTC timestamp of the most recent `--post-boot` worker run.
+    pub fn get_last_post_boot_run_utc(&self) -> Result<Option<DateTime<Utc>>, StorageError> {
+        self.get_preference(PREF_LAST_POST_BOOT_RUN_UTC)?
+            .as_deref()
+            .map(parse_utc)
+            .transpose()
+    }
+
+    /// Persists the UTC timestamp of the most recent `--post-boot` worker run.
+    pub fn set_last_post_boot_run_utc(&self, ts: DateTime<Utc>) -> Result<(), StorageError> {
+        self.set_preference(PREF_LAST_POST_BOOT_RUN_UTC, &format_utc(ts))
+    }
 }
+
+const PREF_POST_BOOT_NOTIFY_ENABLED: &str = "post_boot_notify_enabled";
+const PREF_PREFERRED_LANGUAGE: &str = "preferred_language";
+const PREF_LAST_NOTIFIED_BOOT_ID: &str = "last_notified_boot_id";
+const PREF_LAST_POST_BOOT_RUN_UTC: &str = "last_post_boot_run_utc";
 
 /// Formats UTC timestamps at fixed nanosecond width so SQLite lexicographic ordering
 /// matches chronological ordering exactly.

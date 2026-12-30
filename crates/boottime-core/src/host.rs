@@ -4,8 +4,9 @@ use chrono::{DateTime, Utc};
 
 use crate::error::CoreError;
 use crate::model::{
-    AclState, AclStatus, BootEventRead, BootRecord, ControlCapability, CurrentBootInfo,
-    ShellCoreSnapshot, SlowdownItem, StartupInventory, StartupState, ToggleOutcome,
+    AclState, AclStatus, BootEventRead, BootNotificationPayload, BootRecord, ControlCapability,
+    CurrentBootInfo, ShellCoreSnapshot, SlowdownItem, StartupInventory, StartupRegistrationState,
+    StartupState, ToggleOutcome,
 };
 
 /// Host seam for reading boot timing events, current session info, slowdowns, and Shell-Core logs.
@@ -33,6 +34,23 @@ pub trait AclManager {
     fn restore_acl_from_backup(&self) -> Result<AclStatus, CoreError>;
 }
 
+/// Host seam for managing BootTime's own Windows startup registration, identity/icon metadata,
+/// post-boot Toast notifications, and Settings deep links.
+pub trait AppIntegrationHost {
+    fn query_startup_registration(&self) -> (StartupRegistrationState, Option<String>);
+    fn set_startup_registration(
+        &self,
+        exe_path: &str,
+        enabled: bool,
+    ) -> Result<(StartupRegistrationState, Option<String>), CoreError>;
+    fn ensure_windows_identity(&self, exe_path: &str, icon_png_path: &str)
+        -> Result<(), CoreError>;
+    fn unregister_windows_integration(&self) -> Result<(), CoreError>;
+    fn query_notification_integration(&self) -> (bool, Option<bool>);
+    fn send_boot_notification(&self, payload: &BootNotificationPayload) -> Result<(), CoreError>;
+    fn open_windows_settings(&self, uri: &str) -> Result<(), CoreError>;
+}
+
 #[derive(Debug)]
 struct InMemoryState {
     boot_events: BootEventRead<BootRecord>,
@@ -42,6 +60,13 @@ struct InMemoryState {
     inventory: Option<StartupInventory>,
     acl_status: AclStatus,
     toggle_calls: Vec<(String, bool)>,
+    startup_registration: StartupRegistrationState,
+    startup_command: Option<String>,
+    windows_identity_registered: bool,
+    windows_notifications_enabled: Option<bool>,
+    sent_notifications: Vec<BootNotificationPayload>,
+    opened_settings_uris: Vec<String>,
+    unregistered: bool,
 }
 
 /// Deterministic in-memory implementation of all host seam traits for offline tests.
@@ -71,6 +96,13 @@ impl InMemoryHost {
                     message: None,
                 },
                 toggle_calls: Vec::new(),
+                startup_registration: StartupRegistrationState::NotRegistered,
+                startup_command: None,
+                windows_identity_registered: false,
+                windows_notifications_enabled: None,
+                sent_notifications: Vec::new(),
+                opened_settings_uris: Vec::new(),
+                unregistered: false,
             }),
         }
     }
@@ -105,12 +137,58 @@ impl InMemoryHost {
         self
     }
 
+    pub fn with_startup_registration(
+        self,
+        reg: StartupRegistrationState,
+        command: Option<String>,
+    ) -> Self {
+        {
+            let mut state = self.state.lock().expect("lock poisoned");
+            state.startup_registration = reg;
+            state.startup_command = command;
+        }
+        self
+    }
+
+    pub fn with_windows_identity(
+        self,
+        registered: bool,
+        notifications_enabled: Option<bool>,
+    ) -> Self {
+        {
+            let mut state = self.state.lock().expect("lock poisoned");
+            state.windows_identity_registered = registered;
+            state.windows_notifications_enabled = notifications_enabled;
+        }
+        self
+    }
+
     pub fn toggle_calls(&self) -> Vec<(String, bool)> {
         self.state
             .lock()
             .expect("lock poisoned")
             .toggle_calls
             .clone()
+    }
+
+    pub fn sent_notifications(&self) -> Vec<BootNotificationPayload> {
+        self.state
+            .lock()
+            .expect("lock poisoned")
+            .sent_notifications
+            .clone()
+    }
+
+    pub fn opened_settings_uris(&self) -> Vec<String> {
+        self.state
+            .lock()
+            .expect("lock poisoned")
+            .opened_settings_uris
+            .clone()
+    }
+
+    pub fn was_unregistered(&self) -> bool {
+        self.state.lock().expect("lock poisoned").unregistered
     }
 }
 
@@ -256,5 +334,77 @@ impl AclManager for InMemoryHost {
             message: Some("ACL restored from in-memory backup".to_string()),
         };
         Ok(state.acl_status.clone())
+    }
+}
+
+impl AppIntegrationHost for InMemoryHost {
+    fn query_startup_registration(&self) -> (StartupRegistrationState, Option<String>) {
+        let state = self.state.lock().expect("lock poisoned");
+        (state.startup_registration, state.startup_command.clone())
+    }
+
+    fn set_startup_registration(
+        &self,
+        exe_path: &str,
+        enabled: bool,
+    ) -> Result<(StartupRegistrationState, Option<String>), CoreError> {
+        let mut state = self.state.lock().expect("lock poisoned");
+        let cmd = format!("\"{exe_path}\" --post-boot");
+        let reg = if enabled {
+            StartupRegistrationState::Enabled
+        } else {
+            StartupRegistrationState::Disabled
+        };
+        state.startup_registration = reg;
+        state.startup_command = Some(cmd.clone());
+        Ok((reg, Some(cmd)))
+    }
+
+    fn ensure_windows_identity(
+        &self,
+        _exe_path: &str,
+        _icon_png_path: &str,
+    ) -> Result<(), CoreError> {
+        let mut state = self.state.lock().expect("lock poisoned");
+        state.windows_identity_registered = true;
+        if state.windows_notifications_enabled.is_none() {
+            state.windows_notifications_enabled = Some(true);
+        }
+        Ok(())
+    }
+
+    fn unregister_windows_integration(&self) -> Result<(), CoreError> {
+        let mut state = self.state.lock().expect("lock poisoned");
+        state.startup_registration = StartupRegistrationState::NotRegistered;
+        state.startup_command = None;
+        state.windows_identity_registered = false;
+        state.unregistered = true;
+        Ok(())
+    }
+
+    fn query_notification_integration(&self) -> (bool, Option<bool>) {
+        let state = self.state.lock().expect("lock poisoned");
+        (
+            state.windows_identity_registered,
+            state.windows_notifications_enabled,
+        )
+    }
+
+    fn send_boot_notification(&self, payload: &BootNotificationPayload) -> Result<(), CoreError> {
+        let mut state = self.state.lock().expect("lock poisoned");
+        state.sent_notifications.push(payload.clone());
+        Ok(())
+    }
+
+    fn open_windows_settings(&self, uri: &str) -> Result<(), CoreError> {
+        if !uri.starts_with("ms-settings:") {
+            return Err(CoreError::InvalidField {
+                field: "uri".to_string(),
+                value: uri.to_string(),
+            });
+        }
+        let mut state = self.state.lock().expect("lock poisoned");
+        state.opened_settings_uris.push(uri.to_string());
+        Ok(())
     }
 }

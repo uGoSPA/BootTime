@@ -579,4 +579,47 @@ fn default_db_path_ends_with_history_db() {
         path.file_name().and_then(|s| s.to_str()),
         Some("history.db")
     );
+    let icon = boottime_storage::default_notification_icon_path();
+    assert!(icon.ends_with(std::path::Path::new("icons").join("boottime.png")));
+}
+
+#[test]
+fn app_preferences_default_and_round_trip_on_schema_v2() {
+    assert_eq!(boottime_storage::LATEST_SCHEMA_VERSION, 2);
+    let store = HistoryStore::open_in_memory().expect("open in-memory store");
+
+    // Fresh install default: post-boot briefing enabled.
+    assert!(store.get_post_boot_notify_enabled().unwrap());
+    assert_eq!(store.get_preferred_language().unwrap(), None);
+    assert_eq!(store.get_last_notified_boot_id().unwrap(), None);
+    assert_eq!(store.get_last_post_boot_run_utc().unwrap(), None);
+
+    store.set_post_boot_notify_enabled(false).unwrap();
+    assert!(!store.get_post_boot_notify_enabled().unwrap());
+    store.set_post_boot_notify_enabled(true).unwrap();
+    assert!(store.get_post_boot_notify_enabled().unwrap());
+
+    store.set_preferred_language("zh-CN").unwrap();
+    assert_eq!(
+        store.get_preferred_language().unwrap().as_deref(),
+        Some("zh-CN")
+    );
+
+    store.set_last_notified_boot_id("boot-123").unwrap();
+    assert_eq!(
+        store.get_last_notified_boot_id().unwrap().as_deref(),
+        Some("boot-123")
+    );
+
+    let run_at = ts("2026-12-29T12:34:56.789Z");
+    store.set_last_post_boot_run_utc(run_at).unwrap();
+    assert_eq!(store.get_last_post_boot_run_utc().unwrap(), Some(run_at));
+
+    // Raw preference overwrite.
+    store.set_preference("custom_key", "v1").unwrap();
+    store.set_preference("custom_key", "v2").unwrap();
+    assert_eq!(
+        store.get_preference("custom_key").unwrap().as_deref(),
+        Some("v2")
+    );
 }
