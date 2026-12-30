@@ -297,6 +297,98 @@ fn get_launch_target(state: State<'_, Arc<AppState>>) -> Option<LaunchTarget> {
         .and_then(|mut guard| guard.take())
 }
 
+#[tauri::command]
+async fn get_update_settings(
+    state: State<'_, Arc<AppState>>,
+) -> Result<boottime_core::UpdateSettings, CommandError> {
+    run_blocking(&state, |app| {
+        let store = app.lock_store()?;
+        commands::get_update_settings(&store, env!("CARGO_PKG_VERSION"), Path::new(&app.exe_path))
+    })
+    .await
+}
+
+#[tauri::command]
+async fn set_auto_check_updates(
+    state: State<'_, Arc<AppState>>,
+    enabled: bool,
+) -> Result<boottime_core::UpdateSettings, CommandError> {
+    run_blocking(&state, move |app| {
+        let store = app.lock_store()?;
+        commands::set_auto_check_updates(
+            &store,
+            env!("CARGO_PKG_VERSION"),
+            Path::new(&app.exe_path),
+            enabled,
+        )
+    })
+    .await
+}
+
+#[tauri::command]
+async fn skip_update_version(
+    state: State<'_, Arc<AppState>>,
+    version: Option<String>,
+) -> Result<boottime_core::UpdateSettings, CommandError> {
+    run_blocking(&state, move |app| {
+        let store = app.lock_store()?;
+        commands::skip_update_version(
+            &store,
+            env!("CARGO_PKG_VERSION"),
+            Path::new(&app.exe_path),
+            version,
+        )
+    })
+    .await
+}
+
+#[tauri::command]
+async fn check_for_updates(
+    state: State<'_, Arc<AppState>>,
+) -> Result<boottime_core::UpdateCheckResult, CommandError> {
+    run_blocking(&state, |app| {
+        let store = app.lock_store()?;
+        commands::check_for_updates(
+            &app.host,
+            &store,
+            env!("CARGO_PKG_VERSION"),
+            Path::new(&app.exe_path),
+        )
+    })
+    .await
+}
+
+#[tauri::command]
+async fn apply_update(
+    app_handle: tauri::AppHandle,
+    state: State<'_, Arc<AppState>>,
+    release: boottime_core::ReleaseInfo,
+) -> Result<boottime_core::UpdateApplyOutcome, CommandError> {
+    let outcome = run_blocking(&state, move |app| {
+        commands::apply_update(&app.host, Path::new(&app.exe_path), release)
+    })
+    .await?;
+
+    if outcome.requires_restart {
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(700));
+            app_handle.exit(0);
+        });
+    }
+    Ok(outcome)
+}
+
+#[tauri::command]
+async fn open_external_url(
+    state: State<'_, Arc<AppState>>,
+    url: String,
+) -> Result<(), CommandError> {
+    run_blocking(&state, move |app| {
+        commands::open_external_url(&app.host, url)
+    })
+    .await
+}
+
 fn main() {
     set_current_process_aumid(BOOTTIME_AUMID);
 
@@ -371,6 +463,12 @@ fn main() {
             repair_windows_identity,
             open_windows_settings,
             get_launch_target,
+            get_update_settings,
+            set_auto_check_updates,
+            skip_update_version,
+            check_for_updates,
+            apply_update,
+            open_external_url,
         ])
         .run(tauri::generate_context!())
         .expect("error while running BootTime desktop application");

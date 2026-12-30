@@ -540,6 +540,141 @@ pub fn materialize_icon_png(path: &std::path::Path, bytes: &[u8]) -> Result<(), 
     std::fs::write(path, bytes).map_err(|err| format!("failed to write notification icon: {err}"))
 }
 
+/// Returns a PowerShell swapper script tailored to the detected [`boottime_core::InstallEdition`].
+///
+/// All dynamic values (PIDs, paths, flags) are passed exclusively through process environment
+/// variables (`BOOTTIME_PARENT_PID`, `BOOTTIME_ASSET_PATH`, `BOOTTIME_EXTRACT_DIR`,
+/// `BOOTTIME_TARGET_DIR`, `BOOTTIME_TEMP_DIR`, `BOOTTIME_RELAUNCH_GUI`) to prevent quoting bugs.
+pub fn build_update_swapper_script(edition: boottime_core::InstallEdition) -> &'static str {
+    match edition {
+        boottime_core::InstallEdition::FullInstalled => {
+            r#"$ErrorActionPreference = 'Stop'
+$parentPid = 0
+[void][int]::TryParse($env:BOOTTIME_PARENT_PID, [ref]$parentPid)
+if ($parentPid -gt 0) {
+    $deadline = (Get-Date).AddSeconds(5)
+    while ((Get-Date) -lt $deadline) {
+        $p = Get-Process -Id $parentPid -ErrorAction SilentlyContinue
+        if ($null -eq $p) { break }
+        Start-Sleep -Milliseconds 200
+    }
+}
+try {
+    $proc = Start-Process -FilePath $env:BOOTTIME_ASSET_PATH -Wait -PassThru
+} finally {
+    if ($env:BOOTTIME_TEMP_DIR -and (Test-Path -LiteralPath $env:BOOTTIME_TEMP_DIR)) {
+        Remove-Item -LiteralPath $env:BOOTTIME_TEMP_DIR -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+"#
+        }
+        boottime_core::InstallEdition::FullPortable => {
+            r#"$ErrorActionPreference = 'Stop'
+$parentPid = 0
+[void][int]::TryParse($env:BOOTTIME_PARENT_PID, [ref]$parentPid)
+if ($parentPid -gt 0) {
+    $deadline = (Get-Date).AddSeconds(15)
+    while ((Get-Date) -lt $deadline) {
+        $p = Get-Process -Id $parentPid -ErrorAction SilentlyContinue
+        if ($null -eq $p) { break }
+        Start-Sleep -Milliseconds 250
+    }
+}
+$targetDir = $env:BOOTTIME_TARGET_DIR.TrimEnd('\')
+$extractDir = $env:BOOTTIME_EXTRACT_DIR
+$targetGui = Join-Path $targetDir 'BootTime.exe'
+$targetBinDir = Join-Path $targetDir 'bin'
+$targetCli = Join-Path $targetBinDir 'boottime.exe'
+try {
+    foreach ($name in @('BootTime', 'boottime')) {
+        foreach ($proc in @(Get-Process -Name $name -ErrorAction SilentlyContinue)) {
+            $procPath = $null
+            try { $procPath = $proc.Path } catch {}
+            if ($procPath -and $procPath.StartsWith($targetDir, [System.StringComparison]::OrdinalIgnoreCase)) {
+                try { Stop-Process -Id $proc.Id -Force -ErrorAction Stop } catch {}
+            }
+        }
+    }
+    Start-Sleep -Milliseconds 300
+    $srcGui = Join-Path $extractDir 'BootTime.exe'
+    $srcCli = Join-Path $extractDir 'bin\boottime.exe'
+    if (-not (Test-Path -LiteralPath $srcGui) -or -not (Test-Path -LiteralPath $srcCli)) {
+        throw 'Extracted portable update archive is missing BootTime.exe or bin\boottime.exe.'
+    }
+    New-Item -ItemType Directory -Force -Path $targetBinDir | Out-Null
+    Copy-Item -LiteralPath $srcGui -Destination $targetGui -Force
+    Copy-Item -LiteralPath $srcCli -Destination $targetCli -Force
+    foreach ($docName in @('README.md', 'LICENSE')) {
+        $docSrc = Join-Path $extractDir $docName
+        if (Test-Path -LiteralPath $docSrc) {
+            Copy-Item -LiteralPath $docSrc -Destination (Join-Path $targetDir $docName) -Force
+        }
+    }
+    $skillSrc = Join-Path $extractDir 'skills'
+    if (Test-Path -LiteralPath $skillSrc) {
+        $skillDst = Join-Path $targetDir 'skills'
+        if (Test-Path -LiteralPath $skillDst) {
+            Remove-Item -LiteralPath $skillDst -Recurse -Force
+        }
+        Copy-Item -LiteralPath $skillSrc -Destination $skillDst -Recurse -Force
+    }
+    if ($env:BOOTTIME_RELAUNCH_GUI -eq '1' -and (Test-Path -LiteralPath $targetGui)) {
+        Start-Process -FilePath $targetGui | Out-Null
+    }
+} finally {
+    if ($env:BOOTTIME_TEMP_DIR -and (Test-Path -LiteralPath $env:BOOTTIME_TEMP_DIR)) {
+        Remove-Item -LiteralPath $env:BOOTTIME_TEMP_DIR -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+"#
+        }
+        boottime_core::InstallEdition::CliOnly => {
+            r#"$ErrorActionPreference = 'Stop'
+$parentPid = 0
+[void][int]::TryParse($env:BOOTTIME_PARENT_PID, [ref]$parentPid)
+if ($parentPid -gt 0) {
+    $deadline = (Get-Date).AddSeconds(15)
+    while ((Get-Date) -lt $deadline) {
+        $p = Get-Process -Id $parentPid -ErrorAction SilentlyContinue
+        if ($null -eq $p) { break }
+        Start-Sleep -Milliseconds 250
+    }
+}
+$targetDir = $env:BOOTTIME_TARGET_DIR.TrimEnd('\')
+$extractDir = $env:BOOTTIME_EXTRACT_DIR
+$targetCli = Join-Path $targetDir 'boottime.exe'
+try {
+    $srcCli = Get-ChildItem -LiteralPath $extractDir -Recurse -Filter 'boottime.exe' | Select-Object -First 1
+    if (-not $srcCli) {
+        throw 'Extracted CLI update archive is missing boottime.exe.'
+    }
+    $srcRoot = $srcCli.Directory.FullName
+    New-Item -ItemType Directory -Force -Path $targetDir | Out-Null
+    Copy-Item -LiteralPath $srcCli.FullName -Destination $targetCli -Force
+    foreach ($docName in @('README.md', 'LICENSE')) {
+        $docSrc = Join-Path $srcRoot $docName
+        if (Test-Path -LiteralPath $docSrc) {
+            Copy-Item -LiteralPath $docSrc -Destination (Join-Path $targetDir $docName) -Force
+        }
+    }
+    $skillSrc = Join-Path $srcRoot 'skills'
+    if (Test-Path -LiteralPath $skillSrc) {
+        $skillDst = Join-Path $targetDir 'skills'
+        if (Test-Path -LiteralPath $skillDst) {
+            Remove-Item -LiteralPath $skillDst -Recurse -Force
+        }
+        Copy-Item -LiteralPath $skillSrc -Destination $skillDst -Recurse -Force
+    }
+} finally {
+    if ($env:BOOTTIME_TEMP_DIR -and (Test-Path -LiteralPath $env:BOOTTIME_TEMP_DIR)) {
+        Remove-Item -LiteralPath $env:BOOTTIME_TEMP_DIR -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+"#
+        }
+    }
+}
+
 fn split_first_token(input: &str) -> Option<(&str, &str)> {
     let trimmed = input.trim_start();
     let idx = trimmed.find(char::is_whitespace)?;

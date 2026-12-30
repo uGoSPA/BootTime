@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { createMockClient } from '../api/mockClient';
 import { Layout } from '../components/Layout';
+import { UpdateModal } from '../components/UpdateModal';
 import { AboutPage } from '../pages/AboutPage';
 import { OverviewPage } from '../pages/OverviewPage';
 import { SettingsAiPage } from '../pages/SettingsAiPage';
@@ -244,18 +245,134 @@ describe('SSR rendering of all 4 core pages', () => {
     expect(pausedHtml).toContain('Repair Registration');
   });
 
-  it('renders AboutPage in en-US and zh-CN with version, shortcuts, and MITNC-1.0 license', () => {
-    const enHtml = renderToStaticMarkup(<AboutPage lang="en-US" />);
-    expect(enHtml).toContain('3.3.0');
+  it('renders AboutPage in en-US and zh-CN with version, updates, Whats New, shortcuts, and MITNC-1.0 license', async () => {
+    const client = createMockClient();
+    const [updateSettings, updateCheck] = await Promise.all([
+      client.getUpdateSettings(),
+      client.checkForUpdates(),
+    ]);
+
+    const enHtml = renderToStaticMarkup(
+      <AboutPage
+        lang="en-US"
+        updateSettings={updateSettings}
+        updateCheck={updateCheck}
+        onCheckForUpdates={noop}
+        onOpenUpdateModal={noop}
+        onApplyUpdate={noop}
+        onClearSkippedVersion={noop}
+      />,
+    );
+    expect(enHtml).toContain('3.4.0');
+    expect(enHtml).toContain('Software Updates');
+    expect(enHtml).toContain('What&#x27;s New');
+    expect(enHtml).toContain('Check for Updates');
     expect(enHtml).toContain('MITNC-1.0');
     expect(enHtml).toContain('Ctrl+5');
     expect(enHtml).toContain('https://github.com/uGoSPA/BootTime');
 
-    const zhHtml = renderToStaticMarkup(<AboutPage lang="zh-CN" />);
+    const zhHtml = renderToStaticMarkup(
+      <AboutPage
+        lang="zh-CN"
+        updateSettings={updateSettings}
+        updateCheck={updateCheck}
+        onCheckForUpdates={noop}
+      />,
+    );
     expect(zhHtml).toContain('关于 BootTime');
-    expect(zhHtml).toContain('3.3.0');
+    expect(zhHtml).toContain('检查更新');
+    expect(zhHtml).toContain('更新内容');
+    expect(zhHtml).toContain('3.4.0');
     expect(zhHtml).toContain('MITNC-1.0');
     expect(zhHtml).toContain('Ctrl+5');
+  });
+
+  it('renders UpdateModal in EN and ZH with parsed What\'s New, SHA-256 note, and skip action', async () => {
+    const client = createMockClient();
+    const check = await client.checkForUpdates();
+    const enModal = renderToStaticMarkup(
+      <UpdateModal
+        open={true}
+        currentVersion="3.4.0"
+        edition={check.edition}
+        assetName={check.asset_name}
+        release={check.latest!}
+        applying={false}
+        lang="en-US"
+        onUpdateNow={noop}
+        onOpenGitHub={noop}
+        onRemindLater={noop}
+        onSkipVersion={noop}
+        onOpenSettings={noop}
+      />,
+    );
+    expect(enModal).toContain('New Version Available');
+    expect(enModal).toContain('3.5.0');
+    expect(enModal).toContain('Boot Comparison Presets');
+    expect(enModal).toContain('Don&#x27;t remind me for this version');
+    expect(enModal).toContain('SHA256SUMS.txt');
+
+    const zhModal = renderToStaticMarkup(
+      <UpdateModal
+        open={true}
+        currentVersion="3.4.0"
+        edition={check.edition}
+        assetName={check.asset_name}
+        release={check.latest!}
+        applying={false}
+        lang="zh-CN"
+        onUpdateNow={noop}
+        onOpenGitHub={noop}
+        onRemindLater={noop}
+        onSkipVersion={noop}
+        onOpenSettings={noop}
+      />,
+    );
+    expect(zhModal).toContain('发现新版本');
+    expect(zhModal).toContain('不再提示此版本');
+    expect(zhModal).toContain('稍后提醒');
+    expect(zhModal).toContain('立即更新');
+  });
+
+  it('renders SettingsAiPage transparent auto-check updates toggle', async () => {
+    const client = createMockClient();
+    const [overview, mcpConfig, baselines, bg, updateSettings] = await Promise.all([
+      client.getBootOverview(),
+      client.getMcpConfig(),
+      client.listChangeHistory(),
+      client.getBackgroundSettings(),
+      client.getUpdateSettings(),
+    ]);
+
+    const html = renderToStaticMarkup(
+      <SettingsAiPage
+        overview={overview}
+        mcpConfig={mcpConfig}
+        baselines={baselines}
+        backgroundSettings={bg}
+        bgBusy={false}
+        onToggleStartupTask={noop}
+        onTogglePostBootNotify={noop}
+        onEnableStartupAndNotify={noop}
+        onSendTestNotification={noop}
+        onRepairIdentity={noop}
+        onOpenWindowsSettings={noop}
+        updateSettings={updateSettings}
+        onToggleAutoCheckUpdates={noop}
+        lang="en-US"
+        onLangChange={noop}
+        theme="system"
+        onThemeChange={noop}
+        aclBusy={false}
+        onGrantAcl={noop}
+        onRestoreAcl={noop}
+        onExportJson={noop}
+        onCopyText={async () => {}}
+        onJumpToBaselineCompare={noop}
+      />,
+    );
+    expect(html).toContain('Check for updates on launch');
+    expect(html).toContain('Auto-check on');
   });
 
   it('renders Layout sidebar footer with only Refresh, Settings, and About (no theme/language)', () => {

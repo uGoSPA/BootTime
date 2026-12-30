@@ -20,6 +20,7 @@ import type {
   BootOverviewDto,
   ChangeBaseline,
   McpConfigDto,
+  UpdateSettings,
 } from '../types/boottime';
 import { formatDateTime } from '../utils/format';
 import type { ThemePreference } from '../utils/theme';
@@ -36,6 +37,10 @@ interface SettingsAiPageProps {
   onSendTestNotification: () => void;
   onRepairIdentity: () => void;
   onOpenWindowsSettings: (uri: string) => void;
+  updateSettings?: UpdateSettings | null;
+  updateBusy?: boolean;
+  onToggleAutoCheckUpdates?: (enabled: boolean) => void;
+  onClearSkippedVersion?: () => void;
   lang: Lang;
   onLangChange: (lang: Lang) => void;
   theme: ThemePreference;
@@ -79,6 +84,10 @@ export function SettingsAiPage({
   onSendTestNotification,
   onRepairIdentity,
   onOpenWindowsSettings,
+  updateSettings = null,
+  updateBusy = false,
+  onToggleAutoCheckUpdates,
+  onClearSkippedVersion,
   lang,
   onLangChange,
   theme,
@@ -462,6 +471,53 @@ export function SettingsAiPage({
               )}
             </div>
           </div>
+
+          {/* Transparent Auto-Check Updates Toggle */}
+          {updateSettings && onToggleAutoCheckUpdates && (
+            <div className="mt-4 border-t border-[var(--win-stroke)] pt-4">
+              <div className="win-card-subtle flex items-start justify-between gap-4 p-4">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[13px] font-semibold text-[var(--win-ink)]">
+                      {t(lang, 'updateAutoCheckTitle')}
+                    </span>
+                    <span className="rounded-[4px] border border-[var(--win-stroke-strong)] bg-[var(--win-card)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--win-ink-2)]">
+                      {updateSettings.auto_check_updates
+                        ? t(lang, 'updateAutoCheckOnBadge')
+                        : t(lang, 'updateAutoCheckOffBadge')}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-[12px] leading-relaxed text-[var(--win-ink-2)]">
+                    {t(lang, 'updateAutoCheckDesc')}
+                  </p>
+                  {updateSettings.skipped_version && (
+                    <div className="mt-2 flex flex-wrap items-center gap-2 text-[11.5px] text-[var(--win-ink-2)]">
+                      <span>
+                        {t(lang, 'updateSkippedLabel', {
+                          version: updateSettings.skipped_version,
+                        })}
+                      </span>
+                      {onClearSkippedVersion && (
+                        <button
+                          type="button"
+                          onClick={onClearSkippedVersion}
+                          className="font-medium text-[var(--win-accent)] hover:underline"
+                        >
+                          {t(lang, 'updateRestoreReminderBtn')}
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+                <FluentSwitch
+                  checked={updateSettings.auto_check_updates}
+                  disabled={updateBusy}
+                  label={t(lang, 'updateAutoCheckTitle')}
+                  onChange={onToggleAutoCheckUpdates}
+                />
+              </div>
+            </div>
+          )}
         </section>
       )}
 

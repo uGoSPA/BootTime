@@ -8,6 +8,7 @@ use crate::model::{
     CurrentBootInfo, ShellCoreSnapshot, SlowdownItem, StartupInventory, StartupRegistrationState,
     StartupState, ToggleOutcome,
 };
+use crate::update::{is_allowed_external_url, ReleaseInfo, UpdateApplyOutcome, UpdateApplyRequest};
 
 /// Host seam for reading boot timing events, current session info, slowdowns, and Shell-Core logs.
 pub trait BootTelemetryHost {
@@ -51,6 +52,14 @@ pub trait AppIntegrationHost {
     fn open_windows_settings(&self, uri: &str) -> Result<(), CoreError>;
 }
 
+/// Host seam for fetching GitHub Releases metadata, applying verified updates, and opening
+/// allowlisted external URLs.
+pub trait UpdateHost {
+    fn fetch_release(&self, tag: Option<&str>) -> Result<ReleaseInfo, CoreError>;
+    fn apply_update(&self, request: &UpdateApplyRequest) -> Result<UpdateApplyOutcome, CoreError>;
+    fn open_external_url(&self, url: &str) -> Result<(), CoreError>;
+}
+
 #[derive(Debug)]
 struct InMemoryState {
     boot_events: BootEventRead<BootRecord>,
@@ -67,6 +76,11 @@ struct InMemoryState {
     sent_notifications: Vec<BootNotificationPayload>,
     opened_settings_uris: Vec<String>,
     unregistered: bool,
+    latest_release: Option<ReleaseInfo>,
+    apply_update_error: Option<String>,
+    fetched_tags: Vec<Option<String>>,
+    applied_updates: Vec<UpdateApplyRequest>,
+    opened_external_urls: Vec<String>,
 }
 
 /// Deterministic in-memory implementation of all host seam traits for offline tests.
@@ -103,6 +117,11 @@ impl InMemoryHost {
                 sent_notifications: Vec::new(),
                 opened_settings_uris: Vec::new(),
                 unregistered: false,
+                latest_release: None,
+                apply_update_error: None,
+                fetched_tags: Vec::new(),
+                applied_updates: Vec::new(),
+                opened_external_urls: Vec::new(),
             }),
         }
     }
@@ -189,6 +208,40 @@ impl InMemoryHost {
 
     pub fn was_unregistered(&self) -> bool {
         self.state.lock().expect("lock poisoned").unregistered
+    }
+
+    pub fn with_latest_release(self, release: ReleaseInfo) -> Self {
+        self.state.lock().expect("lock poisoned").latest_release = Some(release);
+        self
+    }
+
+    pub fn with_apply_update_error(self, message: impl Into<String>) -> Self {
+        self.state.lock().expect("lock poisoned").apply_update_error = Some(message.into());
+        self
+    }
+
+    pub fn fetched_tags(&self) -> Vec<Option<String>> {
+        self.state
+            .lock()
+            .expect("lock poisoned")
+            .fetched_tags
+            .clone()
+    }
+
+    pub fn applied_updates(&self) -> Vec<UpdateApplyRequest> {
+        self.state
+            .lock()
+            .expect("lock poisoned")
+            .applied_updates
+            .clone()
+    }
+
+    pub fn opened_external_urls(&self) -> Vec<String> {
+        self.state
+            .lock()
+            .expect("lock poisoned")
+            .opened_external_urls
+            .clone()
     }
 }
 
@@ -405,6 +458,48 @@ impl AppIntegrationHost for InMemoryHost {
         }
         let mut state = self.state.lock().expect("lock poisoned");
         state.opened_settings_uris.push(uri.to_string());
+        Ok(())
+    }
+}
+
+impl UpdateHost for InMemoryHost {
+    fn fetch_release(&self, tag: Option<&str>) -> Result<ReleaseInfo, CoreError> {
+        let mut state = self.state.lock().expect("lock poisoned");
+        state.fetched_tags.push(tag.map(str::to_string));
+        state
+            .latest_release
+            .clone()
+            .ok_or_else(|| CoreError::NotFound("latest release not configured".to_string()))
+    }
+
+    fn apply_update(&self, request: &UpdateApplyRequest) -> Result<UpdateApplyOutcome, CoreError> {
+        let mut state = self.state.lock().expect("lock poisoned");
+        state.applied_updates.push(request.clone());
+        if let Some(err) = &state.apply_update_error {
+            return Err(CoreError::Host(err.clone()));
+        }
+        Ok(UpdateApplyOutcome {
+            applied_version: request.release.version.clone(),
+            edition: request.edition,
+            asset_name: request.asset_name.clone(),
+            sha256: "0".repeat(64),
+            requires_restart: true,
+            message: format!(
+                "Verified {} and scheduled update to v{}.",
+                request.asset_name, request.release.version
+            ),
+        })
+    }
+
+    fn open_external_url(&self, url: &str) -> Result<(), CoreError> {
+        if !is_allowed_external_url(url) {
+            return Err(CoreError::InvalidField {
+                field: "url".to_string(),
+                value: url.to_string(),
+            });
+        }
+        let mut state = self.state.lock().expect("lock poisoned");
+        state.opened_external_urls.push(url.to_string());
         Ok(())
     }
 }

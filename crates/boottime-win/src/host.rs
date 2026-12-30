@@ -250,6 +250,52 @@ impl boottime_core::AppIntegrationHost for WindowsHost {
     }
 }
 
+impl boottime_core::UpdateHost for WindowsHost {
+    fn fetch_release(&self, tag: Option<&str>) -> Result<boottime_core::ReleaseInfo, CoreError> {
+        #[cfg(windows)]
+        {
+            crate::windows_impl::fetch_release(tag)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = tag;
+            Err(CoreError::Unsupported(UNSUPPORTED_MSG.to_string()))
+        }
+    }
+
+    fn apply_update(
+        &self,
+        request: &boottime_core::UpdateApplyRequest,
+    ) -> Result<boottime_core::UpdateApplyOutcome, CoreError> {
+        #[cfg(windows)]
+        {
+            crate::windows_impl::apply_update(request)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = request;
+            Err(CoreError::Unsupported(UNSUPPORTED_MSG.to_string()))
+        }
+    }
+
+    fn open_external_url(&self, url: &str) -> Result<(), CoreError> {
+        if !boottime_core::is_allowed_external_url(url) {
+            return Err(CoreError::InvalidField {
+                field: "url".to_string(),
+                value: url.to_string(),
+            });
+        }
+        #[cfg(windows)]
+        {
+            crate::windows_impl::open_external_url(url)
+        }
+        #[cfg(not(windows))]
+        {
+            Err(CoreError::Unsupported(UNSUPPORTED_MSG.to_string()))
+        }
+    }
+}
+
 /// Sets the explicit AppUserModelID for the current process so Windows associates Toast
 /// notifications and taskbar identity with BootTime's registered icon and name.
 pub fn set_current_process_aumid(aumid: &str) {

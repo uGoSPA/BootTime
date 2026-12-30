@@ -19,6 +19,7 @@ interface LayoutProps {
   isDemo: boolean;
   onRefresh?: () => void;
   refreshing?: boolean;
+  updateAvailableDot?: boolean;
   children: React.ReactNode;
 }
 
@@ -29,6 +30,7 @@ export function Layout({
   isDemo,
   onRefresh,
   refreshing,
+  updateAvailableDot = false,
   children,
 }: LayoutProps) {
   const mainNavItems: Array<{
@@ -86,6 +88,12 @@ export function Layout({
           }`}
         />
         <span className="truncate">{item.label}</span>
+        {item.id === 'about' && updateAvailableDot && (
+          <span
+            aria-label={t(lang, 'updateBadgeAvailable')}
+            className="ml-auto h-2 w-2 shrink-0 rounded-full bg-[var(--win-accent)]"
+          />
+        )}
       </button>
     );
   };

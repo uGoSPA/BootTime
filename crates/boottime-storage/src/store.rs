@@ -548,12 +548,69 @@ impl HistoryStore {
     pub fn set_last_post_boot_run_utc(&self, ts: DateTime<Utc>) -> Result<(), StorageError> {
         self.set_preference(PREF_LAST_POST_BOOT_RUN_UTC, &format_utc(ts))
     }
+
+    /// Whether BootTime automatically checks GitHub Releases on launch (defaults to `true`).
+    pub fn get_auto_check_updates(&self) -> Result<bool, StorageError> {
+        Ok(match self.get_preference(PREF_AUTO_CHECK_UPDATES)? {
+            Some(v) => !matches!(v.trim().to_ascii_lowercase().as_str(), "false" | "0" | "no"),
+            None => true,
+        })
+    }
+
+    /// Persists whether BootTime automatically checks GitHub Releases on launch.
+    pub fn set_auto_check_updates(&self, enabled: bool) -> Result<(), StorageError> {
+        self.set_preference(
+            PREF_AUTO_CHECK_UPDATES,
+            if enabled { "true" } else { "false" },
+        )
+    }
+
+    /// Returns the version string muted by "Don't remind me for this version", if any.
+    pub fn get_skipped_update_version(&self) -> Result<Option<String>, StorageError> {
+        Ok(self
+            .get_preference(PREF_SKIPPED_UPDATE_VERSION)?
+            .map(|v| boottime_core::normalize_version(&v))
+            .filter(|v| !v.is_empty()))
+    }
+
+    /// Sets or clears the muted update version preference.
+    pub fn set_skipped_update_version(&self, version: Option<&str>) -> Result<(), StorageError> {
+        match version
+            .map(boottime_core::normalize_version)
+            .filter(|v| !v.is_empty())
+        {
+            Some(norm) => self.set_preference(PREF_SKIPPED_UPDATE_VERSION, &norm),
+            None => {
+                self.conn.execute(
+                    "DELETE FROM app_preferences WHERE key = ?1",
+                    params![PREF_SKIPPED_UPDATE_VERSION],
+                )?;
+                Ok(())
+            }
+        }
+    }
+
+    /// Reads the UTC timestamp of the most recent update check, if any.
+    pub fn get_last_update_check_utc(&self) -> Result<Option<DateTime<Utc>>, StorageError> {
+        self.get_preference(PREF_LAST_UPDATE_CHECK_UTC)?
+            .as_deref()
+            .map(parse_utc)
+            .transpose()
+    }
+
+    /// Persists the UTC timestamp of the most recent update check.
+    pub fn set_last_update_check_utc(&self, ts: DateTime<Utc>) -> Result<(), StorageError> {
+        self.set_preference(PREF_LAST_UPDATE_CHECK_UTC, &format_utc(ts))
+    }
 }
 
 const PREF_POST_BOOT_NOTIFY_ENABLED: &str = "post_boot_notify_enabled";
 const PREF_PREFERRED_LANGUAGE: &str = "preferred_language";
 const PREF_LAST_NOTIFIED_BOOT_ID: &str = "last_notified_boot_id";
 const PREF_LAST_POST_BOOT_RUN_UTC: &str = "last_post_boot_run_utc";
+const PREF_AUTO_CHECK_UPDATES: &str = "auto_check_updates";
+const PREF_SKIPPED_UPDATE_VERSION: &str = "skipped_update_version";
+const PREF_LAST_UPDATE_CHECK_UTC: &str = "last_update_check_utc";
 
 /// Formats UTC timestamps at fixed nanosecond width so SQLite lexicographic ordering
 /// matches chronological ordering exactly.

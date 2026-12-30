@@ -86,8 +86,38 @@ pub enum Command {
     /// Inspect or configure BootTime's own startup check, post-boot notification, and Windows identity.
     Background(BackgroundArgs),
 
+    /// Check for or apply BootTime updates matching the installed edition (Full Desktop or CLI+MCP).
+    Update(UpdateArgs),
+
     /// Launch the sibling BootTime.exe desktop GUI.
     Ui,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum UpdateEditionArg {
+    Auto,
+    Full,
+    Portable,
+    Cli,
+}
+
+#[derive(Debug, Args)]
+pub struct UpdateArgs {
+    /// Only check for updates and show release notes without downloading or installing.
+    #[arg(long)]
+    pub check: bool,
+
+    /// Skip the interactive confirmation prompt before applying an update.
+    #[arg(short = 'y', long = "yes")]
+    pub yes: bool,
+
+    /// Target a specific GitHub release tag (e.g. v3.4.0).
+    #[arg(long)]
+    pub version: Option<String>,
+
+    /// Override automatic install-edition detection (`auto`, `full`, `portable`, or `cli`).
+    #[arg(long, value_enum, default_value_t = UpdateEditionArg::Auto)]
+    pub edition: UpdateEditionArg,
 }
 
 #[derive(Debug, Args)]

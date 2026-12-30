@@ -16,12 +16,16 @@ import type {
   ListStartupItemsArgs,
   McpConfigDto,
   PhaseDelta,
+  ReleaseInfo,
   SlowdownRankingEntry,
   StartupInventory,
   StartupInventoryDiff,
   StartupItem,
   ToggleResultDto,
   ToggleStartupItemArgs,
+  UpdateApplyOutcome,
+  UpdateCheckResult,
+  UpdateSettings,
 } from '../types/boottime';
 import {
   buildDemoAttributions,
@@ -649,6 +653,126 @@ export function createMockClient(): BootTimeClient {
 
   const getLaunchTarget = async (): Promise<LaunchTarget | null> => null;
 
+  const AUTO_CHECK_KEY = 'boottime.demo.autoCheckUpdates';
+  const SKIPPED_VERSION_KEY = 'boottime.demo.skippedVersion';
+  const DEMO_LATEST_RELEASE: ReleaseInfo = {
+    tag_name: 'v3.5.0',
+    version: '3.5.0',
+    name: 'BootTime 3.5.0',
+    body: [
+      '## Highlights',
+      '- Added **Boot Comparison Presets** to compare Cold vs. Cold boots across weekly windows.',
+      '- Faster `ScheduledTask` and MSIX `StartupTask` enumeration on machines with 200+ tasks.',
+      '- Improved dark-mode contrast for Event 101/106 warning badges and phase delta tooltips.',
+    ].join('\n'),
+    html_url: 'https://github.com/uGoSPA/BootTime/releases/tag/v3.5.0',
+    published_at: '2026-12-30T08:00:00.000Z',
+    prerelease: false,
+    assets: [
+      {
+        name: 'BootTime_3.5.0_x64-setup.exe',
+        download_url:
+          'https://github.com/uGoSPA/BootTime/releases/download/v3.5.0/BootTime_3.5.0_x64-setup.exe',
+        size: 9_420_000,
+      },
+      {
+        name: 'SHA256SUMS.txt',
+        download_url:
+          'https://github.com/uGoSPA/BootTime/releases/download/v3.5.0/SHA256SUMS.txt',
+        size: 512,
+      },
+    ],
+  };
+
+  const readStoredBool = (key: string, fallback: boolean): boolean => {
+    if (typeof window === 'undefined') return fallback;
+    try {
+      const raw = window.localStorage.getItem(key);
+      if (raw === 'false' || raw === '0') return false;
+      if (raw === 'true' || raw === '1') return true;
+    } catch {
+      // ignore storage errors
+    }
+    return fallback;
+  };
+
+  const readStoredStr = (key: string): string | null => {
+    if (typeof window === 'undefined') return null;
+    try {
+      const raw = window.localStorage.getItem(key);
+      return raw && raw.trim() ? raw.trim().replace(/^v/i, '') : null;
+    } catch {
+      return null;
+    }
+  };
+
+  const writeStored = (key: string, value: string | null): void => {
+    if (typeof window === 'undefined') return;
+    try {
+      if (value === null) window.localStorage.removeItem(key);
+      else window.localStorage.setItem(key, value);
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  let updateState: UpdateSettings = {
+    current_version: '3.4.0',
+    edition: 'full_installed',
+    arch: 'x64',
+    auto_check_updates: readStoredBool(AUTO_CHECK_KEY, true),
+    skipped_version: readStoredStr(SKIPPED_VERSION_KEY),
+    last_checked_utc: null,
+  };
+
+  const getUpdateSettings = async (): Promise<UpdateSettings> => ({
+    ...updateState,
+  });
+
+  const setAutoCheckUpdates = async (enabled: boolean): Promise<UpdateSettings> => {
+    writeStored(AUTO_CHECK_KEY, enabled ? 'true' : 'false');
+    updateState = { ...updateState, auto_check_updates: enabled };
+    return { ...updateState };
+  };
+
+  const skipUpdateVersion = async (version: string | null): Promise<UpdateSettings> => {
+    const norm = version ? version.trim().replace(/^v/i, '') : null;
+    const cleaned = norm && norm.length > 0 ? norm : null;
+    writeStored(SKIPPED_VERSION_KEY, cleaned);
+    updateState = { ...updateState, skipped_version: cleaned };
+    return { ...updateState };
+  };
+
+  const checkForUpdates = async (): Promise<UpdateCheckResult> => {
+    const checkedAt = new Date().toISOString();
+    updateState = { ...updateState, last_checked_utc: checkedAt };
+    const isSkipped = updateState.skipped_version === DEMO_LATEST_RELEASE.version;
+    return {
+      current_version: updateState.current_version,
+      edition: updateState.edition,
+      arch: updateState.arch,
+      update_available: true,
+      is_skipped: isSkipped,
+      should_notify: !isSkipped,
+      latest: DEMO_LATEST_RELEASE,
+      asset_name: 'BootTime_3.5.0_x64-setup.exe',
+      checked_at_utc: checkedAt,
+    };
+  };
+
+  const applyUpdate = async (release: ReleaseInfo): Promise<UpdateApplyOutcome> => ({
+    applied_version: release.version,
+    edition: updateState.edition,
+    asset_name: `BootTime_${release.version}_x64-setup.exe`,
+    sha256: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+    requires_restart: false,
+    message: `Demo mode: simulated SHA-256 verification and update to v${release.version}.`,
+  });
+
+  const openExternalUrl = async (_url: string): Promise<void> => {
+    // Demo mode surfaces confirmation via toast stack.
+  };
+
   return {
     isDemo: true,
     getBootOverview,
@@ -672,5 +796,11 @@ export function createMockClient(): BootTimeClient {
     repairWindowsIdentity,
     openWindowsSettings,
     getLaunchTarget,
+    getUpdateSettings,
+    setAutoCheckUpdates,
+    skipUpdateVersion,
+    checkForUpdates,
+    applyUpdate,
+    openExternalUrl,
   };
 }

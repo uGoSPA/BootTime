@@ -176,4 +176,32 @@ describe('mockClient (all 13 IPC methods)', () => {
     expect(parsed.boots).toHaveLength(12);
     expect(parsed.baselines.length).toBeGreaterThanOrEqual(2);
   });
+
+  it('supports update check, skip/restore, auto-check toggle, and simulated apply', async () => {
+    const client = createMockClient();
+    const initial = await client.getUpdateSettings();
+    expect(initial.auto_check_updates).toBe(true);
+    expect(initial.edition).toBe('full_installed');
+
+    const check = await client.checkForUpdates();
+    expect(check.update_available).toBe(true);
+    expect(check.should_notify).toBe(true);
+    expect(check.latest).not.toBeNull();
+
+    const skipped = await client.skipUpdateVersion(check.latest!.version);
+    expect(skipped.skipped_version).toBe(check.latest!.version);
+    const checkSkipped = await client.checkForUpdates();
+    expect(checkSkipped.is_skipped).toBe(true);
+    expect(checkSkipped.should_notify).toBe(false);
+
+    const restored = await client.skipUpdateVersion(null);
+    expect(restored.skipped_version).toBeNull();
+
+    const toggled = await client.setAutoCheckUpdates(false);
+    expect(toggled.auto_check_updates).toBe(false);
+
+    const outcome = await client.applyUpdate(check.latest!);
+    expect(outcome.applied_version).toBe(check.latest!.version);
+    expect(outcome.asset_name).toContain('-setup.exe');
+  });
 });

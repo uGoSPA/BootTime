@@ -1279,3 +1279,254 @@ pub(crate) fn open_windows_settings(uri: &str) -> Result<(), CoreError> {
     }
     Ok(())
 }
+
+pub(crate) fn open_external_url(url: &str) -> Result<(), CoreError> {
+    open_windows_settings(url)
+}
+
+pub(crate) fn fetch_release(tag: Option<&str>) -> Result<boottime_core::ReleaseInfo, CoreError> {
+    let mut urls: Vec<String> = Vec::new();
+    match tag.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(raw) => {
+            urls.push(format!(
+                "https://api.github.com/repos/{}/releases/tags/{raw}",
+                boottime_core::GITHUB_REPO
+            ));
+            if !raw.starts_with('v') && !raw.starts_with('V') {
+                urls.push(format!(
+                    "https://api.github.com/repos/{}/releases/tags/v{raw}",
+                    boottime_core::GITHUB_REPO
+                ));
+            }
+        }
+        None => {
+            urls.push(boottime_core::GITHUB_RELEASES_API_LATEST.to_string());
+        }
+    }
+
+    let script = r#"
+try {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+} catch {}
+$headers = @{
+    'User-Agent' = 'BootTime-Updater'
+    'Accept'     = 'application/vnd.github+json'
+}
+$resp = Invoke-WebRequest -Uri $env:BOOTTIME_RELEASE_URL -Headers $headers -TimeoutSec 15 -UseBasicParsing
+[Console]::Out.Write($resp.Content)
+"#;
+
+    let mut last_err = None;
+    for url in &urls {
+        match run_powershell(script, &[("BOOTTIME_RELEASE_URL", url.as_str())]) {
+            Ok(body) => {
+                return boottime_core::parse_github_release_json(&body);
+            }
+            Err(err) => {
+                last_err = Some(err);
+            }
+        }
+    }
+
+    Err(last_err.unwrap_or_else(|| CoreError::Host("failed to fetch GitHub release".to_string())))
+}
+
+pub(crate) fn apply_update(
+    request: &boottime_core::UpdateApplyRequest,
+) -> Result<boottime_core::UpdateApplyOutcome, CoreError> {
+    use boottime_core::{
+        parse_sha256_sums_for_asset, InstallEdition, UpdateApplyOutcome, GITHUB_DOWNLOAD_PREFIX,
+    };
+
+    if !request.asset_url.starts_with(GITHUB_DOWNLOAD_PREFIX) {
+        return Err(CoreError::InvalidField {
+            field: "asset_url".to_string(),
+            value: request.asset_url.clone(),
+        });
+    }
+    if !request.checksums_url.starts_with(GITHUB_DOWNLOAD_PREFIX) {
+        return Err(CoreError::InvalidField {
+            field: "checksums_url".to_string(),
+            value: request.checksums_url.clone(),
+        });
+    }
+
+    let temp_dir = std::env::temp_dir().join(format!(
+        "boottime-update-{}-{}",
+        std::process::id(),
+        Utc::now().timestamp_millis()
+    ));
+    fs::create_dir_all(&temp_dir)
+        .map_err(|err| CoreError::Host(format!("failed to create update temp dir: {err}")))?;
+
+    let cleanup = |dir: &Path| {
+        let _ = fs::remove_dir_all(dir);
+    };
+
+    let sums_path = temp_dir.join("SHA256SUMS.txt");
+    let asset_path = temp_dir.join(&request.asset_name);
+
+    let download_script = r#"
+try {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+} catch {}
+$headers = @{ 'User-Agent' = 'BootTime-Updater' }
+Invoke-WebRequest -Uri $env:BOOTTIME_SUMS_URL -Headers $headers -OutFile $env:BOOTTIME_SUMS_PATH -TimeoutSec 30 -UseBasicParsing
+Invoke-WebRequest -Uri $env:BOOTTIME_ASSET_URL -Headers $headers -OutFile $env:BOOTTIME_ASSET_PATH -TimeoutSec 120 -UseBasicParsing
+$hash = (Get-FileHash -LiteralPath $env:BOOTTIME_ASSET_PATH -Algorithm SHA256).Hash.ToLowerInvariant()
+[Console]::Out.Write($hash)
+"#;
+
+    let sums_str = sums_path.to_string_lossy().into_owned();
+    let asset_str = asset_path.to_string_lossy().into_owned();
+    let actual_hash = match run_powershell(
+        download_script,
+        &[
+            ("BOOTTIME_SUMS_URL", request.checksums_url.as_str()),
+            ("BOOTTIME_SUMS_PATH", sums_str.as_str()),
+            ("BOOTTIME_ASSET_URL", request.asset_url.as_str()),
+            ("BOOTTIME_ASSET_PATH", asset_str.as_str()),
+        ],
+    ) {
+        Ok(out) => out.trim().to_ascii_lowercase(),
+        Err(err) => {
+            cleanup(&temp_dir);
+            return Err(err);
+        }
+    };
+
+    let sums_content = match fs::read_to_string(&sums_path) {
+        Ok(c) => c,
+        Err(err) => {
+            cleanup(&temp_dir);
+            return Err(CoreError::Host(format!(
+                "fail-closed: could not read SHA256SUMS.txt: {err}"
+            )));
+        }
+    };
+
+    let expected_hash = match parse_sha256_sums_for_asset(&sums_content, &request.asset_name) {
+        Ok(h) => h,
+        Err(err) => {
+            cleanup(&temp_dir);
+            return Err(err);
+        }
+    };
+
+    if actual_hash != expected_hash {
+        cleanup(&temp_dir);
+        return Err(CoreError::Host(format!(
+            "fail-closed: SHA-256 mismatch for `{}` (expected {expected_hash}, got {actual_hash})",
+            request.asset_name
+        )));
+    }
+
+    let extract_dir = temp_dir.join("extracted");
+    if matches!(
+        request.edition,
+        InstallEdition::FullPortable | InstallEdition::CliOnly
+    ) {
+        if let Err(err) = fs::create_dir_all(&extract_dir) {
+            cleanup(&temp_dir);
+            return Err(CoreError::Host(format!(
+                "failed to create update extract dir: {err}"
+            )));
+        }
+        let extract_str = extract_dir.to_string_lossy().into_owned();
+        let extract_script = match request.edition {
+            InstallEdition::FullPortable => {
+                r#"
+Expand-Archive -LiteralPath $env:BOOTTIME_ASSET_PATH -DestinationPath $env:BOOTTIME_EXTRACT_DIR -Force
+$gui = Join-Path $env:BOOTTIME_EXTRACT_DIR 'BootTime.exe'
+$cli = Join-Path $env:BOOTTIME_EXTRACT_DIR 'bin\boottime.exe'
+if (-not (Test-Path -LiteralPath $gui) -or -not (Test-Path -LiteralPath $cli)) {
+    throw 'Downloaded portable archive is missing BootTime.exe or bin\boottime.exe.'
+}
+"#
+            }
+            InstallEdition::CliOnly => {
+                r#"
+Expand-Archive -LiteralPath $env:BOOTTIME_ASSET_PATH -DestinationPath $env:BOOTTIME_EXTRACT_DIR -Force
+$cli = Get-ChildItem -LiteralPath $env:BOOTTIME_EXTRACT_DIR -Recurse -Filter 'boottime.exe' | Select-Object -First 1
+if (-not $cli) {
+    throw 'Downloaded CLI archive is missing boottime.exe.'
+}
+"#
+            }
+            InstallEdition::FullInstalled => "",
+        };
+        if let Err(err) = run_powershell(
+            extract_script,
+            &[
+                ("BOOTTIME_ASSET_PATH", asset_str.as_str()),
+                ("BOOTTIME_EXTRACT_DIR", extract_str.as_str()),
+            ],
+        ) {
+            cleanup(&temp_dir);
+            return Err(err);
+        }
+    }
+
+    let script_path = temp_dir.join("apply-update.ps1");
+    let script_body = crate::helpers::build_update_swapper_script(request.edition);
+    if let Err(err) = fs::write(&script_path, script_body) {
+        cleanup(&temp_dir);
+        return Err(CoreError::Host(format!(
+            "failed to write update helper script: {err}"
+        )));
+    }
+
+    const DETACHED_PROCESS: u32 = 0x0000_0008;
+    let mut cmd = Command::new("powershell.exe");
+    cmd.args([
+        "-NoProfile",
+        "-NonInteractive",
+        "-WindowStyle",
+        "Hidden",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+    ])
+    .arg(&script_path)
+    .creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS)
+    .env("BOOTTIME_PARENT_PID", request.current_pid.to_string())
+    .env("BOOTTIME_ASSET_PATH", &asset_path)
+    .env("BOOTTIME_EXTRACT_DIR", &extract_dir)
+    .env("BOOTTIME_TARGET_DIR", &request.target_dir)
+    .env("BOOTTIME_TEMP_DIR", &temp_dir)
+    .env(
+        "BOOTTIME_RELAUNCH_GUI",
+        if request.launched_from_gui { "1" } else { "0" },
+    );
+
+    if let Err(err) = cmd.spawn() {
+        cleanup(&temp_dir);
+        return Err(CoreError::Host(format!(
+            "failed to launch update helper: {err}"
+        )));
+    }
+
+    let message = match request.edition {
+        InstallEdition::FullInstalled => format!(
+            "Verified {} and launched installer for v{}.",
+            request.asset_name, request.release.version
+        ),
+        InstallEdition::FullPortable => format!(
+            "Verified {} and scheduled portable in-place update to v{}.",
+            request.asset_name, request.release.version
+        ),
+        InstallEdition::CliOnly => format!(
+            "Verified {} and scheduled CLI + MCP update to v{}.",
+            request.asset_name, request.release.version
+        ),
+    };
+
+    Ok(UpdateApplyOutcome {
+        applied_version: request.release.version.clone(),
+        edition: request.edition,
+        asset_name: request.asset_name.clone(),
+        sha256: expected_hash,
+        requires_restart: true,
+        message,
+    })
+}

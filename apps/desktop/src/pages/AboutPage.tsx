@@ -1,22 +1,62 @@
+import { useState } from 'react';
 import {
+  ArrowRight,
+  BellOff,
+  CheckCircle2,
+  Download,
   ExternalLink,
   GitBranch,
   Keyboard,
   Layers,
+  RefreshCw,
   Scale,
   ShieldCheck,
+  Sparkles,
   Tag,
 } from 'lucide-react';
 import logoUrl from '../assets/boottime.svg?inline';
+import { editionLabel, ReleaseNotesView } from '../components/UpdateModal';
+import { WHATS_NEW_RELEASES } from '../data/whatsNew';
 import { t, type Lang, type TranslationKeys } from '../i18n';
+import type { UpdateCheckResult, UpdateSettings } from '../types/boottime';
+import { formatDateTime } from '../utils/format';
 
-export const APP_VERSION = '3.3.0';
+export const APP_VERSION = '3.4.0';
 
 const REPO_URL = 'https://github.com/uGoSPA/BootTime';
 const RELEASES_URL = `${REPO_URL}/releases`;
 const ISSUES_URL = `${REPO_URL}/issues`;
 
-export function AboutPage({ lang }: { lang: Lang }) {
+interface AboutPageProps {
+  lang: Lang;
+  updateSettings?: UpdateSettings | null;
+  updateCheck?: UpdateCheckResult | null;
+  checkingUpdate?: boolean;
+  applyingUpdate?: boolean;
+  onCheckForUpdates?: () => void;
+  onOpenUpdateModal?: () => void;
+  onApplyUpdate?: () => void;
+  onClearSkippedVersion?: () => void;
+  onOpenExternalUrl?: (url: string) => void;
+}
+
+export function AboutPage({
+  lang,
+  updateSettings = null,
+  updateCheck = null,
+  checkingUpdate = false,
+  applyingUpdate = false,
+  onCheckForUpdates,
+  onOpenUpdateModal,
+  onApplyUpdate,
+  onClearSkippedVersion,
+  onOpenExternalUrl,
+}: AboutPageProps) {
+  const incomingRelease = updateCheck?.update_available ? updateCheck.latest : null;
+  const [selectedTab, setSelectedTab] = useState<string>(
+    incomingRelease ? `incoming:${incomingRelease.version}` : APP_VERSION,
+  );
+
   const techRows: Array<{ label: TranslationKeys; value: TranslationKeys }> = [
     { label: 'aboutEngineLabel', value: 'aboutEngineValue' },
     { label: 'aboutUiLabel', value: 'aboutUiValue' },
@@ -32,6 +72,21 @@ export function AboutPage({ lang }: { lang: Lang }) {
     { keys: 'Ctrl+5', label: 'navAbout' },
   ];
 
+  const handleLinkClick = (event: React.MouseEvent<HTMLAnchorElement>, url: string) => {
+    if (onOpenExternalUrl) {
+      event.preventDefault();
+      onOpenExternalUrl(url);
+    }
+  };
+
+  const activeIncoming =
+    incomingRelease && selectedTab === `incoming:${incomingRelease.version}`;
+  const selectedBuiltIn =
+    WHATS_NEW_RELEASES.find((r) => r.version === selectedTab) ?? WHATS_NEW_RELEASES[0];
+
+  const skippedVersion = updateSettings?.skipped_version ?? null;
+  const lastChecked = updateCheck?.checked_at_utc ?? updateSettings?.last_checked_utc ?? null;
+
   return (
     <div className="space-y-5">
       <header>
@@ -45,11 +100,7 @@ export function AboutPage({ lang }: { lang: Lang }) {
       <section className="win-card p-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-4">
-            <img
-              src={logoUrl}
-              alt="BootTime"
-              className="h-14 w-14 shrink-0 select-none"
-            />
+            <img src={logoUrl} alt="BootTime" className="h-14 w-14 shrink-0 select-none" />
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-[18px] font-semibold tracking-tight text-[var(--win-ink)]">
@@ -59,6 +110,11 @@ export function AboutPage({ lang }: { lang: Lang }) {
                   <Tag className="h-3 w-3" />
                   {t(lang, 'aboutVersionLabel')} v{APP_VERSION}
                 </span>
+                {updateSettings && (
+                  <span className="rounded-[4px] border border-[var(--win-stroke-strong)] bg-[var(--win-layer-subtle)] px-2 py-0.5 text-[11px] font-medium text-[var(--win-ink-2)]">
+                    {editionLabel(lang, updateSettings.edition)}
+                  </span>
+                )}
               </div>
               <p className="mt-1 max-w-xl text-[12.5px] text-[var(--win-ink-2)]">
                 {t(lang, 'aboutSubtitle')}
@@ -71,6 +127,7 @@ export function AboutPage({ lang }: { lang: Lang }) {
               href={REPO_URL}
               target="_blank"
               rel="noopener noreferrer"
+              onClick={(e) => handleLinkClick(e, REPO_URL)}
               className="win-control inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium no-underline"
             >
               <GitBranch className="h-3.5 w-3.5 text-[var(--win-accent)]" />
@@ -81,6 +138,7 @@ export function AboutPage({ lang }: { lang: Lang }) {
               href={RELEASES_URL}
               target="_blank"
               rel="noopener noreferrer"
+              onClick={(e) => handleLinkClick(e, RELEASES_URL)}
               className="win-control inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium no-underline"
             >
               {t(lang, 'aboutReleasesBtn')}
@@ -90,12 +148,208 @@ export function AboutPage({ lang }: { lang: Lang }) {
               href={ISSUES_URL}
               target="_blank"
               rel="noopener noreferrer"
+              onClick={(e) => handleLinkClick(e, ISSUES_URL)}
               className="win-control inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium no-underline"
             >
               {t(lang, 'aboutIssuesBtn')}
               <ExternalLink className="h-3 w-3 text-[var(--win-ink-3)]" />
             </a>
           </div>
+        </div>
+      </section>
+
+      {/* Software Updates Card */}
+      <section className="win-card p-5" aria-label={t(lang, 'updateCardTitle')}>
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <Download className="h-4 w-4 text-[var(--win-accent)]" />
+              <h2 className="text-[15px] font-semibold text-[var(--win-ink)]">
+                {t(lang, 'updateCardTitle')}
+              </h2>
+              {updateSettings && (
+                <span
+                  className={`rounded-[4px] border px-2 py-0.5 text-[10.5px] font-medium ${
+                    updateSettings.auto_check_updates
+                      ? 'border-[var(--win-success-stroke)] bg-[var(--win-success-bg)] text-[var(--win-success)]'
+                      : 'border-[var(--win-stroke-strong)] bg-[var(--win-layer-subtle)] text-[var(--win-ink-2)]'
+                  }`}
+                >
+                  {updateSettings.auto_check_updates
+                    ? t(lang, 'updateAutoCheckOnBadge')
+                    : t(lang, 'updateAutoCheckOffBadge')}
+                </span>
+              )}
+            </div>
+            <p className="mt-1 max-w-2xl text-[12px] leading-relaxed text-[var(--win-ink-2)]">
+              {t(lang, 'updateCardSubtitle')}
+            </p>
+
+            <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[12px]">
+              {incomingRelease ? (
+                <span className="inline-flex items-center gap-1.5 font-medium text-[var(--win-accent)]">
+                  <Sparkles className="h-3.5 w-3.5" />
+                  {t(lang, 'updateAvailableStatus', {
+                    current: APP_VERSION,
+                    latest: incomingRelease.version,
+                  })}
+                </span>
+              ) : updateCheck ? (
+                <span className="inline-flex items-center gap-1.5 font-medium text-[var(--win-success)]">
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  {t(lang, 'updateUpToDate', { version: APP_VERSION })}
+                </span>
+              ) : null}
+
+              <span className="tabular-nums text-[11.5px] text-[var(--win-ink-2)]">
+                {t(lang, 'updateLastCheckedLabel')}:{' '}
+                <strong className="font-medium text-[var(--win-ink)]">
+                  {lastChecked ? formatDateTime(lastChecked, lang) : t(lang, 'updateNeverChecked')}
+                </strong>
+              </span>
+            </div>
+
+            {skippedVersion && (
+              <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[11.5px] text-[var(--win-ink-2)]">
+                <BellOff className="h-3.5 w-3.5 shrink-0" />
+                <span>{t(lang, 'updateSkippedLabel', { version: skippedVersion })}</span>
+                {onClearSkippedVersion && (
+                  <button
+                    type="button"
+                    onClick={onClearSkippedVersion}
+                    className="font-medium text-[var(--win-accent)] hover:underline"
+                  >
+                    {t(lang, 'updateRestoreReminderBtn')}
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            {incomingRelease && onOpenUpdateModal && (
+              <button
+                type="button"
+                onClick={onOpenUpdateModal}
+                className="win-control inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium"
+              >
+                {t(lang, 'updateViewNotesBtn')}
+              </button>
+            )}
+            {incomingRelease && onApplyUpdate && (
+              <button
+                type="button"
+                disabled={applyingUpdate}
+                onClick={onApplyUpdate}
+                className="win-btn-accent inline-flex items-center gap-1.5 px-3.5 py-1.5 text-[12px] font-medium disabled:opacity-55"
+              >
+                {applyingUpdate ? (
+                  <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Download className="h-3.5 w-3.5" />
+                )}
+                {applyingUpdate ? t(lang, 'updateApplyingBtn') : t(lang, 'updateNowBtn')}
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={checkingUpdate || !onCheckForUpdates}
+              onClick={onCheckForUpdates}
+              className={`${
+                incomingRelease ? 'win-control' : 'win-btn-accent'
+              } inline-flex items-center gap-1.5 px-3.5 py-1.5 text-[12px] font-medium disabled:cursor-not-allowed disabled:opacity-55`}
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${checkingUpdate ? 'animate-spin' : ''}`} />
+              {checkingUpdate ? t(lang, 'updateCheckingBtn') : t(lang, 'updateCheckBtn')}
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* What's New Card */}
+      <section className="win-card p-5" aria-label={t(lang, 'whatsNewTitle')}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Sparkles className="h-4 w-4 text-[var(--win-accent)]" />
+            <div>
+              <h2 className="text-[15px] font-semibold text-[var(--win-ink)]">
+                {t(lang, 'whatsNewTitle')}
+              </h2>
+              <p className="text-[11.5px] text-[var(--win-ink-2)]">{t(lang, 'whatsNewSubtitle')}</p>
+            </div>
+          </div>
+        </div>
+
+        <div className="mt-3.5 flex flex-wrap gap-1.5">
+          {incomingRelease && (
+            <button
+              type="button"
+              onClick={() => setSelectedTab(`incoming:${incomingRelease.version}`)}
+              className={`inline-flex items-center gap-1 rounded-[4px] border px-2.5 py-1 font-mono text-[11.5px] font-medium transition ${
+                activeIncoming
+                  ? 'border-[var(--win-accent)] bg-[var(--win-accent-subtle)] text-[var(--win-accent)]'
+                  : 'border-[var(--win-stroke)] bg-[var(--win-layer-subtle)] text-[var(--win-ink-2)] hover:text-[var(--win-ink)]'
+              }`}
+            >
+              {t(lang, 'whatsNewIncomingTab', { version: incomingRelease.version })}
+            </button>
+          )}
+          {WHATS_NEW_RELEASES.map((rel) => {
+            const active = !activeIncoming && selectedBuiltIn.version === rel.version;
+            return (
+              <button
+                key={rel.version}
+                type="button"
+                onClick={() => setSelectedTab(rel.version)}
+                className={`rounded-[4px] border px-2.5 py-1 font-mono text-[11.5px] font-medium transition ${
+                  active
+                    ? 'border-[var(--win-accent)] bg-[var(--win-accent-subtle)] text-[var(--win-accent)]'
+                    : 'border-[var(--win-stroke)] bg-[var(--win-layer-subtle)] text-[var(--win-ink-2)] hover:text-[var(--win-ink)]'
+                }`}
+              >
+                {rel.version === APP_VERSION
+                  ? t(lang, 'whatsNewCurrentTab', { version: rel.version })
+                  : `v${rel.version}`}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="win-card-subtle mt-3.5 p-4">
+          {activeIncoming && incomingRelease ? (
+            <div>
+              <div className="mb-2.5 flex flex-wrap items-center gap-2 text-[12px]">
+                <span className="font-semibold text-[var(--win-ink)]">{incomingRelease.name}</span>
+                <span className="inline-flex items-center gap-1 font-mono text-[11px] text-[var(--win-accent)]">
+                  v{APP_VERSION} <ArrowRight className="h-3 w-3" /> v{incomingRelease.version}
+                </span>
+                {incomingRelease.published_at && (
+                  <span className="tabular-nums text-[11px] text-[var(--win-ink-2)]">
+                    {formatDateTime(incomingRelease.published_at, lang)}
+                  </span>
+                )}
+              </div>
+              {incomingRelease.body.trim() ? (
+                <ReleaseNotesView body={incomingRelease.body} />
+              ) : (
+                <p className="text-[12px] text-[var(--win-ink-2)]">{t(lang, 'updateNoNotes')}</p>
+              )}
+            </div>
+          ) : (
+            <div>
+              <div className="mb-2.5 flex flex-wrap items-center gap-2 text-[12px]">
+                <span className="font-mono font-semibold text-[var(--win-ink)]">
+                  v{selectedBuiltIn.version}
+                </span>
+                <span className="tabular-nums text-[11px] text-[var(--win-ink-2)]">
+                  {selectedBuiltIn.date}
+                </span>
+              </div>
+              <ReleaseNotesView
+                body={selectedBuiltIn.highlights[lang].map((line) => `- ${line}`).join('\n')}
+              />
+            </div>
+          )}
         </div>
       </section>
 

@@ -1058,3 +1058,186 @@ fn in_memory_host_tracks_app_integration_state() {
     );
     assert!(!host.query_notification_integration().0);
 }
+
+#[test]
+fn update_semver_release_json_sha256_edition_and_url_allowlist() {
+    use boottime_core::{update::*, UpdateHost};
+    assert_eq!(normalize_version("  v3.4.0  "), "3.4.0");
+    assert_eq!(
+        parse_semver("v3.4.0-rc.1+build.7"),
+        Some((3, 4, 0, Some("rc.1".to_string())))
+    );
+    assert!(is_newer_version("3.3.0", "3.4.0"));
+    assert!(is_newer_version("3.3.0", "v4.0.0"));
+    assert!(is_newer_version("3.4.0-beta.1", "3.4.0"));
+    assert!(is_newer_version("3.4.0-beta.2", "3.4.0-beta.10"));
+    assert!(!is_newer_version("3.4.0", "3.4.0"));
+    assert!(!is_newer_version("3.4.0", "3.3.9"));
+    assert!(!is_newer_version("3.4.0", "3.4.0-rc.1"));
+    assert!(!is_newer_version("3.4.0", "not-a-version"));
+
+    let raw_json = r###"{
+        "tag_name": "v3.5.0",
+        "name": "BootTime 3.5.0",
+        "body": "## Highlights\r\n- Faster scan\r\n- Better charts",
+        "html_url": "https://github.com/uGoSPA/BootTime/releases/tag/v3.5.0",
+        "published_at": "2026-12-30T10:00:00Z",
+        "prerelease": false,
+        "assets": [
+            {
+                "name": "BootTime_3.5.0_x64-setup.exe",
+                "browser_download_url": "https://github.com/uGoSPA/BootTime/releases/download/v3.5.0/BootTime_3.5.0_x64-setup.exe",
+                "size": 9000000
+            },
+            {
+                "name": "BootTime_3.5.0_x64-cli.zip",
+                "browser_download_url": "https://github.com/uGoSPA/BootTime/releases/download/v3.5.0/BootTime_3.5.0_x64-cli.zip",
+                "size": 1800000
+            },
+            {
+                "name": "SHA256SUMS.txt",
+                "browser_download_url": "https://github.com/uGoSPA/BootTime/releases/download/v3.5.0/SHA256SUMS.txt",
+                "size": 512
+            }
+        ]
+    }"###;
+    let rel = parse_github_release_json(raw_json).expect("parse release json");
+    assert_eq!(rel.version, "3.5.0");
+    assert!(!rel.body.contains('\r'));
+    assert_eq!(
+        select_update_asset_name("v3.5.0", InstallEdition::FullInstalled, UpdateArch::X64),
+        "BootTime_3.5.0_x64-setup.exe"
+    );
+    assert_eq!(
+        select_update_asset_name("3.5.0", InstallEdition::FullPortable, UpdateArch::Arm64),
+        "BootTime_3.5.0_arm64-portable.zip"
+    );
+    assert_eq!(
+        select_update_asset_name("3.5.0", InstallEdition::CliOnly, UpdateArch::X64),
+        "BootTime_3.5.0_x64-cli.zip"
+    );
+
+    let h1 = "a".repeat(64);
+    let h2 = "b".repeat(64);
+    let sums = format!(
+        "# comment\n{h1} *./BootTime_3.5.0_x64-setup.exe\n{h2}  BootTime_3.5.0_x64-cli.zip\n"
+    );
+    assert_eq!(
+        parse_sha256_sums_for_asset(&sums, "BootTime_3.5.0_x64-setup.exe").unwrap(),
+        h1
+    );
+    assert_eq!(
+        parse_sha256_sums_for_asset(&sums, "boottime_3.5.0_x64-cli.zip").unwrap(),
+        h2
+    );
+    assert!(parse_sha256_sums_for_asset(&sums, "missing.zip").is_err());
+    let conflict = format!("{h1}  app.zip\n{h2}  app.zip\n");
+    assert!(parse_sha256_sums_for_asset(&conflict, "app.zip").is_err());
+
+    // Edition detection across all 3 real disk layouts without NTFS collision.
+    let tmp = std::env::temp_dir().join(format!(
+        "boottime-edition-test-{}-{}",
+        std::process::id(),
+        Utc::now().timestamp_nanos_opt().unwrap_or(0)
+    ));
+    let nsis_dir = tmp.join("nsis");
+    let nsis_bin = nsis_dir.join("bin");
+    std::fs::create_dir_all(&nsis_bin).unwrap();
+    std::fs::write(nsis_dir.join("BootTime.exe"), b"gui").unwrap();
+    std::fs::write(nsis_dir.join("uninstall.exe"), b"uninst").unwrap();
+    std::fs::write(nsis_bin.join("boottime.exe"), b"cli").unwrap();
+    assert_eq!(
+        detect_install_edition_from_paths(&nsis_dir.join("BootTime.exe"), true),
+        (InstallEdition::FullInstalled, nsis_dir.clone())
+    );
+    assert_eq!(
+        detect_install_edition_from_paths(&nsis_bin.join("boottime.exe"), false),
+        (InstallEdition::FullInstalled, nsis_dir.clone())
+    );
+
+    let portable_dir = tmp.join("portable");
+    let portable_bin = portable_dir.join("bin");
+    std::fs::create_dir_all(&portable_bin).unwrap();
+    std::fs::write(portable_dir.join("BootTime.exe"), b"gui").unwrap();
+    std::fs::write(portable_bin.join("boottime.exe"), b"cli").unwrap();
+    assert_eq!(
+        detect_install_edition_from_paths(&portable_dir.join("BootTime.exe"), true),
+        (InstallEdition::FullPortable, portable_dir.clone())
+    );
+    assert_eq!(
+        detect_install_edition_from_paths(&portable_bin.join("boottime.exe"), false),
+        (InstallEdition::FullPortable, portable_dir.clone())
+    );
+
+    let cli_dir = tmp.join("cli-only").join("bin");
+    std::fs::create_dir_all(&cli_dir).unwrap();
+    std::fs::write(cli_dir.join("boottime.exe"), b"cli").unwrap();
+    assert_eq!(
+        detect_install_edition_from_paths(&cli_dir.join("boottime.exe"), false),
+        (InstallEdition::CliOnly, cli_dir.clone())
+    );
+    assert_eq!(
+        resolve_gui_exe_from_cli_path(&cli_dir.join("boottime.exe")),
+        None
+    );
+    let _ = std::fs::remove_dir_all(&tmp);
+
+    // Check evaluation & skip logic.
+    let now = ts("2026-12-30T07:00:00Z");
+    let notify = evaluate_update_check(
+        "3.4.0",
+        InstallEdition::FullInstalled,
+        UpdateArch::X64,
+        Some(rel.clone()),
+        None,
+        now,
+    );
+    assert!(notify.update_available);
+    assert!(!notify.is_skipped);
+    assert!(notify.should_notify);
+
+    let skipped = evaluate_update_check(
+        "3.4.0",
+        InstallEdition::FullInstalled,
+        UpdateArch::X64,
+        Some(rel.clone()),
+        Some("v3.5.0"),
+        now,
+    );
+    assert!(skipped.update_available);
+    assert!(skipped.is_skipped);
+    assert!(!skipped.should_notify);
+
+    let req = build_update_apply_request(
+        &rel,
+        InstallEdition::CliOnly,
+        UpdateArch::X64,
+        &cli_dir,
+        42,
+        false,
+    )
+    .expect("build request");
+    assert_eq!(req.asset_name, "BootTime_3.5.0_x64-cli.zip");
+
+    assert!(is_allowed_external_url(
+        "https://github.com/uGoSPA/BootTime"
+    ));
+    assert!(is_allowed_external_url(
+        "https://github.com/uGoSPA/BootTime/releases/tag/v3.5.0"
+    ));
+    assert!(!is_allowed_external_url(
+        "https://github.com/uGoSPA/BootTime-evil/releases"
+    ));
+    assert!(!is_allowed_external_url("https://example.com"));
+
+    let host = InMemoryHost::new().with_latest_release(rel);
+    assert_eq!(host.fetch_release(None).unwrap().version, "3.5.0");
+    assert!(host.apply_update(&req).unwrap().requires_restart);
+    assert_eq!(host.applied_updates().len(), 1);
+    assert_eq!(host.fetched_tags(), vec![None]);
+    assert!(host
+        .open_external_url("https://github.com/uGoSPA/BootTime/issues")
+        .is_ok());
+    assert!(host.open_external_url("https://evil.example").is_err());
+    assert_eq!(host.opened_external_urls().len(), 1);
+}

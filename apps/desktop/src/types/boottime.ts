@@ -333,6 +333,57 @@ export interface LaunchTarget {
   boot_id: string | null;
 }
 
+export type InstallEdition = 'full_installed' | 'full_portable' | 'cli_only';
+
+export type UpdateArch = 'x64' | 'arm64';
+
+export interface ReleaseAsset {
+  name: string;
+  download_url: string;
+  size: number;
+}
+
+export interface ReleaseInfo {
+  tag_name: string;
+  version: string;
+  name: string;
+  body: string;
+  html_url: string;
+  published_at: string | null;
+  prerelease: boolean;
+  assets: ReleaseAsset[];
+}
+
+export interface UpdateSettings {
+  current_version: string;
+  edition: InstallEdition;
+  arch: UpdateArch;
+  auto_check_updates: boolean;
+  skipped_version: string | null;
+  last_checked_utc: string | null;
+}
+
+export interface UpdateCheckResult {
+  current_version: string;
+  edition: InstallEdition;
+  arch: UpdateArch;
+  update_available: boolean;
+  is_skipped: boolean;
+  should_notify: boolean;
+  latest: ReleaseInfo | null;
+  asset_name: string | null;
+  checked_at_utc: string;
+}
+
+export interface UpdateApplyOutcome {
+  applied_version: string;
+  edition: InstallEdition;
+  asset_name: string;
+  sha256: string;
+  requires_restart: boolean;
+  message: string;
+}
+
 export interface BootTimeClient {
   isDemo: boolean;
   getBootOverview(): Promise<BootOverviewDto>;
@@ -356,4 +407,10 @@ export interface BootTimeClient {
   repairWindowsIdentity(): Promise<BackgroundSettings>;
   openWindowsSettings(uri: string): Promise<void>;
   getLaunchTarget(): Promise<LaunchTarget | null>;
+  getUpdateSettings(): Promise<UpdateSettings>;
+  setAutoCheckUpdates(enabled: boolean): Promise<UpdateSettings>;
+  skipUpdateVersion(version: string | null): Promise<UpdateSettings>;
+  checkForUpdates(): Promise<UpdateCheckResult>;
+  applyUpdate(release: ReleaseInfo): Promise<UpdateApplyOutcome>;
+  openExternalUrl(url: string): Promise<void>;
 }

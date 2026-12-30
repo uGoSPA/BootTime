@@ -622,4 +622,29 @@ fn app_preferences_default_and_round_trip_on_schema_v2() {
         store.get_preference("custom_key").unwrap().as_deref(),
         Some("v2")
     );
+
+    // Update preferences defaults & round-trip.
+    assert!(store.get_auto_check_updates().unwrap());
+    assert_eq!(store.get_skipped_update_version().unwrap(), None);
+    assert_eq!(store.get_last_update_check_utc().unwrap(), None);
+
+    store.set_auto_check_updates(false).unwrap();
+    assert!(!store.get_auto_check_updates().unwrap());
+    store.set_auto_check_updates(true).unwrap();
+    assert!(store.get_auto_check_updates().unwrap());
+
+    store.set_skipped_update_version(Some("v3.5.0")).unwrap();
+    assert_eq!(
+        store.get_skipped_update_version().unwrap().as_deref(),
+        Some("3.5.0")
+    );
+    store.set_skipped_update_version(Some("   ")).unwrap();
+    assert_eq!(store.get_skipped_update_version().unwrap(), None);
+    store.set_skipped_update_version(Some("3.6.0")).unwrap();
+    store.set_skipped_update_version(None).unwrap();
+    assert_eq!(store.get_skipped_update_version().unwrap(), None);
+
+    let checked_at = ts("2026-12-30T07:00:00.123Z");
+    store.set_last_update_check_utc(checked_at).unwrap();
+    assert_eq!(store.get_last_update_check_utc().unwrap(), Some(checked_at));
 }

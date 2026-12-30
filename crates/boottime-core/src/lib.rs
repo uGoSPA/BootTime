@@ -9,6 +9,7 @@ pub mod model;
 pub mod notification;
 pub mod privacy;
 pub mod startup;
+pub mod update;
 pub mod xml;
 
 pub use attribution::{
@@ -21,6 +22,7 @@ pub use diagnostics::{
 pub use error::CoreError;
 pub use host::{
     AclManager, AppIntegrationHost, BootTelemetryHost, InMemoryHost, StartupInventoryHost,
+    UpdateHost,
 };
 pub use model::*;
 pub use notification::{
@@ -31,6 +33,14 @@ pub use startup::{
     correlate_startup_inventory, executable_basename, extract_executable_path,
     find_linked_startup_item_id, normalize_executable_key, normalize_startup_items,
     split_command_and_args,
+};
+pub use update::{
+    build_update_apply_request, detect_install_edition_from_paths, evaluate_update_check,
+    is_allowed_external_url, is_newer_version, normalize_version, parse_github_release_json,
+    parse_semver, parse_sha256_sums_for_asset, resolve_gui_exe_from_cli_path,
+    select_update_asset_name, InstallEdition, ReleaseAsset, ReleaseInfo, UpdateApplyOutcome,
+    UpdateApplyRequest, UpdateArch, UpdateCheckResult, UpdateSettings, GITHUB_DOWNLOAD_PREFIX,
+    GITHUB_RELEASES_API_LATEST, GITHUB_RELEASES_URL, GITHUB_REPO, GITHUB_REPO_URL,
 };
 pub use xml::{
     parse_boot_event_100, parse_event_data, parse_event_xml, parse_shell_core_event,

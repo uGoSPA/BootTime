@@ -613,3 +613,33 @@ fn windows_host_app_integration_degrades_gracefully_on_non_windows() {
         .is_err());
     boottime_win::set_current_process_aumid("io.github.ugospa.boottime");
 }
+
+#[test]
+fn update_swapper_scripts_and_non_windows_update_host() {
+    use boottime_core::{InstallEdition, UpdateHost};
+
+    let nsis_script =
+        boottime_win::helpers::build_update_swapper_script(InstallEdition::FullInstalled);
+    assert!(nsis_script.contains("BOOTTIME_ASSET_PATH"));
+    assert!(nsis_script.contains("Start-Process"));
+
+    let portable_script =
+        boottime_win::helpers::build_update_swapper_script(InstallEdition::FullPortable);
+    assert!(portable_script.contains("bin\\boottime.exe"));
+    assert!(portable_script.contains("BootTime.exe"));
+    assert!(portable_script.contains("BOOTTIME_RELAUNCH_GUI"));
+
+    let cli_script = boottime_win::helpers::build_update_swapper_script(InstallEdition::CliOnly);
+    assert!(cli_script.contains("boottime.exe"));
+    assert!(!cli_script.contains("BootTime.exe"));
+
+    #[cfg(not(windows))]
+    {
+        let host = WindowsHost::new();
+        assert!(host.fetch_release(None).is_err());
+        assert!(host.open_external_url("https://evil.example").is_err());
+        assert!(host
+            .open_external_url("https://github.com/uGoSPA/BootTime/releases")
+            .is_err());
+    }
+}

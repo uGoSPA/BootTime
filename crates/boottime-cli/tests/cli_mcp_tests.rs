@@ -324,6 +324,7 @@ fn cli_root_legacy_flags_verbose_json_and_zh() {
         startup: &host,
         acl: &host,
         integration: &host,
+        updater: &host,
         store: &store,
         privacy: privacy_ctx(),
         use_color: false,
@@ -368,6 +369,7 @@ fn cli_graceful_access_denied_degradation() {
         startup: &host,
         acl: &host,
         integration: &host,
+        updater: &host,
         store: &store,
         privacy: privacy_ctx(),
         use_color: false,
@@ -392,6 +394,7 @@ fn cli_subcommands_phases_startup_toggle_compare_history_acl() {
         startup: &host,
         acl: &host,
         integration: &host,
+        updater: &host,
         store: &store,
         privacy: privacy_ctx(),
         use_color: false,
@@ -532,6 +535,7 @@ fn mcp_stdio_protocol_all_seven_tools_privacy_and_readonly() {
         startup: &host,
         acl: &host,
         integration: &host,
+        updater: &host,
         store: &store,
         privacy: privacy_ctx(),
         use_color: false,
@@ -679,6 +683,7 @@ fn cli_background_subcommand_manages_startup_notify_and_identity() {
         startup: &host,
         acl: &host,
         integration: &host,
+        updater: &host,
         store: &store,
         privacy: privacy_ctx(),
         use_color: false,
@@ -733,4 +738,121 @@ fn cli_background_subcommand_manages_startup_notify_and_identity() {
     let test_out = run_args(&["boottime", "background", "test-notify"], &ctx);
     assert!(test_out.contains("Sent test"));
     assert_eq!(host.sent_notifications().len(), 1);
+}
+
+#[test]
+fn cli_update_subcommand_checks_and_applies_by_edition() {
+    use boottime_core::{ReleaseAsset, ReleaseInfo};
+
+    let release = ReleaseInfo {
+        tag_name: "v9.9.0".to_string(),
+        version: "9.9.0".to_string(),
+        name: "BootTime 9.9.0".to_string(),
+        body: "## Highlights\n- Edition-aware CLI update".to_string(),
+        html_url: "https://github.com/uGoSPA/BootTime/releases/tag/v9.9.0".to_string(),
+        published_at: Some("2026-12-30T08:00:00Z".to_string()),
+        prerelease: false,
+        assets: vec![
+            ReleaseAsset {
+                name: "BootTime_9.9.0_x64-setup.exe".to_string(),
+                download_url: "https://github.com/uGoSPA/BootTime/releases/download/v9.9.0/BootTime_9.9.0_x64-setup.exe".to_string(),
+                size: 9_000_000,
+            },
+            ReleaseAsset {
+                name: "BootTime_9.9.0_x64-portable.zip".to_string(),
+                download_url: "https://github.com/uGoSPA/BootTime/releases/download/v9.9.0/BootTime_9.9.0_x64-portable.zip".to_string(),
+                size: 8_000_000,
+            },
+            ReleaseAsset {
+                name: "BootTime_9.9.0_x64-cli.zip".to_string(),
+                download_url: "https://github.com/uGoSPA/BootTime/releases/download/v9.9.0/BootTime_9.9.0_x64-cli.zip".to_string(),
+                size: 1_800_000,
+            },
+            ReleaseAsset {
+                name: "BootTime_9.9.0_arm64-setup.exe".to_string(),
+                download_url: "https://github.com/uGoSPA/BootTime/releases/download/v9.9.0/BootTime_9.9.0_arm64-setup.exe".to_string(),
+                size: 9_000_000,
+            },
+            ReleaseAsset {
+                name: "BootTime_9.9.0_arm64-portable.zip".to_string(),
+                download_url: "https://github.com/uGoSPA/BootTime/releases/download/v9.9.0/BootTime_9.9.0_arm64-portable.zip".to_string(),
+                size: 8_000_000,
+            },
+            ReleaseAsset {
+                name: "BootTime_9.9.0_arm64-cli.zip".to_string(),
+                download_url: "https://github.com/uGoSPA/BootTime/releases/download/v9.9.0/BootTime_9.9.0_arm64-cli.zip".to_string(),
+                size: 1_800_000,
+            },
+            ReleaseAsset {
+                name: "SHA256SUMS.txt".to_string(),
+                download_url: "https://github.com/uGoSPA/BootTime/releases/download/v9.9.0/SHA256SUMS.txt".to_string(),
+                size: 512,
+            },
+        ],
+    };
+
+    let (base_host, _, _) = build_fixture_host();
+    let host = base_host.with_latest_release(release);
+    let store = HistoryStore::open_in_memory().expect("in-memory store");
+    let ctx = AppContext {
+        telemetry: &host,
+        startup: &host,
+        acl: &host,
+        integration: &host,
+        updater: &host,
+        store: &store,
+        privacy: privacy_ctx(),
+        use_color: false,
+        lang_override: Some(Lang::En),
+    };
+
+    // --check defaults to cli_only in test runner binary location
+    let check_json = run_args(&["boottime", "update", "--check", "--json"], &ctx);
+    let parsed: Value = serde_json::from_str(&check_json).expect("valid json");
+    assert_eq!(parsed["update_available"], true);
+    assert_eq!(parsed["edition"], "cli_only");
+    assert!(parsed["asset_name"].as_str().unwrap().ends_with("-cli.zip"));
+    assert!(host.applied_updates().is_empty());
+
+    // --edition full picks setup.exe
+    let full_apply = run_args(
+        &["boottime", "update", "--edition", "full", "--yes", "--json"],
+        &ctx,
+    );
+    let parsed: Value = serde_json::from_str(&full_apply).expect("valid json");
+    assert_eq!(parsed["edition"], "full_installed");
+    assert!(parsed["asset_name"]
+        .as_str()
+        .unwrap()
+        .ends_with("-setup.exe"));
+
+    // --edition portable picks portable.zip with --version tag forwarding
+    let portable_apply = run_args(
+        &[
+            "boottime",
+            "update",
+            "--edition",
+            "portable",
+            "--version",
+            "v9.9.0",
+            "--yes",
+            "--json",
+        ],
+        &ctx,
+    );
+    let parsed: Value = serde_json::from_str(&portable_apply).expect("valid json");
+    assert_eq!(parsed["edition"], "full_portable");
+    assert!(parsed["asset_name"]
+        .as_str()
+        .unwrap()
+        .ends_with("-portable.zip"));
+
+    assert_eq!(host.applied_updates().len(), 2);
+    assert_eq!(
+        host.fetched_tags().last(),
+        Some(&Some("v9.9.0".to_string()))
+    );
+
+    // MCP stays strictly 7 read-only tools.
+    assert_eq!(READ_ONLY_TOOLS.len(), 7);
 }

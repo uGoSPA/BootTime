@@ -52,7 +52,7 @@ BootTime reads Windows' built-in event logs on demand, archives boot history int
 </tr>
 <tr>
 <td width="50%" valign="top"><b>Tiered Startup Manager</b><br>Default view focuses on 5 high-signal sources (<code>Run / RunOnce / Policies</code>, Startup Folders, MSIX <code>StartupTask</code>, non-system Scheduled Tasks, and third-party Auto/Delayed Services). Toggle one switch to inspect system entries and advanced autoruns.</td>
-<td width="50%" valign="top"><b>Desktop GUI + Native CLI</b><br>Dual binaries share one Rust core: <code>BootTime.exe</code> (Fluent WinUI 3 style, Light/Dark/System, <code>en-US</code>/<code>zh-CN</code>, <code>Ctrl+1</code>–<code>5</code>) and <code>boottime.exe</code> (clean pipes and zero console flash).</td>
+<td width="50%" valign="top"><b>Desktop GUI + Native CLI</b><br>Dual binaries share one Rust core: <code>BootTime.exe</code> (Fluent WinUI 3 style, Light/Dark/System, <code>en-US</code>/<code>zh-CN</code>, <code>Ctrl+1</code>–<code>5</code>, built-in Updates &amp; What's New) and <code>boottime.exe</code> (clean pipes, edition-aware <code>update</code>, zero console flash).</td>
 </tr>
 <tr>
 <td width="50%" valign="top"><b>Post-Boot Briefing &amp; Windows Settings Integration</b><br>Optional one-shot logon check (<code>BootTime.exe --post-boot</code>) sends a native Windows Toast summarizing boot duration, phase breakdown, delta vs. previous boot, and top delay (click opens the waterfall). Both the check and notification are toggleable with visible parent/child dependency, and BootTime registers its own AUMID &amp; icon so it appears cleanly in Windows <b>Apps &gt; Startup</b> and <b>System &gt; Notifications</b>.</td>
@@ -149,6 +149,7 @@ Global flags `--json`, `--lang en|zh`, and `--db <path>` apply to every command.
 | `boottime compare --baseline <id> --window 3` | Before/after window comparison around a Change Baseline |
 | `boottime history [--limit 20]` | List recorded Change Baselines |
 | `boottime background [status\|enable-startup\|disable-startup\|enable-notify\|disable-notify\|test-notify\|repair-identity]` | Inspect or configure post-boot startup check, briefing notification, and Windows identity |
+| `boottime update [--check] [--yes] [--version <tag>]` | Check or apply SHA-256-verified updates matching the installed edition (Full NSIS / Portable / CLI+MCP) |
 | `boottime ui` | Launch sibling `BootTime.exe` desktop GUI |
 | `boottime --mcp` | Start the standalone read-only stdio JSON-RPC 2.0 MCP server |
 

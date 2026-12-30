@@ -34,6 +34,7 @@ fn main() -> ExitCode {
         startup: &host,
         acl: &host,
         integration: &host,
+        updater: &host,
         store: &store,
         privacy: PrivacyContext::from_env(),
         use_color: !cli.mcp && color_enabled(),

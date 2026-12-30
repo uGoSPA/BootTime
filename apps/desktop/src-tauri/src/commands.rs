@@ -697,6 +697,102 @@ pub fn open_windows_settings(
     Ok(())
 }
 
+/// Builds persisted update settings combined with detected GUI edition and architecture.
+pub fn get_update_settings(
+    store: &HistoryStore,
+    current_version: &str,
+    exe_path: &Path,
+) -> Result<boottime_core::UpdateSettings, CommandError> {
+    let (edition, _) = boottime_core::detect_install_edition_from_paths(exe_path, true);
+    let auto_check_updates = store.get_auto_check_updates()?;
+    let skipped_version = store.get_skipped_update_version()?;
+    let last_checked_utc = store.get_last_update_check_utc()?;
+    Ok(boottime_core::UpdateSettings {
+        current_version: boottime_core::normalize_version(current_version),
+        edition,
+        arch: boottime_core::UpdateArch::current(),
+        auto_check_updates,
+        skipped_version,
+        last_checked_utc,
+    })
+}
+
+/// IPC handler for `set_auto_check_updates`.
+pub fn set_auto_check_updates(
+    store: &HistoryStore,
+    current_version: &str,
+    exe_path: &Path,
+    enabled: bool,
+) -> Result<boottime_core::UpdateSettings, CommandError> {
+    store.set_auto_check_updates(enabled)?;
+    get_update_settings(store, current_version, exe_path)
+}
+
+/// IPC handler for `skip_update_version`.
+pub fn skip_update_version(
+    store: &HistoryStore,
+    current_version: &str,
+    exe_path: &Path,
+    version: Option<String>,
+) -> Result<boottime_core::UpdateSettings, CommandError> {
+    store.set_skipped_update_version(version.as_deref())?;
+    get_update_settings(store, current_version, exe_path)
+}
+
+/// IPC handler for `check_for_updates`.
+pub fn check_for_updates(
+    updater: &dyn boottime_core::UpdateHost,
+    store: &HistoryStore,
+    current_version: &str,
+    exe_path: &Path,
+) -> Result<boottime_core::UpdateCheckResult, CommandError> {
+    let (edition, _) = boottime_core::detect_install_edition_from_paths(exe_path, true);
+    let latest = updater.fetch_release(None)?;
+    let checked_at_utc = Utc::now();
+    store.set_last_update_check_utc(checked_at_utc)?;
+    let skipped_version = store.get_skipped_update_version()?;
+    Ok(boottime_core::evaluate_update_check(
+        current_version,
+        edition,
+        boottime_core::UpdateArch::current(),
+        Some(latest),
+        skipped_version.as_deref(),
+        checked_at_utc,
+    ))
+}
+
+/// IPC handler for `apply_update`.
+pub fn apply_update(
+    updater: &dyn boottime_core::UpdateHost,
+    exe_path: &Path,
+    release: boottime_core::ReleaseInfo,
+) -> Result<boottime_core::UpdateApplyOutcome, CommandError> {
+    let (edition, target_dir) = boottime_core::detect_install_edition_from_paths(exe_path, true);
+    let request = boottime_core::build_update_apply_request(
+        &release,
+        edition,
+        boottime_core::UpdateArch::current(),
+        &target_dir,
+        std::process::id(),
+        true,
+    )?;
+    Ok(updater.apply_update(&request)?)
+}
+
+/// IPC handler for `open_external_url`.
+pub fn open_external_url(
+    updater: &dyn boottime_core::UpdateHost,
+    url: String,
+) -> Result<(), CommandError> {
+    if !boottime_core::is_allowed_external_url(&url) {
+        return Err(CommandError::Usage(format!(
+            "unsupported external URL: {url}"
+        )));
+    }
+    updater.open_external_url(&url)?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1000,5 +1096,97 @@ mod tests {
         assert!(open_windows_settings(&host, "ms-settings:notifications".to_string()).is_ok());
         assert!(open_windows_settings(&host, "https://example.com".to_string()).is_err());
         assert_eq!(host.opened_settings_uris().len(), 2);
+    }
+
+    #[test]
+    fn update_ipc_handlers_and_external_url_allowlist_work_offline() {
+        let release = boottime_core::ReleaseInfo {
+            tag_name: "v3.5.0".to_string(),
+            version: "3.5.0".to_string(),
+            name: "BootTime 3.5.0".to_string(),
+            body: "## Highlights\n- New updater".to_string(),
+            html_url: "https://github.com/uGoSPA/BootTime/releases/tag/v3.5.0".to_string(),
+            published_at: Some("2026-12-30T08:00:00Z".to_string()),
+            prerelease: false,
+            assets: vec![
+                boottime_core::ReleaseAsset {
+                    name: "BootTime_3.5.0_x64-setup.exe".to_string(),
+                    download_url: "https://github.com/uGoSPA/BootTime/releases/download/v3.5.0/BootTime_3.5.0_x64-setup.exe".to_string(),
+                    size: 9_000_000,
+                },
+                boottime_core::ReleaseAsset {
+                    name: "BootTime_3.5.0_x64-portable.zip".to_string(),
+                    download_url: "https://github.com/uGoSPA/BootTime/releases/download/v3.5.0/BootTime_3.5.0_x64-portable.zip".to_string(),
+                    size: 8_000_000,
+                },
+                boottime_core::ReleaseAsset {
+                    name: "BootTime_3.5.0_arm64-setup.exe".to_string(),
+                    download_url: "https://github.com/uGoSPA/BootTime/releases/download/v3.5.0/BootTime_3.5.0_arm64-setup.exe".to_string(),
+                    size: 9_000_000,
+                },
+                boottime_core::ReleaseAsset {
+                    name: "BootTime_3.5.0_arm64-portable.zip".to_string(),
+                    download_url: "https://github.com/uGoSPA/BootTime/releases/download/v3.5.0/BootTime_3.5.0_arm64-portable.zip".to_string(),
+                    size: 8_000_000,
+                },
+                boottime_core::ReleaseAsset {
+                    name: "SHA256SUMS.txt".to_string(),
+                    download_url: "https://github.com/uGoSPA/BootTime/releases/download/v3.5.0/SHA256SUMS.txt".to_string(),
+                    size: 512,
+                },
+            ],
+        };
+
+        let host = InMemoryHost::new().with_latest_release(release.clone());
+        let store = HistoryStore::open_in_memory().unwrap();
+
+        let tmp = std::env::temp_dir().join(format!(
+            "boottime-cmd-upd-{}-{}",
+            std::process::id(),
+            Utc::now().timestamp_nanos_opt().unwrap_or(0)
+        ));
+        std::fs::create_dir_all(&tmp).unwrap();
+        let gui_exe = tmp.join("BootTime.exe");
+        std::fs::write(&gui_exe, b"gui").unwrap();
+
+        let s_portable = get_update_settings(&store, "3.4.0", &gui_exe).unwrap();
+        assert_eq!(
+            s_portable.edition,
+            boottime_core::InstallEdition::FullPortable
+        );
+        assert!(s_portable.auto_check_updates);
+
+        std::fs::write(tmp.join("uninstall.exe"), b"u").unwrap();
+        let s_nsis = get_update_settings(&store, "3.4.0", &gui_exe).unwrap();
+        assert_eq!(s_nsis.edition, boottime_core::InstallEdition::FullInstalled);
+
+        let check = check_for_updates(&host, &store, "3.4.0", &gui_exe).unwrap();
+        assert!(check.update_available);
+        assert!(check.should_notify);
+        assert!(store.get_last_update_check_utc().unwrap().is_some());
+
+        let skipped =
+            skip_update_version(&store, "3.4.0", &gui_exe, Some("v3.5.0".to_string())).unwrap();
+        assert_eq!(skipped.skipped_version.as_deref(), Some("3.5.0"));
+        let check_skipped = check_for_updates(&host, &store, "3.4.0", &gui_exe).unwrap();
+        assert!(check_skipped.is_skipped);
+        assert!(!check_skipped.should_notify);
+
+        let off = set_auto_check_updates(&store, "3.4.0", &gui_exe, false).unwrap();
+        assert!(!off.auto_check_updates);
+
+        let outcome = apply_update(&host, &gui_exe, release).unwrap();
+        assert!(outcome.requires_restart);
+        assert_eq!(outcome.applied_version, "3.5.0");
+        assert_eq!(host.applied_updates().len(), 1);
+
+        assert!(open_external_url(
+            &host,
+            "https://github.com/uGoSPA/BootTime/releases".to_string()
+        )
+        .is_ok());
+        assert!(open_external_url(&host, "https://example.com".to_string()).is_err());
+
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }

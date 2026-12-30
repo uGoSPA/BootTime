@@ -12,12 +12,15 @@ use std::process::Command as ProcessCommand;
 
 use boottime_core::privacy::PrivacyContext;
 use boottime_core::{
-    build_boot_notification_payload, build_phase_waterfall, compare_baseline_window, compare_boots,
-    correlate_startup_inventory, diff_startup_inventories, rank_slowdowns, AclManager, AclStatus,
+    build_boot_notification_payload, build_phase_waterfall, build_update_apply_request,
+    compare_baseline_window, compare_boots, correlate_startup_inventory,
+    detect_install_edition_from_paths, diff_startup_inventories, evaluate_update_check,
+    is_newer_version, rank_slowdowns, select_update_asset_name, AclManager, AclStatus,
     AppIntegrationHost, BackgroundSettings, BootComparison, BootRecord, BootTelemetryHost,
-    ChangeBaseline, ControlCapability, CurrentBootInfo, PhaseWaterfallEntry, ReadStatus,
-    SlowdownItem, SlowdownRankingEntry, StartupAttribution, StartupInventory, StartupInventoryHost,
-    StartupItem, StartupRegistrationState, StartupSourceKind, StartupState, ToggleOutcome,
+    ChangeBaseline, ControlCapability, CurrentBootInfo, InstallEdition, PhaseWaterfallEntry,
+    ReadStatus, SlowdownItem, SlowdownRankingEntry, StartupAttribution, StartupInventory,
+    StartupInventoryHost, StartupItem, StartupRegistrationState, StartupSourceKind, StartupState,
+    ToggleOutcome, UpdateArch, UpdateHost,
 };
 use boottime_storage::{default_notification_icon_path, HistoryStats, HistoryStore};
 use chrono::{Duration, Utc};
@@ -25,7 +28,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::cli::{
     BackgroundAction, BackgroundArgs, Cli, Command, CompareArgs, SetupAclArgs, StartupArgs,
-    ToggleArgs,
+    ToggleArgs, UpdateArgs, UpdateEditionArg,
 };
 use crate::error::CliError;
 use crate::i18n::{Lang, Text};
@@ -41,6 +44,7 @@ pub struct AppContext<'a> {
     pub startup: &'a dyn StartupInventoryHost,
     pub acl: &'a dyn AclManager,
     pub integration: &'a dyn AppIntegrationHost,
+    pub updater: &'a dyn UpdateHost,
     pub store: &'a HistoryStore,
     pub privacy: PrivacyContext,
     pub use_color: bool,
@@ -128,6 +132,9 @@ pub fn run_cli<W: Write>(args: Cli, ctx: &AppContext<'_>, out: &mut W) -> Result
         }
         Some(Command::Background(bg_args)) => {
             run_background_cmd(&bg_args, args.json, ctx, lang, out)
+        }
+        Some(Command::Update(update_args)) => {
+            run_update_cmd(&update_args, args.json, ctx, lang, out)
         }
         Some(Command::Ui) => run_ui_cmd(),
     }
@@ -416,21 +423,9 @@ fn run_setup_acl_cmd<W: Write>(
     Ok(())
 }
 
-fn find_parent_gui_exe(current_exe: &std::path::Path) -> Option<std::path::PathBuf> {
-    let bin_dir = current_exe.parent()?;
-    let is_bin_dir = bin_dir
-        .file_name()
-        .is_some_and(|name| name.eq_ignore_ascii_case("bin"));
-    if !is_bin_dir {
-        return None;
-    }
-    let gui_path = bin_dir.parent()?.join("BootTime.exe");
-    gui_path.is_file().then_some(gui_path)
-}
-
 fn resolve_gui_exe_for_cli() -> String {
     if let Ok(current_exe) = std::env::current_exe() {
-        if let Some(gui_path) = find_parent_gui_exe(&current_exe) {
+        if let Some(gui_path) = boottime_core::resolve_gui_exe_from_cli_path(&current_exe) {
             return gui_path.to_string_lossy().into_owned();
         }
         return current_exe.to_string_lossy().into_owned();
@@ -551,9 +546,195 @@ fn run_background_cmd<W: Write>(
     Ok(())
 }
 
+fn run_update_cmd<W: Write>(
+    args: &UpdateArgs,
+    as_json: bool,
+    ctx: &AppContext<'_>,
+    lang: Lang,
+    out: &mut W,
+) -> Result<(), CliError> {
+    let is_zh = matches!(lang, Lang::Zh);
+    let current_exe =
+        std::env::current_exe().unwrap_or_else(|_| std::path::PathBuf::from("boottime.exe"));
+    let (detected_edition, detected_dir) = detect_install_edition_from_paths(&current_exe, false);
+    let edition = match args.edition {
+        UpdateEditionArg::Auto => detected_edition,
+        UpdateEditionArg::Full => InstallEdition::FullInstalled,
+        UpdateEditionArg::Portable => InstallEdition::FullPortable,
+        UpdateEditionArg::Cli => InstallEdition::CliOnly,
+    };
+    let target_dir = if matches!(args.edition, UpdateEditionArg::Auto) {
+        detected_dir
+    } else if matches!(
+        edition,
+        InstallEdition::FullInstalled | InstallEdition::FullPortable
+    ) {
+        boottime_core::resolve_gui_exe_from_cli_path(&current_exe)
+            .and_then(|p| p.parent().map(std::path::Path::to_path_buf))
+            .unwrap_or(detected_dir)
+    } else {
+        current_exe
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .map(std::path::Path::to_path_buf)
+            .unwrap_or(detected_dir)
+    };
+
+    let current_version = env!("CARGO_PKG_VERSION");
+    let arch = UpdateArch::current();
+    let release = ctx.updater.fetch_release(args.version.as_deref())?;
+    let checked_at = Utc::now();
+    let _ = ctx.store.set_last_update_check_utc(checked_at);
+
+    let skipped_version = ctx.store.get_skipped_update_version().ok().flatten();
+    let mut check = evaluate_update_check(
+        current_version,
+        edition,
+        arch,
+        Some(release.clone()),
+        skipped_version.as_deref(),
+        checked_at,
+    );
+    let target_version_requested = args.version.is_some();
+    let asset_name = select_update_asset_name(&release.version, edition, arch);
+    check.asset_name = Some(asset_name.clone());
+
+    let needs_apply = if target_version_requested {
+        true
+    } else {
+        is_newer_version(current_version, &release.version)
+    };
+
+    if args.check || !needs_apply {
+        if as_json {
+            write_json(out, &check)?;
+        } else if is_zh {
+            writeln!(
+                out,
+                "当前版本：v{current_version}\n安装类型：{}\n架构：{}\n最新版本：v{}\n匹配产物：{asset_name}",
+                edition.display_label(true),
+                arch.as_str(),
+                release.version,
+            )?;
+            if needs_apply {
+                writeln!(
+                    out,
+                    "\n发现新版本：v{current_version} -> v{}",
+                    release.version
+                )?;
+                if !release.body.trim().is_empty() {
+                    writeln!(out, "\n更新内容：\n{}", release.body.trim())?;
+                }
+                writeln!(out, "\n运行 `boottime update` 即可校验并更新。")?;
+            } else {
+                writeln!(out, "\n当前已是最新版本。")?;
+            }
+        } else {
+            writeln!(
+                out,
+                "Current version: v{current_version}\nEdition: {}\nArchitecture: {}\nLatest version: v{}\nTarget artifact: {asset_name}",
+                edition.display_label(false),
+                arch.as_str(),
+                release.version,
+            )?;
+            if needs_apply {
+                writeln!(
+                    out,
+                    "\nUpdate available: v{current_version} -> v{}",
+                    release.version
+                )?;
+                if !release.body.trim().is_empty() {
+                    writeln!(out, "\nWhat's New:\n{}", release.body.trim())?;
+                }
+                writeln!(
+                    out,
+                    "\nRun `boottime update` to download, verify SHA-256, and update."
+                )?;
+            } else {
+                writeln!(out, "\nYou are already up to date.")?;
+            }
+        }
+        return Ok(());
+    }
+
+    if !args.yes {
+        if is_zh {
+            writeln!(
+                out,
+                "准备更新 BootTime：v{current_version} -> v{}（{}）\n产物：{asset_name}",
+                release.version,
+                edition.display_label(true),
+            )?;
+            if !release.body.trim().is_empty() {
+                writeln!(out, "\n更新内容：\n{}", release.body.trim())?;
+            }
+            write!(out, "\n继续下载、校验 SHA-256 并更新吗？[y/N] ")?;
+        } else {
+            writeln!(
+                out,
+                "Update BootTime: v{current_version} -> v{} ({})\nArtifact: {asset_name}",
+                release.version,
+                edition.display_label(false),
+            )?;
+            if !release.body.trim().is_empty() {
+                writeln!(out, "\nWhat's New:\n{}", release.body.trim())?;
+            }
+            write!(
+                out,
+                "\nDownload, verify SHA-256, and apply update now? [y/N] "
+            )?;
+        }
+        out.flush()?;
+        let mut line = String::new();
+        let bytes = io::stdin().read_line(&mut line).unwrap_or(0);
+        let ans = line.trim().to_ascii_lowercase();
+        if bytes == 0 || !matches!(ans.as_str(), "y" | "yes") {
+            let msg = if is_zh {
+                "已取消更新（非交互环境请附加 `--yes`）。"
+            } else {
+                "Update cancelled (pass `--yes` in non-interactive shells)."
+            };
+            writeln!(out, "{msg}")?;
+            return Ok(());
+        }
+    }
+
+    let request = build_update_apply_request(
+        &release,
+        edition,
+        arch,
+        &target_dir,
+        std::process::id(),
+        false,
+    )?;
+    let outcome = ctx.updater.apply_update(&request)?;
+    if as_json {
+        write_json(out, &outcome)?;
+    } else if is_zh {
+        writeln!(
+            out,
+            "已校验 SHA-256（{}）并启动更新：\n{}\n{}",
+            outcome.sha256,
+            outcome.asset_name,
+            if matches!(edition, InstallEdition::FullInstalled) {
+                "已启动桌面安装包，请按向导完成更新。"
+            } else {
+                "已启动后台替换脚本，本进程退出后将自动完成文件更新。"
+            }
+        )?;
+    } else {
+        writeln!(
+            out,
+            "SHA-256 verified ({}).\n{}",
+            outcome.sha256, outcome.message
+        )?;
+    }
+    Ok(())
+}
+
 fn run_ui_cmd() -> Result<(), CliError> {
     let current_exe = std::env::current_exe()?;
-    let gui_path = find_parent_gui_exe(&current_exe).ok_or_else(|| {
+    let gui_path = boottime_core::resolve_gui_exe_from_cli_path(&current_exe).ok_or_else(|| {
         CliError::NotFound(format!(
             "BootTime.exe was not found next to the parent directory of {} (install the full desktop package to use `boottime ui`)",
             current_exe.display()

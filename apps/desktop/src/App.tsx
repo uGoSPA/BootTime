@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getBootTimeClient } from './api/client';
 import { Layout, type NavPage } from './components/Layout';
+import { UpdateModal } from './components/UpdateModal';
 import { ToastStack, type ToastMessage } from './components/ui/Badges';
 import { detectInitialLang, persistLang, t, type Lang } from './i18n';
-import { AboutPage } from './pages/AboutPage';
+import { AboutPage, APP_VERSION } from './pages/AboutPage';
 import { OverviewPage } from './pages/OverviewPage';
 import { SettingsAiPage } from './pages/SettingsAiPage';
 import { StartupManagerPage } from './pages/StartupManagerPage';
@@ -23,6 +24,8 @@ import type {
   SlowdownRankingEntry,
   StartupInventory,
   StartupItem,
+  UpdateCheckResult,
+  UpdateSettings,
 } from './types/boottime';
 import { applyTheme, getInitialTheme, type ThemePreference } from './utils/theme';
 
@@ -44,6 +47,15 @@ export function App() {
   const [mcpConfig, setMcpConfig] = useState<McpConfigDto | null>(null);
   const [backgroundSettings, setBackgroundSettings] = useState<BackgroundSettings | null>(null);
   const [bgBusy, setBgBusy] = useState(false);
+
+  // Update & What's New state
+  const [updateSettings, setUpdateSettings] = useState<UpdateSettings | null>(null);
+  const [updateCheck, setUpdateCheck] = useState<UpdateCheckResult | null>(null);
+  const [updateModalOpen, setUpdateModalOpen] = useState(false);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [applyingUpdate, setApplyingUpdate] = useState(false);
+  const [updateBusy, setUpdateBusy] = useState(false);
+  const autoCheckedRef = useRef(false);
 
   // Waterfall & Compare state
   const [waterfallMode, setWaterfallMode] = useState<WaterfallMode>('single');
@@ -152,7 +164,7 @@ export function App() {
         else setLoading(true);
         setError(null);
 
-        const [ov, bootList, rankList, blList, inv, mcp, bg] = await Promise.all([
+        const [ov, bootList, rankList, blList, inv, mcp, bg, upd] = await Promise.all([
           client.getBootOverview(),
           client.listBoots({ limit: 50 }),
           client.getSlowdownRanking({ limitBoots: 12, top: 15 }),
@@ -160,6 +172,7 @@ export function App() {
           client.listStartupItems({ includeAdvanced }),
           client.getMcpConfig(),
           client.getBackgroundSettings(),
+          client.getUpdateSettings(),
         ]);
 
         setOverview(ov);
@@ -169,6 +182,7 @@ export function App() {
         setInventory(inv);
         setMcpConfig(mcp);
         setBackgroundSettings(bg);
+        setUpdateSettings(upd);
 
         if (bootList.length > 0) {
           setSelectedBootId((prev) =>
@@ -200,6 +214,35 @@ export function App() {
   useEffect(() => {
     void loadCoreData(false);
   }, [loadCoreData]);
+
+  // Automatic update check once on app launch when enabled in Settings
+  useEffect(() => {
+    if (!updateSettings || autoCheckedRef.current) return;
+    autoCheckedRef.current = true;
+    if (!updateSettings.auto_check_updates) return;
+
+    let cancelled = false;
+    setCheckingUpdate(true);
+    client
+      .checkForUpdates()
+      .then((res) => {
+        if (cancelled) return;
+        setUpdateCheck(res);
+        setUpdateSettings((prev) => (prev ? { ...prev, last_checked_utc: res.checked_at_utc } : prev));
+        if (res.should_notify && res.latest) {
+          setUpdateModalOpen(true);
+        }
+      })
+      .catch(() => {
+        // Silent failure on automatic background launch check (never nag offline users).
+      })
+      .finally(() => {
+        if (!cancelled) setCheckingUpdate(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [client, updateSettings]);
 
   // Load selected boot detail
   useEffect(() => {
@@ -436,6 +479,131 @@ export function App() {
     [client, lang, pushToast],
   );
 
+  const handleOpenExternalUrl = useCallback(
+    async (url: string) => {
+      if (client.isDemo) {
+        pushToast('info', t(lang, 'updateDemoExternalLinkToast', { url }));
+        return;
+      }
+      try {
+        await client.openExternalUrl(url);
+      } catch (err) {
+        pushToast('error', err instanceof Error ? err.message : String(err));
+      }
+    },
+    [client, lang, pushToast],
+  );
+
+  const handleCheckForUpdates = useCallback(async () => {
+    try {
+      setCheckingUpdate(true);
+      const res = await client.checkForUpdates();
+      setUpdateCheck(res);
+      setUpdateSettings((prev) =>
+        prev ? { ...prev, last_checked_utc: res.checked_at_utc } : prev,
+      );
+      if (res.update_available && res.latest) {
+        setUpdateModalOpen(true);
+      } else {
+        pushToast('success', t(lang, 'updateUpToDate', { version: APP_VERSION }));
+      }
+    } catch (err) {
+      pushToast('error', err instanceof Error ? err.message : String(err));
+    } finally {
+      setCheckingUpdate(false);
+    }
+  }, [client, lang, pushToast]);
+
+  const handleApplyUpdate = useCallback(async () => {
+    const target = updateCheck?.latest;
+    if (!target) return;
+    try {
+      setApplyingUpdate(true);
+      const outcome = await client.applyUpdate(target);
+      if (client.isDemo) {
+        pushToast(
+          'info',
+          t(lang, 'updateDemoAppliedToast', {
+            version: outcome.applied_version,
+            asset: outcome.asset_name,
+          }),
+        );
+        setUpdateModalOpen(false);
+      } else {
+        pushToast(
+          'success',
+          t(lang, 'updateAppliedToast', {
+            sha: outcome.sha256.slice(0, 12),
+            version: outcome.applied_version,
+          }),
+        );
+      }
+    } catch (err) {
+      pushToast('error', err instanceof Error ? err.message : String(err));
+    } finally {
+      setApplyingUpdate(false);
+    }
+  }, [client, lang, pushToast, updateCheck]);
+
+  const handleSkipVersion = useCallback(
+    async (version: string) => {
+      try {
+        setUpdateBusy(true);
+        const next = await client.skipUpdateVersion(version);
+        setUpdateSettings(next);
+        setUpdateCheck((prev) =>
+          prev
+            ? { ...prev, is_skipped: true, should_notify: false }
+            : prev,
+        );
+        setUpdateModalOpen(false);
+        pushToast('info', t(lang, 'updateSkippedToast', { version }));
+      } catch (err) {
+        pushToast('error', err instanceof Error ? err.message : String(err));
+      } finally {
+        setUpdateBusy(false);
+      }
+    },
+    [client, lang, pushToast],
+  );
+
+  const handleClearSkippedVersion = useCallback(async () => {
+    try {
+      setUpdateBusy(true);
+      const next = await client.skipUpdateVersion(null);
+      setUpdateSettings(next);
+      setUpdateCheck((prev) =>
+        prev
+          ? { ...prev, is_skipped: false, should_notify: prev.update_available }
+          : prev,
+      );
+      pushToast('success', t(lang, 'updateRestoredToast'));
+    } catch (err) {
+      pushToast('error', err instanceof Error ? err.message : String(err));
+    } finally {
+      setUpdateBusy(false);
+    }
+  }, [client, lang, pushToast]);
+
+  const handleToggleAutoCheckUpdates = useCallback(
+    async (enabled: boolean) => {
+      try {
+        setUpdateBusy(true);
+        const next = await client.setAutoCheckUpdates(enabled);
+        setUpdateSettings(next);
+        pushToast(
+          enabled ? 'success' : 'info',
+          t(lang, enabled ? 'updateAutoCheckEnabledToast' : 'updateAutoCheckDisabledToast'),
+        );
+      } catch (err) {
+        pushToast('error', err instanceof Error ? err.message : String(err));
+      } finally {
+        setUpdateBusy(false);
+      }
+    },
+    [client, lang, pushToast],
+  );
+
   const handleExportJson = useCallback(async () => {
     try {
       const json = await client.exportHistoryJson();
@@ -500,9 +668,21 @@ export function App() {
       isDemo={client.isDemo}
       onRefresh={() => void loadCoreData(true)}
       refreshing={refreshing}
+      updateAvailableDot={Boolean(updateCheck?.update_available && !updateCheck.is_skipped)}
     >
       {activePage === 'about' ? (
-        <AboutPage lang={lang} />
+        <AboutPage
+          lang={lang}
+          updateSettings={updateSettings}
+          updateCheck={updateCheck}
+          checkingUpdate={checkingUpdate}
+          applyingUpdate={applyingUpdate}
+          onCheckForUpdates={() => void handleCheckForUpdates()}
+          onOpenUpdateModal={() => setUpdateModalOpen(true)}
+          onApplyUpdate={() => void handleApplyUpdate()}
+          onClearSkippedVersion={() => void handleClearSkippedVersion()}
+          onOpenExternalUrl={(url) => void handleOpenExternalUrl(url)}
+        />
       ) : loading && !overview ? (
         <div className="flex min-h-[60vh] items-center justify-center text-[13px] text-[var(--win-ink-2)]">
           {t(lang, 'loading')}
@@ -583,6 +763,10 @@ export function App() {
                 onSendTestNotification={() => void handleSendTestNotification()}
                 onRepairIdentity={() => void handleRepairIdentity()}
                 onOpenWindowsSettings={(uri) => void handleOpenWindowsSettings(uri)}
+                updateSettings={updateSettings}
+                updateBusy={updateBusy}
+                onToggleAutoCheckUpdates={(enabled) => void handleToggleAutoCheckUpdates(enabled)}
+                onClearSkippedVersion={() => void handleClearSkippedVersion()}
                 lang={lang}
                 onLangChange={handleLangChange}
                 theme={theme}
@@ -597,6 +781,26 @@ export function App() {
             )}
           </>
         )
+      )}
+
+      {updateCheck?.latest && (
+        <UpdateModal
+          open={updateModalOpen}
+          currentVersion={APP_VERSION}
+          edition={updateCheck.edition}
+          assetName={updateCheck.asset_name}
+          release={updateCheck.latest}
+          applying={applyingUpdate}
+          lang={lang}
+          onUpdateNow={() => void handleApplyUpdate()}
+          onOpenGitHub={() => void handleOpenExternalUrl(updateCheck.latest!.html_url)}
+          onRemindLater={() => setUpdateModalOpen(false)}
+          onSkipVersion={(ver) => void handleSkipVersion(ver)}
+          onOpenSettings={() => {
+            setUpdateModalOpen(false);
+            setActivePage('settings');
+          }}
+        />
       )}
 
       <ToastStack toasts={toasts} onDismiss={dismissToast} />

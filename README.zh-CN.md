@@ -52,7 +52,7 @@ BootTime 按需读取 Windows 内置事件日志并归档至本地 SQLite 数据
 </tr>
 <tr>
 <td width="50%" valign="top"><b>分层启动项管理</b><br>默认聚焦 5 大高相关来源（<code>Run / RunOnce / Policies</code>、启动文件夹、MSIX <code>StartupTask</code>、非系统计划任务、第三方自启/延迟启动服务），一键展开系统条目与高级自启点。</td>
-<td width="50%" valign="top"><b>桌面端 + 原生 CLI 双入口</b><br>共享同一套 Rust 核心：<code>BootTime.exe</code>（Windows 11 Fluent 风格、浅/深/跟随系统、中英双语、<code>Ctrl+1</code>–<code>5</code>）与 <code>boottime.exe</code>（管道干净、无黑窗闪烁）。</td>
+<td width="50%" valign="top"><b>桌面端 + 原生 CLI 双入口</b><br>共享同一套 Rust 核心：<code>BootTime.exe</code>（Windows 11 Fluent 风格、浅/深/跟随系统、中英双语、<code>Ctrl+1</code>–<code>5</code>、内置检查更新与 What's New）与 <code>boottime.exe</code>（管道干净、支持版本形态识别 <code>update</code>、无黑窗闪烁）。</td>
 </tr>
 <tr>
 <td width="50%" valign="top"><b>开机简报通知与系统设置集成</b><br>可选的一次性登录后检查（<code>BootTime.exe --post-boot</code>）会弹出原生 Windows Toast，汇总开机耗时、阶段拆解、与上次同类型对比及主要拖慢项（点击直达瀑布图）。检查任务与通知均可在设置中开关并展示父子依赖；注册专属 AUMID 与图标，在 Windows <b>应用 &gt; 启动</b>与<b>系统 &gt; 通知</b>中清晰显示。</td>
@@ -149,7 +149,8 @@ Windows 默认仅允许管理员读取 `Microsoft-Windows-Diagnostics-Performanc
 | `boottime compare --baseline <id> --window 3` | 按变更基线前后窗口对比优化收益 |
 | `boottime history [--limit 20]` | 查看已记录的变更基线 |
 | `boottime background [status\|enable-startup\|disable-startup\|enable-notify\|disable-notify\|test-notify\|repair-identity]` | 查看或开关开机后检查任务、简报通知与 Windows 身份注册 |
-| `boottime ui` | 唤起同目录 `BootTime.exe` 桌面端 |
+| `boottime update [--check] [--yes] [--version <tag>]` | 按当前安装形态（完整安装包 / 便携版 / 仅 CLI+MCP）检测并校验 SHA-256 更新 |
+| `boottime ui` | 唤起上级目录的 `BootTime.exe` 桌面端 |
 | `boottime --mcp` | 启动独立只读 stdio JSON-RPC 2.0 MCP 服务 |
 
 ```json
