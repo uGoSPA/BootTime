@@ -1623,7 +1623,12 @@ mod tests {
         assert!(!empty.has_cached_data);
         assert!(empty.boots.is_empty());
 
-        let b1 = sample_boot(8, 22_000, BootType::Cold);
+        let b1 = make_boot(
+            Utc.with_ymd_and_hms(2026, 12, 30, 8, 0, 0).unwrap(),
+            BootType::Cold,
+            12_000,
+            10_000,
+        );
         let inv = StartupInventory {
             scanned_at_utc: b1.recorded_at_utc,
             include_advanced: true,

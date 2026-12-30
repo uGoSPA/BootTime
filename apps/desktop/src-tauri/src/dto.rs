@@ -57,7 +57,7 @@ pub struct HistoryExportDto {
 }
 
 /// Combined dashboard snapshot returned by cache-first load and live parallel refresh.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DashboardSnapshotDto {
     pub from_cache: bool,
     pub has_cached_data: bool,
