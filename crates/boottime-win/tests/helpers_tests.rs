@@ -616,7 +616,7 @@ fn windows_host_app_integration_degrades_gracefully_on_non_windows() {
 
 #[test]
 fn update_swapper_scripts_and_non_windows_update_host() {
-    use boottime_core::{InstallEdition, UpdateHost};
+    use boottime_core::InstallEdition;
 
     let nsis_script =
         boottime_win::helpers::build_update_swapper_script(InstallEdition::FullInstalled);
@@ -635,6 +635,7 @@ fn update_swapper_scripts_and_non_windows_update_host() {
 
     #[cfg(not(windows))]
     {
+        use boottime_core::UpdateHost;
         let host = WindowsHost::new();
         assert!(host.fetch_release(None).is_err());
         assert!(host.open_external_url("https://evil.example").is_err());
