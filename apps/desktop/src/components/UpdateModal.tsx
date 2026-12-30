@@ -193,9 +193,20 @@ export function UpdateModal({
 
         {/* Body: What's New */}
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
-          <div className="mb-2.5 flex items-center gap-1.5 text-[12.5px] font-semibold text-[var(--win-ink)]">
-            <Sparkles className="h-3.5 w-3.5 text-[var(--win-accent)]" />
-            {t(lang, 'whatsNewTitle')} — {release.name}
+          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-[12.5px] font-semibold text-[var(--win-ink)]">
+              <Sparkles className="h-3.5 w-3.5 text-[var(--win-accent)]" />
+              {t(lang, 'whatsNewTitle')} — {release.name}
+            </div>
+            <button
+              type="button"
+              disabled={applying}
+              onClick={onOpenGitHub}
+              className="inline-flex items-center gap-1 text-[11.5px] font-medium text-[var(--win-accent)] hover:underline disabled:opacity-45"
+            >
+              {t(lang, 'updateViewGitHubBtn')}
+              <ExternalLink className="h-3 w-3" />
+            </button>
           </div>
 
           <div className="win-card-subtle max-h-[260px] overflow-y-auto p-3.5">
@@ -220,26 +231,15 @@ export function UpdateModal({
         {/* Footer */}
         <div className="border-t border-[var(--win-stroke)] bg-[var(--win-layer-subtle)] px-5 py-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                disabled={applying}
-                onClick={() => onSkipVersion(release.version)}
-                className="win-control inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium disabled:opacity-45"
-              >
-                <BellOff className="h-3.5 w-3.5" />
-                {t(lang, 'updateSkipVersionBtn')}
-              </button>
-              <button
-                type="button"
-                disabled={applying}
-                onClick={onOpenGitHub}
-                className="win-control inline-flex items-center gap-1 px-2.5 py-1.5 text-[12px] font-medium disabled:opacity-45"
-              >
-                {t(lang, 'updateViewGitHubBtn')}
-                <ExternalLink className="h-3 w-3" />
-              </button>
-            </div>
+            <button
+              type="button"
+              disabled={applying}
+              onClick={() => onSkipVersion(release.version)}
+              className="win-control inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium disabled:opacity-45"
+            >
+              <BellOff className="h-3.5 w-3.5" />
+              {t(lang, 'updateSkipVersionBtn')}
+            </button>
 
             <div className="flex flex-wrap items-center gap-2">
               <button
