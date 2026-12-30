@@ -98,7 +98,7 @@ jobs:
       - name: Run tests
         run: cargo test --workspace
 
-      - name: Check PowerShell script syntax
+      - name: Check PowerShell 5.1 script syntax & iex
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
@@ -110,20 +110,82 @@ jobs:
           $hasErrors = $false
           foreach ($script in $scripts) {
             $fullPath = (Resolve-Path -LiteralPath $script).Path
+            $bytes = [System.IO.File]::ReadAllBytes($fullPath)
+            if ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) {
+              $hasErrors = $true
+              Write-Error "$script contains a UTF-8 BOM; save as UTF-8 without BOM."
+            }
             $tokens = $null
             $parseErrors = $null
-            [void][System.Management.Automation.Language.Parser]::ParseFile($fullPath, [ref]$tokens, [ref]$parseErrors)
+            $ast = [System.Management.Automation.Language.Parser]::ParseFile($fullPath, [ref]$tokens, [ref]$parseErrors)
             if ($parseErrors -and $parseErrors.Count -gt 0) {
               $hasErrors = $true
               foreach ($err in $parseErrors) {
                 Write-Error "$script ($($err.Extent.StartLineNumber):$($err.Extent.StartColumnNumber)): $($err.Message)"
               }
+            } elseif ($null -ne $ast.ParamBlock) {
+              $hasErrors = $true
+              Write-Error "$script has a top-level param block; wrap inside a scriptblock so irm | iex works."
             } else {
-              Write-Host "OK: $script"
+              Write-Host "OK (AST): $script"
             }
           }
           if ($hasErrors) {
             exit 1
+          }
+
+          $env:BOOTTIME_SCRIPT_SYNTAX_CHECK = '1'
+          try {
+            foreach ($script in $scripts) {
+              $fullPath = (Resolve-Path -LiteralPath $script).Path
+              (Get-Content -LiteralPath $fullPath -Raw) | Invoke-Expression
+              if (Test-Path -LiteralPath 'Variable:\__btMain') {
+                throw "$script leaked __btMain into caller scope after Invoke-Expression."
+              }
+              Write-Host "OK (iex): $script"
+            }
+            & (Resolve-Path -LiteralPath 'scripts/install.ps1').Path -Version v3.4.1 -CliOnly
+            & (Resolve-Path -LiteralPath 'scripts/cli.ps1').Path -Version v3.4.1
+            & (Resolve-Path -LiteralPath 'scripts/uninstall.ps1').Path -Purge
+            Write-Host 'OK (direct args): PowerShell 5.1'
+          } finally {
+            Remove-Item Env:\BOOTTIME_SCRIPT_SYNTAX_CHECK -ErrorAction SilentlyContinue
+          }
+
+      - name: Check PowerShell 7 script syntax & iex
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $scripts = @(
+            'scripts/install.ps1',
+            'scripts/cli.ps1',
+            'scripts/uninstall.ps1'
+          )
+          $env:BOOTTIME_SCRIPT_SYNTAX_CHECK = '1'
+          try {
+            foreach ($script in $scripts) {
+              $fullPath = (Resolve-Path -LiteralPath $script).Path
+              $tokens = $null
+              $parseErrors = $null
+              $ast = [System.Management.Automation.Language.Parser]::ParseFile($fullPath, [ref]$tokens, [ref]$parseErrors)
+              if ($parseErrors -and $parseErrors.Count -gt 0) {
+                throw "$script has $($parseErrors.Count) parse error(s) in pwsh."
+              }
+              if ($null -ne $ast.ParamBlock) {
+                throw "$script has a top-level param block."
+              }
+              (Get-Content -LiteralPath $fullPath -Raw) | Invoke-Expression
+              if (Test-Path -LiteralPath 'Variable:\__btMain') {
+                throw "$script leaked __btMain into caller scope after Invoke-Expression."
+              }
+              Write-Host "OK (pwsh iex): $script"
+            }
+            & (Resolve-Path -LiteralPath 'scripts/install.ps1').Path -Version v3.4.1 -CliOnly
+            & (Resolve-Path -LiteralPath 'scripts/cli.ps1').Path -Version v3.4.1
+            & (Resolve-Path -LiteralPath 'scripts/uninstall.ps1').Path -Purge
+            Write-Host 'OK (direct args): PowerShell 7'
+          } finally {
+            Remove-Item Env:\BOOTTIME_SCRIPT_SYNTAX_CHECK -ErrorAction SilentlyContinue
           }
 
       - name: Check for desktop frontend
