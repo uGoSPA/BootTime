@@ -29,6 +29,28 @@ import type {
 } from './types/boottime';
 import { applyTheme, getInitialTheme, type ThemePreference } from './utils/theme';
 
+const LAST_REFRESHED_STORAGE_KEY = 'boottime.lastRefreshedAt';
+const MIN_REFRESH_SPIN_MS = 550;
+
+function readLastRefreshedAt(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(LAST_REFRESHED_STORAGE_KEY);
+    return raw && !Number.isNaN(new Date(raw).getTime()) ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+function persistLastRefreshedAt(iso: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(LAST_REFRESHED_STORAGE_KEY, iso);
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export function App() {
   const client = useRef(getBootTimeClient()).current;
 
@@ -38,6 +60,10 @@ export function App() {
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [minSpinActive, setMinSpinActive] = useState(true);
+  const [lastRefreshedAt, setLastRefreshedAt] = useState<string | null>(() => readLastRefreshedAt());
+  const [refreshNonce, setRefreshNonce] = useState(0);
+  const spinTimerRef = useRef<number | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const [overview, setOverview] = useState<BootOverviewDto | null>(null);
@@ -157,9 +183,29 @@ export function App() {
     [client],
   );
 
+  const startVisualSpin = useCallback(() => {
+    setMinSpinActive(true);
+    if (spinTimerRef.current !== null) {
+      window.clearTimeout(spinTimerRef.current);
+    }
+    spinTimerRef.current = window.setTimeout(() => {
+      setMinSpinActive(false);
+      spinTimerRef.current = null;
+    }, MIN_REFRESH_SPIN_MS);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (spinTimerRef.current !== null) {
+        window.clearTimeout(spinTimerRef.current);
+      }
+    };
+  }, []);
+
   const loadCoreData = useCallback(
     async (isManualRefresh = false) => {
       try {
+        startVisualSpin();
         if (isManualRefresh) setRefreshing(true);
         else setLoading(true);
         setError(null);
@@ -201,6 +247,11 @@ export function App() {
             prev && blList.some((bl) => bl.id === prev) ? prev : blList[0].id,
           );
         }
+
+        const nowIso = new Date().toISOString();
+        setLastRefreshedAt(nowIso);
+        persistLastRefreshedAt(nowIso);
+        setRefreshNonce((n) => n + 1);
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err));
       } finally {
@@ -208,7 +259,7 @@ export function App() {
         setRefreshing(false);
       }
     },
-    [client, includeAdvanced],
+    [client, includeAdvanced, startVisualSpin],
   );
 
   useEffect(() => {
@@ -261,7 +312,7 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [client, selectedBootId, pushToast]);
+  }, [client, selectedBootId, pushToast, refreshNonce]);
 
   // Load comparison when inputs change
   useEffect(() => {
@@ -311,6 +362,7 @@ export function App() {
     beforeBootId,
     afterBootId,
     pushToast,
+    refreshNonce,
   ]);
 
   // Reload startup inventory when includeAdvanced toggles
@@ -667,7 +719,9 @@ export function App() {
       lang={lang}
       isDemo={client.isDemo}
       onRefresh={() => void loadCoreData(true)}
-      refreshing={refreshing}
+      refreshing={loading || refreshing}
+      refreshSpinning={loading || refreshing || minSpinActive}
+      lastRefreshedAt={lastRefreshedAt}
       updateAvailableDot={Boolean(updateCheck?.update_available && !updateCheck.is_skipped)}
     >
       {activePage === 'about' ? (

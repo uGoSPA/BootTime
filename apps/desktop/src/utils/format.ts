@@ -77,6 +77,36 @@ export function formatDayLabel(iso: string): string {
   return `${m}/${day}`;
 }
 
+export function formatRefreshTime(iso: string | null | undefined, lang: Lang = 'en-US'): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  const now = new Date();
+  const sameDay =
+    d.getFullYear() === now.getFullYear() &&
+    d.getMonth() === now.getMonth() &&
+    d.getDate() === now.getDate();
+  try {
+    if (sameDay) {
+      return new Intl.DateTimeFormat(lang, {
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: false,
+      }).format(d);
+    }
+    return new Intl.DateTimeFormat(lang, {
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).format(d);
+  } catch {
+    return sameDay ? iso.slice(11, 19) : iso.slice(5, 16).replace('T', ' ');
+  }
+}
+
 /**
  * Mirrors crates/boottime-core/src/diagnostics.rs `build_phase_waterfall`.
  */

@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import logoUrl from '../assets/boottime.svg?inline';
 import { t, type Lang } from '../i18n';
+import { formatDateTime, formatRefreshTime } from '../utils/format';
 
 export type NavPage = 'overview' | 'waterfall' | 'startup' | 'settings' | 'about';
 
@@ -19,6 +20,8 @@ interface LayoutProps {
   isDemo: boolean;
   onRefresh?: () => void;
   refreshing?: boolean;
+  refreshSpinning?: boolean;
+  lastRefreshedAt?: string | null;
   updateAvailableDot?: boolean;
   children: React.ReactNode;
 }
@@ -30,9 +33,13 @@ export function Layout({
   isDemo,
   onRefresh,
   refreshing,
+  refreshSpinning,
+  lastRefreshedAt = null,
   updateAvailableDot = false,
   children,
 }: LayoutProps) {
+  const isSpinning = Boolean(refreshSpinning ?? refreshing);
+
   const mainNavItems: Array<{
     id: NavPage;
     label: string;
@@ -98,6 +105,16 @@ export function Layout({
     );
   };
 
+  const refreshSubtitle = isSpinning
+    ? t(lang, 'refreshingNow')
+    : lastRefreshedAt
+      ? t(lang, 'lastRefreshedAt', { time: formatRefreshTime(lastRefreshedAt, lang) })
+      : t(lang, 'lastRefreshedNever');
+
+  const refreshTooltip = lastRefreshedAt
+    ? t(lang, 'lastRefreshedTooltip', { time: formatDateTime(lastRefreshedAt, lang) })
+    : t(lang, 'refresh');
+
   return (
     <div className="flex min-h-screen flex-col bg-[var(--win-mica)] text-[var(--win-ink)] md:flex-row">
       {/* Windows 11 NavigationView Rail */}
@@ -149,14 +166,22 @@ export function Layout({
               type="button"
               onClick={onRefresh}
               disabled={refreshing}
-              className="win-nav-item flex w-full items-center gap-2.5 px-3 py-[7px] text-left text-[13px] font-normal disabled:opacity-55"
+              title={refreshTooltip}
+              className="win-nav-item flex w-full items-center gap-2.5 px-3 py-[7px] text-left text-[13px] font-normal disabled:opacity-70"
             >
               <RefreshCw
-                className={`h-4 w-4 shrink-0 text-[var(--win-ink-2)] ${
-                  refreshing ? 'animate-spin' : ''
+                className={`h-4 w-4 shrink-0 ${
+                  isSpinning
+                    ? 'animate-spin text-[var(--win-accent)]'
+                    : 'text-[var(--win-ink-2)]'
                 }`}
               />
-              <span className="truncate">{t(lang, 'refresh')}</span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate leading-tight">{t(lang, 'refresh')}</span>
+                <span className="block truncate text-[10.5px] leading-tight tabular-nums text-[var(--win-ink-2)]">
+                  {refreshSubtitle}
+                </span>
+              </span>
             </button>
           )}
           {footerNavItems.map((item) => renderNavButton(item))}

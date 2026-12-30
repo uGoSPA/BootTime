@@ -21,7 +21,7 @@ import { t, type Lang, type TranslationKeys } from '../i18n';
 import type { UpdateCheckResult, UpdateSettings } from '../types/boottime';
 import { formatDateTime } from '../utils/format';
 
-export const APP_VERSION = '3.4.0';
+export const APP_VERSION = '3.4.1';
 
 const REPO_URL = 'https://github.com/uGoSPA/BootTime';
 const RELEASES_URL = `${REPO_URL}/releases`;

@@ -263,7 +263,7 @@ describe('SSR rendering of all 4 core pages', () => {
         onClearSkippedVersion={noop}
       />,
     );
-    expect(enHtml).toContain('3.4.0');
+    expect(enHtml).toContain('3.4.1');
     expect(enHtml).toContain('Software Updates');
     expect(enHtml).toContain('What&#x27;s New');
     expect(enHtml).toContain('Check for Updates');
@@ -282,7 +282,7 @@ describe('SSR rendering of all 4 core pages', () => {
     expect(zhHtml).toContain('关于 BootTime');
     expect(zhHtml).toContain('检查更新');
     expect(zhHtml).toContain('更新内容');
-    expect(zhHtml).toContain('3.4.0');
+    expect(zhHtml).toContain('3.4.1');
     expect(zhHtml).toContain('MITNC-1.0');
     expect(zhHtml).toContain('Ctrl+5');
   });
@@ -293,7 +293,7 @@ describe('SSR rendering of all 4 core pages', () => {
     const enModal = renderToStaticMarkup(
       <UpdateModal
         open={true}
-        currentVersion="3.4.0"
+        currentVersion="3.4.1"
         edition={check.edition}
         assetName={check.asset_name}
         release={check.latest!}
@@ -315,7 +315,7 @@ describe('SSR rendering of all 4 core pages', () => {
     const zhModal = renderToStaticMarkup(
       <UpdateModal
         open={true}
-        currentVersion="3.4.0"
+        currentVersion="3.4.1"
         edition={check.edition}
         assetName={check.asset_name}
         release={check.latest!}
@@ -383,16 +383,36 @@ describe('SSR rendering of all 4 core pages', () => {
         lang="en-US"
         isDemo={true}
         onRefresh={noop}
+        refreshSpinning={true}
+        lastRefreshedAt="2026-12-30T08:15:30.000Z"
       >
         <div>content</div>
       </Layout>,
     );
 
     expect(html).toContain('Refresh');
+    expect(html).toContain('Refreshing…');
+    expect(html).toContain('animate-spin');
     expect(html).toContain('Settings &amp; AI');
     expect(html).toContain('About');
     expect(html).not.toContain('aria-label="Light"');
     expect(html).not.toContain('aria-label="Dark"');
-    expect(html).not.toContain('>中文<');
+    expect(html).not.toContain('&gt;中文&lt;');
+
+    const idleHtml = renderToStaticMarkup(
+      <Layout
+        activePage="overview"
+        onNavigate={noop}
+        lang="zh-CN"
+        isDemo={true}
+        onRefresh={noop}
+        refreshSpinning={false}
+        lastRefreshedAt="2026-12-30T08:15:30.000Z"
+      >
+        <div>content</div>
+      </Layout>,
+    );
+    expect(idleHtml).toContain('上次 ');
+    expect(idleHtml).not.toContain('animate-spin');
   });
 });

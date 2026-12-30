@@ -8,6 +8,20 @@ export interface WhatsNewRelease {
 
 export const WHATS_NEW_RELEASES: WhatsNewRelease[] = [
   {
+    version: '3.4.1',
+    date: '2026-12-30',
+    highlights: {
+      'en-US': [
+        'Added a compact **last refreshed timestamp** (`HH:mm:ss` today, `MM/DD HH:mm` earlier, full datetime tooltip on hover) on the bottom-left **Refresh** button.',
+        'Automatically runs refresh on **every app launch** with visible accent-colored spinning icon feedback on both launch and manual refresh, and refreshes open boot detail and comparison panels.',
+      ],
+      'zh-CN': [
+        '在左下角 **刷新** 按钮下方新增紧凑的 **上次刷新时间** 小字（当天显示 `HH:mm:ss`，跨天显示 `MM/DD HH:mm`，悬停显示完整日期时间）。',
+        '每次启动应用时 **自动运行刷新**，启动与手动刷新期间刷新图标均会以主题强调色持续旋转，并联动刷新当前打开的单次剖析与 A/B 对比视图。',
+      ],
+    },
+  },
+  {
     version: '3.4.0',
     date: '2026-12-30',
     highlights: {

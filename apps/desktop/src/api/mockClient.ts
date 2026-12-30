@@ -717,7 +717,7 @@ export function createMockClient(): BootTimeClient {
   };
 
   let updateState: UpdateSettings = {
-    current_version: '3.4.0',
+    current_version: '3.4.1',
     edition: 'full_installed',
     arch: 'x64',
     auto_check_updates: readStoredBool(AUTO_CHECK_KEY, true),

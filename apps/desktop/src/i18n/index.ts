@@ -425,6 +425,10 @@ const enUS = {
   whatsNewSubtitle: 'Release highlights across recent BootTime v3 iterations.',
   whatsNewIncomingTab: 'New · v{version}',
   whatsNewCurrentTab: 'Current · v{version}',
+  refreshingNow: 'Refreshing…',
+  lastRefreshedAt: 'Updated {time}',
+  lastRefreshedNever: 'Not refreshed yet',
+  lastRefreshedTooltip: 'Last refreshed: {time}',
 };
 
 export type TranslationKeys = keyof typeof enUS;
@@ -850,6 +854,10 @@ const zhCN: Record<TranslationKeys, string> = {
   whatsNewSubtitle: 'BootTime v3 近期版本迭代摘要。',
   whatsNewIncomingTab: '新版本 · v{version}',
   whatsNewCurrentTab: '当前 · v{version}',
+  refreshingNow: '正在刷新…',
+  lastRefreshedAt: '上次 {time}',
+  lastRefreshedNever: '尚未刷新',
+  lastRefreshedTooltip: '上次刷新时间：{time}',
 };
 
 export const translations: Record<Lang, Record<TranslationKeys, string>> = {
