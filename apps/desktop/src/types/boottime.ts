@@ -434,6 +434,13 @@ export interface DashboardSnapshotDto {
   inventory: StartupInventory | null;
 }
 
+export interface ExportHistoryResultDto {
+  path: string;
+  file_name: string;
+  bytes: number;
+  boot_count: number;
+}
+
 export interface BootTimeClient {
   isDemo: boolean;
   getCachedDashboard(): Promise<DashboardSnapshotDto>;
@@ -453,6 +460,8 @@ export interface BootTimeClient {
   restoreAcl(): Promise<AclStatus>;
   getMcpConfig(): Promise<McpConfigDto>;
   exportHistoryJson(): Promise<string>;
+  exportHistoryToFile(): Promise<ExportHistoryResultDto>;
+  revealExportedFile(path: string): Promise<void>;
   getBackgroundSettings(): Promise<BackgroundSettings>;
   setStartupTaskEnabled(enabled: boolean): Promise<BackgroundSettings>;
   setPostBootNotifyEnabled(enabled: boolean): Promise<BackgroundSettings>;

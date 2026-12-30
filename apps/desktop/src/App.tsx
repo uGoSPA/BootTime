@@ -22,6 +22,7 @@ import type {
   BootRecord,
   ChangeBaseline,
   DashboardSnapshotDto,
+  ExportHistoryResultDto,
   LoadProgressDto,
   McpConfigDto,
   SlowdownRankingEntry,
@@ -117,8 +118,11 @@ export function App() {
     [fullInventory, includeAdvanced],
   );
 
-  // ACL action flag & Toasts
+  // ACL action flag, History export state & Toasts
   const [aclAction, setAclAction] = useState<'grant' | 'revoke' | null>(null);
+  const [exportingHistory, setExportingHistory] = useState(false);
+  const exportInFlightRef = useRef(false);
+  const [lastExport, setLastExport] = useState<ExportHistoryResultDto | null>(null);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const toastIdRef = useRef(1);
 
@@ -791,22 +795,47 @@ export function App() {
   );
 
   const handleExportJson = useCallback(async () => {
+    if (exportInFlightRef.current) return;
+    exportInFlightRef.current = true;
+    setExportingHistory(true);
     try {
-      const json = await client.exportHistoryJson();
-      const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'boottime-history.json';
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
-      pushToast('success', t(lang, 'dbExportSuccess'));
+      const res = await client.exportHistoryToFile();
+      if (client.isDemo) {
+        const json = await client.exportHistoryJson();
+        const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = res.file_name;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+      }
+      setLastExport(res);
+      pushToast('success', t(lang, 'dbExportSuccessPath', { path: res.path }));
     } catch (err) {
       pushToast('error', err instanceof Error ? err.message : String(err));
+    } finally {
+      exportInFlightRef.current = false;
+      setExportingHistory(false);
     }
   }, [client, lang, pushToast]);
+
+  const handleRevealExportedFile = useCallback(
+    async (path: string) => {
+      if (client.isDemo) {
+        pushToast('info', t(lang, 'dbDemoRevealToast', { path }));
+        return;
+      }
+      try {
+        await client.revealExportedFile(path);
+      } catch (err) {
+        pushToast('error', err instanceof Error ? err.message : String(err));
+      }
+    },
+    [client, lang, pushToast],
+  );
 
   const handleCopyText = useCallback(
     async (text: string) => {
@@ -968,6 +997,9 @@ export function App() {
                 aclAction={aclAction}
                 onGrantAcl={() => void handleGrantAcl()}
                 onRestoreAcl={() => void handleRestoreAcl()}
+                exportingHistory={exportingHistory}
+                lastExport={lastExport}
+                onRevealExportedFile={(p) => void handleRevealExportedFile(p)}
                 onExportJson={() => void handleExportJson()}
                 onCopyText={handleCopyText}
                 onJumpToBaselineCompare={handleJumpToBaselineCompare}

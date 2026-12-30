@@ -88,7 +88,7 @@ checksum = "3b5a669bcc736fea33ebf6dd91582933f8a3a409fec6b08e0a36d401736a86a6"
 
 [[package]]
 name = "boottime-cli"
-version = "3.6.0"
+version = "3.6.1"
 dependencies = [
  "boottime-core",
  "boottime-storage",
@@ -104,7 +104,7 @@ dependencies = [
 
 [[package]]
 name = "boottime-core"
-version = "3.6.0"
+version = "3.6.1"
 dependencies = [
  "chrono",
  "quick-xml",
@@ -115,7 +115,7 @@ dependencies = [
 
 [[package]]
 name = "boottime-storage"
-version = "3.6.0"
+version = "3.6.1"
 dependencies = [
  "boottime-core",
  "chrono",
@@ -128,7 +128,7 @@ dependencies = [
 
 [[package]]
 name = "boottime-win"
-version = "3.6.0"
+version = "3.6.1"
 dependencies = [
  "boottime-core",
  "chrono",

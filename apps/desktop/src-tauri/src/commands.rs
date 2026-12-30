@@ -14,8 +14,8 @@ use chrono::{DateTime, Duration, Utc};
 use serde_json::json;
 
 use crate::dto::{
-    BootDetailDto, BootOverviewDto, DashboardSnapshotDto, HistoryExportDto, LoadProgressDto,
-    McpConfigDto, ToggleResultDto,
+    BootDetailDto, BootOverviewDto, DashboardSnapshotDto, ExportHistoryResultDto, HistoryExportDto,
+    LoadProgressDto, McpConfigDto, ToggleResultDto,
 };
 use crate::error::CommandError;
 use crate::post_boot::{build_background_settings, ensure_installed_icon_png, prefer_zh_language};
@@ -831,11 +831,16 @@ pub fn get_mcp_config(exe_dir: Option<&Path>) -> Result<McpConfigDto, CommandErr
 }
 
 /// IPC handler for `export_history_json`.
+///
+/// Reads directly from SQLite when boot records are already archived so exports complete
+/// instantaneously; only syncs telemetry when the database is empty.
 pub fn export_history_json(
     telemetry: &dyn BootTelemetryHost,
     store: &HistoryStore,
 ) -> Result<String, CommandError> {
-    let _ = sync_telemetry_into_store(telemetry, store, DEFAULT_COMPARE_SYNC_BOOTS);
+    if store.list_boots(1)?.is_empty() {
+        let _ = sync_telemetry_into_store(telemetry, store, DEFAULT_COMPARE_SYNC_BOOTS);
+    }
 
     let stats = store.stats()?;
     let boots = store.list_boots(MAX_LIMIT)?;
@@ -858,6 +863,113 @@ pub fn export_history_json(
         latest_startup_snapshot,
     };
     Ok(serde_json::to_string_pretty(&dump)?)
+}
+
+fn resolve_export_dir(db_path: &str) -> std::path::PathBuf {
+    let home_downloads = if cfg!(windows) {
+        std::env::var_os("USERPROFILE").map(|p| std::path::PathBuf::from(p).join("Downloads"))
+    } else {
+        std::env::var_os("HOME").map(|p| std::path::PathBuf::from(p).join("Downloads"))
+    };
+    if let Some(dir) = home_downloads {
+        if dir.is_dir() {
+            return dir;
+        }
+    }
+    if let Some(parent) = Path::new(db_path).parent() {
+        if !parent.as_os_str().is_empty() && parent.is_dir() {
+            return parent.to_path_buf();
+        }
+    }
+    std::env::temp_dir()
+}
+
+fn build_unique_export_path(dir: &Path, stem: &str) -> (std::path::PathBuf, String) {
+    let base_name = format!("{stem}.json");
+    let candidate = dir.join(&base_name);
+    if !candidate.exists() {
+        return (candidate, base_name);
+    }
+    for idx in 2..=999 {
+        let name = format!("{stem}-{idx}.json");
+        let path = dir.join(&name);
+        if !path.exists() {
+            return (path, name);
+        }
+    }
+    let fallback = format!("{stem}-{}.json", Utc::now().timestamp_millis());
+    (dir.join(&fallback), fallback)
+}
+
+fn export_history_to_dir(
+    telemetry: &dyn BootTelemetryHost,
+    store: &HistoryStore,
+    dir: &Path,
+    stem: &str,
+) -> Result<ExportHistoryResultDto, CommandError> {
+    let json = export_history_json(telemetry, store)?;
+    let boot_count = store.stats()?.boot_count as usize;
+    let (dest, file_name) = build_unique_export_path(dir, stem);
+    std::fs::write(&dest, json.as_bytes()).map_err(|err| {
+        CommandError::Internal(format!(
+            "failed to write history export `{}`: {err}",
+            dest.display()
+        ))
+    })?;
+    Ok(ExportHistoryResultDto {
+        path: dest.to_string_lossy().into_owned(),
+        file_name,
+        bytes: json.len(),
+        boot_count,
+    })
+}
+
+/// IPC handler for `export_history_to_file`.
+///
+/// Writes a timestamped JSON dump directly to Downloads (falling back to the DB directory or
+/// temp dir) and returns the exact path so the UI can immediately confirm and reveal the file.
+pub fn export_history_to_file(
+    telemetry: &dyn BootTelemetryHost,
+    store: &HistoryStore,
+    db_path: &str,
+) -> Result<ExportHistoryResultDto, CommandError> {
+    let dir = resolve_export_dir(db_path);
+    let stem = format!(
+        "boottime-history-{}",
+        chrono::Local::now().format("%Y%m%d-%H%M%S")
+    );
+    export_history_to_dir(telemetry, store, &dir, &stem)
+}
+
+/// IPC handler for `reveal_exported_file`.
+///
+/// Highlights an exported `boottime-history*.json` file in Windows File Explorer.
+pub fn reveal_exported_file(path: String) -> Result<(), CommandError> {
+    let p = Path::new(path.trim());
+    let valid_name = p
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n.starts_with("boottime-history") && n.ends_with(".json"));
+    if !valid_name || !p.is_file() {
+        return Err(CommandError::NotFound(format!(
+            "exported history file not found: {path}"
+        )));
+    }
+    #[cfg(windows)]
+    {
+        let arg = format!("/select,{}", p.display());
+        std::process::Command::new("explorer.exe")
+            .arg(arg)
+            .spawn()
+            .map_err(|err| {
+                CommandError::Internal(format!("failed to open File Explorer: {err}"))
+            })?;
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = p;
+    }
+    Ok(())
 }
 
 /// IPC handler for `get_background_settings`.
@@ -1669,5 +1781,33 @@ mod tests {
             .inventory
             .as_ref()
             .is_some_and(|i| i.include_advanced));
+    }
+
+    #[test]
+    fn export_history_to_dir_writes_valid_json_and_avoids_overwrite() {
+        let (host, _, _) = make_host();
+        let store = HistoryStore::open_in_memory().unwrap();
+        let dir = std::env::temp_dir().join(format!("boottime-export-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let first =
+            export_history_to_dir(&host, &store, &dir, "boottime-history-20261230-120000").unwrap();
+        assert_eq!(first.file_name, "boottime-history-20261230-120000.json");
+        assert_eq!(first.boot_count, 2);
+        let content = std::fs::read_to_string(&first.path).unwrap();
+        assert_eq!(content.len(), first.bytes);
+        let parsed: serde_json::Value = serde_json::from_str(&content).unwrap();
+        assert_eq!(parsed["boots"].as_array().unwrap().len(), 2);
+
+        let second =
+            export_history_to_dir(&host, &store, &dir, "boottime-history-20261230-120000").unwrap();
+        assert_eq!(second.file_name, "boottime-history-20261230-120000-2.json");
+        assert_ne!(first.path, second.path);
+
+        assert!(reveal_exported_file(first.path.clone()).is_ok());
+        assert!(reveal_exported_file(dir.join("evil.txt").to_string_lossy().into_owned()).is_err());
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

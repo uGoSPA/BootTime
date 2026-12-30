@@ -9,6 +9,8 @@ import {
   Database,
   Download,
   ExternalLink,
+  FolderOpen,
+  Loader2,
   Lock,
   Shield,
   ShieldCheck,
@@ -21,6 +23,7 @@ import type {
   BackgroundSettings,
   BootOverviewDto,
   ChangeBaseline,
+  ExportHistoryResultDto,
   McpConfigDto,
   SystemAppearance,
   UpdateSettings,
@@ -32,7 +35,7 @@ import {
   normalizeHexColor,
   type AccentPreference,
 } from '../utils/accent';
-import { formatDateTime } from '../utils/format';
+import { formatBytes, formatDateTime } from '../utils/format';
 import type { ThemePreference } from '../utils/theme';
 
 interface SettingsAiPageProps {
@@ -64,6 +67,9 @@ interface SettingsAiPageProps {
   aclAction?: 'grant' | 'revoke' | null;
   onGrantAcl: () => void;
   onRestoreAcl: () => void;
+  exportingHistory?: boolean;
+  lastExport?: ExportHistoryResultDto | null;
+  onRevealExportedFile?: (path: string) => void;
   onExportJson: () => void;
   onCopyText: (text: string) => Promise<void>;
   onJumpToBaselineCompare: (baselineId: string) => void;
@@ -117,6 +123,9 @@ export function SettingsAiPage({
   aclAction = null,
   onGrantAcl,
   onRestoreAcl,
+  exportingHistory = false,
+  lastExport = null,
+  onRevealExportedFile,
   onExportJson,
   onCopyText,
   onJumpToBaselineCompare,
@@ -737,10 +746,15 @@ export function SettingsAiPage({
           <button
             type="button"
             onClick={onExportJson}
-            className="win-control inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium"
+            disabled={exportingHistory}
+            className="win-control inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium disabled:cursor-not-allowed disabled:opacity-55"
           >
-            <Download className="h-3.5 w-3.5" />
-            {t(lang, 'dbExportBtn')}
+            {exportingHistory ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--win-accent)]" />
+            ) : (
+              <Download className="h-3.5 w-3.5" />
+            )}
+            {exportingHistory ? t(lang, 'dbExporting') : t(lang, 'dbExportBtn')}
           </button>
         </div>
 
@@ -766,10 +780,49 @@ export function SettingsAiPage({
 
         <div className="win-card-subtle mt-3 px-3 py-2 text-[12px]">
           <span className="text-[var(--win-ink-2)]">{t(lang, 'dbPathLabel')}: </span>
-          <code className="break-all font-mono text-[11px] text-[var(--win-ink)]">
+          <code className="select-text break-all font-mono text-[11px] text-[var(--win-ink)]">
             {overview.db_path}
           </code>
         </div>
+
+        {lastExport && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5 rounded-md border border-[var(--win-success-stroke)] bg-[var(--win-success-bg)] px-3.5 py-2.5 text-[12px]">
+            <div className="flex min-w-0 flex-1 items-start gap-2">
+              <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--win-success)]" />
+              <div className="min-w-0 flex-1">
+                <span className="font-semibold text-[var(--win-ink)]">
+                  {t(lang, 'dbLastExportLabel')}:{' '}
+                </span>
+                <code className="select-text break-all font-mono text-[11px] text-[var(--win-ink)]">
+                  {lastExport.path}
+                </code>
+                <span className="ml-2 font-mono text-[10.5px] tabular-nums text-[var(--win-ink-2)]">
+                  ({formatBytes(lastExport.bytes)})
+                </span>
+              </div>
+            </div>
+            <div className="flex shrink-0 flex-wrap gap-1.5">
+              {onRevealExportedFile && (
+                <button
+                  type="button"
+                  onClick={() => onRevealExportedFile(lastExport.path)}
+                  className="win-control inline-flex items-center gap-1 px-2.5 py-1 text-[11.5px] font-medium"
+                >
+                  <FolderOpen className="h-3 w-3" />
+                  <span>{t(lang, 'dbOpenFolderBtn')}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => void onCopyText(lastExport.path)}
+                className="win-control inline-flex items-center gap-1 px-2.5 py-1 text-[11.5px] font-medium"
+              >
+                <Copy className="h-3 w-3" />
+                <span>{t(lang, 'dbCopyPathBtn')}</span>
+              </button>
+            </div>
+          </div>
+        )}
 
         <div className="mt-3 flex items-start gap-2 rounded-md border border-[var(--win-success-stroke)] bg-[var(--win-success-bg)] px-3.5 py-2.5 text-[12px] text-[var(--win-ink)]">
           <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--win-success)]" />

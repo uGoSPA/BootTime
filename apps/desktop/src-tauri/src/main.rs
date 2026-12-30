@@ -18,8 +18,8 @@ use boottime_win::{set_current_process_aumid, WindowsHost};
 use tauri::State;
 
 use crate::dto::{
-    BootDetailDto, BootOverviewDto, DashboardSnapshotDto, LoadProgressDto, McpConfigDto,
-    ToggleResultDto,
+    BootDetailDto, BootOverviewDto, DashboardSnapshotDto, ExportHistoryResultDto, LoadProgressDto,
+    McpConfigDto, ToggleResultDto,
 };
 use crate::error::CommandError;
 
@@ -259,6 +259,24 @@ async fn export_history_json(state: State<'_, Arc<AppState>>) -> Result<String, 
         commands::export_history_json(&app.host, &store)
     })
     .await
+}
+
+#[tauri::command]
+async fn export_history_to_file(
+    state: State<'_, Arc<AppState>>,
+) -> Result<ExportHistoryResultDto, CommandError> {
+    run_blocking(&state, |app| {
+        let store = app.lock_store()?;
+        commands::export_history_to_file(&app.host, &store, &app.db_path)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn reveal_exported_file(path: String) -> Result<(), CommandError> {
+    tauri::async_runtime::spawn_blocking(move || commands::reveal_exported_file(path))
+        .await
+        .map_err(|err| CommandError::Internal(format!("background command task failed: {err}")))?
 }
 
 #[tauri::command]
@@ -581,6 +599,8 @@ fn main() {
             restore_acl,
             get_mcp_config,
             export_history_json,
+            export_history_to_file,
+            reveal_exported_file,
             get_background_settings,
             set_startup_task_enabled,
             set_post_boot_notify_enabled,

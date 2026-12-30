@@ -6,9 +6,25 @@ export interface WhatsNewRelease {
   highlights: Record<Lang, string[]>;
 }
 
-export const APP_VERSION = '3.6.0';
+export const APP_VERSION = '3.6.1';
 
 export const WHATS_NEW_RELEASES: WhatsNewRelease[] = [
+  {
+    version: '3.6.1',
+    date: '2026-12-30',
+    highlights: {
+      'en-US': [
+        '**Improved History JSON export UX (#3)**: Exports now read directly from SQLite (no redundant telemetry sync) and save a timestamped file (`boottime-history-YYYYMMDD-HHMMSS.json`) directly to **Downloads** without overwriting previous exports.',
+        'The **Export History JSON** button immediately locks and shows a spinning **Exporting…** state to prevent accidental duplicate clicks.',
+        'Displays a persistent **Exported to** banner with the full selectable path, file size, **Show in Folder** (highlights the file in File Explorer), and **Copy Path** buttons.',
+      ],
+      'zh-CN': [
+        '**优化历史记录导出体验（#3）**：导出直接读取本地 SQLite（跳过冗余事件日志同步），并以带时间戳的文件名（`boottime-history-YYYYMMDD-HHMMSS.json`）直接保存到 **下载（Downloads）** 目录，自动避免重名覆盖。',
+        '点击 **导出历史 JSON** 后立即禁用按钮并显示旋转 **「正在导出…」** 状态，彻底避免误以为卡死导致连点导出多份。',
+        '导出完成后显示持久的 **「已导出至」** 提示条，包含可选中的完整路径、文件大小、**「打开所在文件夹」**（在资源管理器中高亮定位）以及 **「复制路径」** 按钮。',
+      ],
+    },
+  },
   {
     version: '3.6.0',
     date: '2026-12-30',

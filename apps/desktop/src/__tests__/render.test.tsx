@@ -338,7 +338,7 @@ describe('SSR rendering of all 4 core pages', () => {
         onClearSkippedVersion={noop}
       />,
     );
-    expect(enHtml).toContain('3.6.0');
+    expect(enHtml).toContain('3.6.1');
     expect(enHtml).toContain('Software Updates');
     expect(enHtml).toContain('What&#x27;s New');
     expect(enHtml).toContain('Check for Updates');
@@ -363,7 +363,7 @@ describe('SSR rendering of all 4 core pages', () => {
     expect(zhHtml).toContain('开机对比预设');
     expect(zhHtml).not.toContain('Boot Comparison Presets');
     expect(zhHtml).not.toContain('## Assets');
-    expect(zhHtml).toContain('3.6.0');
+    expect(zhHtml).toContain('3.6.1');
     expect(zhHtml).toContain('MITNC-1.0');
     expect(zhHtml).toContain('Ctrl+5');
   });
@@ -406,7 +406,7 @@ describe('SSR rendering of all 4 core pages', () => {
     const enModal = renderToStaticMarkup(
       <UpdateModal
         open={true}
-        currentVersion="3.6.0"
+        currentVersion="3.6.1"
         edition={check.edition}
         assetName={check.asset_name}
         release={check.latest!}
@@ -430,7 +430,7 @@ describe('SSR rendering of all 4 core pages', () => {
     const zhModal = renderToStaticMarkup(
       <UpdateModal
         open={true}
-        currentVersion="3.6.0"
+        currentVersion="3.6.1"
         edition={check.edition}
         assetName={check.asset_name}
         release={check.latest!}
@@ -455,7 +455,7 @@ describe('SSR rendering of all 4 core pages', () => {
     const progressModal = renderToStaticMarkup(
       <UpdateModal
         open={true}
-        currentVersion="3.6.0"
+        currentVersion="3.6.1"
         edition={check.edition}
         assetName={check.asset_name}
         release={check.latest!}
@@ -564,7 +564,7 @@ describe('SSR rendering of all 4 core pages', () => {
     expect(idleHtml).toContain('text-[var(--win-ink-3)]');
     expect(idleHtml).toContain('opacity-85');
     expect(idleHtml).not.toContain('animate-spin');
-    expect(idleHtml).toContain('v3.6.0');
+    expect(idleHtml).toContain('v3.6.1');
     expect(idleHtml).not.toContain('>v3<');
   });
 
@@ -825,5 +825,85 @@ describe('SSR rendering of all 4 core pages', () => {
     );
     expect(disabledRevokeBtn).not.toBeNull();
     expect(disabledRevokeBtn![0]).toContain('disabled=""');
+  });
+
+  it('renders exporting spinner/lock and persistent saved-path banner for history export', async () => {
+    const client = createMockClient();
+    const [overview, mcpConfig, baselines, bg, updateSettings] = await Promise.all([
+      client.getBootOverview(),
+      client.getMcpConfig(),
+      client.listChangeHistory(),
+      client.getBackgroundSettings(),
+      client.getUpdateSettings(),
+    ]);
+
+    const exportingHtml = renderToStaticMarkup(
+      <SettingsAiPage
+        overview={overview}
+        mcpConfig={mcpConfig}
+        baselines={baselines}
+        backgroundSettings={bg}
+        bgBusy={false}
+        onToggleStartupTask={noop}
+        onTogglePostBootNotify={noop}
+        onEnableStartupAndNotify={noop}
+        onSendTestNotification={noop}
+        onRepairIdentity={noop}
+        onOpenWindowsSettings={noop}
+        updateSettings={updateSettings}
+        lang="zh-CN"
+        onLangChange={noop}
+        theme="light"
+        onThemeChange={noop}
+        aclBusy={false}
+        onGrantAcl={noop}
+        onRestoreAcl={noop}
+        exportingHistory={true}
+        onExportJson={noop}
+        onCopyText={async () => {}}
+        onJumpToBaselineCompare={noop}
+      />,
+    );
+    expect(exportingHtml).toContain('正在导出…');
+    expect(exportingHtml).toContain('animate-spin');
+
+    const exportedHtml = renderToStaticMarkup(
+      <SettingsAiPage
+        overview={overview}
+        mcpConfig={mcpConfig}
+        baselines={baselines}
+        backgroundSettings={bg}
+        bgBusy={false}
+        onToggleStartupTask={noop}
+        onTogglePostBootNotify={noop}
+        onEnableStartupAndNotify={noop}
+        onSendTestNotification={noop}
+        onRepairIdentity={noop}
+        onOpenWindowsSettings={noop}
+        updateSettings={updateSettings}
+        lang="en-US"
+        onLangChange={noop}
+        theme="light"
+        onThemeChange={noop}
+        aclBusy={false}
+        onGrantAcl={noop}
+        onRestoreAcl={noop}
+        exportingHistory={false}
+        lastExport={{
+          path: 'C:\\Users\\Alice\\Downloads\\boottime-history-20261230-123000.json',
+          file_name: 'boottime-history-20261230-123000.json',
+          bytes: 4096,
+          boot_count: 12,
+        }}
+        onRevealExportedFile={noop}
+        onExportJson={noop}
+        onCopyText={async () => {}}
+        onJumpToBaselineCompare={noop}
+      />,
+    );
+    expect(exportedHtml).toContain('Exported to');
+    expect(exportedHtml).toContain('boottime-history-20261230-123000.json');
+    expect(exportedHtml).toContain('Show in Folder');
+    expect(exportedHtml).toContain('Copy Path');
   });
 });

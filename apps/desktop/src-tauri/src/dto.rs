@@ -74,3 +74,12 @@ pub struct LoadProgressDto {
     pub stage: String,
     pub percent: u8,
 }
+
+/// Result metadata returned by `export_history_to_file`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExportHistoryResultDto {
+    pub path: String,
+    pub file_name: String,
+    pub bytes: usize,
+    pub boot_count: usize,
+}

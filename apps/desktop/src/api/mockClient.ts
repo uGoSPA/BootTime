@@ -9,6 +9,7 @@ import type {
   ChangeBaseline,
   CompareBootsArgs,
   DashboardSnapshotDto,
+  ExportHistoryResultDto,
   GetBootDetailArgs,
   GetSlowdownRankingArgs,
   LaunchTarget,
@@ -605,6 +606,25 @@ export function createMockClient(options?: MockClientOptions): BootTimeClient {
     );
   };
 
+  const exportHistoryToFile = async (): Promise<ExportHistoryResultDto> => {
+    const json = await exportHistoryJson();
+    const now = new Date();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+    const fileName = `boottime-history-${stamp}.json`;
+    const bytes = new TextEncoder().encode(json).length;
+    return {
+      path: `Downloads\\${fileName}`,
+      file_name: fileName,
+      bytes,
+      boot_count: boots.length,
+    };
+  };
+
+  const revealExportedFile = async (_path: string): Promise<void> => {
+    // Demo mode surfaces confirmation via toast stack.
+  };
+
   const ALWAYS_ADMIN_KEY = 'boottime.demo.alwaysRunAsAdmin';
   let demoAlwaysRunAsAdmin = false;
   if (typeof window !== 'undefined') {
@@ -734,7 +754,7 @@ export function createMockClient(options?: MockClientOptions): BootTimeClient {
       '- `BootTime_3.7.0_x64-setup.exe`',
       '- `SHA256SUMS.txt`',
       '',
-      '**Full Changelog**: https://github.com/uGoSPA/BootTime/compare/v3.6.0...v3.7.0',
+      '**Full Changelog**: https://github.com/uGoSPA/BootTime/compare/v3.6.1...v3.7.0',
     ].join('\n'),
     html_url: 'https://github.com/uGoSPA/BootTime/releases/tag/v3.7.0',
     published_at: '2026-12-30T15:00:00.000Z',
@@ -788,7 +808,7 @@ export function createMockClient(options?: MockClientOptions): BootTimeClient {
   };
 
   let updateState: UpdateSettings = {
-    current_version: '3.6.0',
+    current_version: '3.6.1',
     edition: 'full_installed',
     arch: 'x64',
     auto_check_updates: readStoredBool(AUTO_CHECK_KEY, true),
@@ -1012,6 +1032,8 @@ export function createMockClient(options?: MockClientOptions): BootTimeClient {
     restoreAcl,
     getMcpConfig,
     exportHistoryJson,
+    exportHistoryToFile,
+    revealExportedFile,
     getBackgroundSettings,
     setStartupTaskEnabled,
     setPostBootNotifyEnabled,
