@@ -470,11 +470,12 @@ pub fn restore_acl(acl: &dyn AclManager) -> Result<AclStatus, CommandError> {
 
 /// IPC handler for `get_mcp_config`.
 ///
-/// Resolves sibling `boottime.exe` next to `BootTime.exe` when present, otherwise falls back to
-/// `"boottime"` on `PATH`.
+/// Resolves bundled `bin/boottime.exe` next to `BootTime.exe` when present, otherwise falls back
+/// to `"boottime"` on `PATH`. Never checks `dir/boottime.exe` because on Windows NTFS that
+/// collides with `BootTime.exe`.
 pub fn get_mcp_config(exe_dir: Option<&Path>) -> Result<McpConfigDto, CommandError> {
     let command = exe_dir
-        .map(|dir| dir.join("boottime.exe"))
+        .map(|dir| dir.join("bin").join("boottime.exe"))
         .filter(|path| path.is_file())
         .map(|path| path.to_string_lossy().into_owned())
         .unwrap_or_else(|| "boottime".to_string());
@@ -914,6 +915,25 @@ mod tests {
         assert_eq!(cfg.tools.len(), 7);
         let parsed: serde_json::Value = serde_json::from_str(&cfg.json_config).unwrap();
         assert_eq!(parsed["mcpServers"]["boottime"]["command"], "boottime");
+
+        // Ensure root BootTime.exe alone falls back to "boottime", while bin/boottime.exe is resolved.
+        let tmp = std::env::temp_dir().join(format!(
+            "boottime-mcp-cfg-test-{}-{}",
+            std::process::id(),
+            Utc::now().timestamp_nanos_opt().unwrap_or(0)
+        ));
+        std::fs::create_dir_all(&tmp).unwrap();
+        std::fs::write(tmp.join("BootTime.exe"), b"gui").unwrap();
+        let cfg_root_only = get_mcp_config(Some(&tmp)).unwrap();
+        assert_eq!(cfg_root_only.command, "boottime");
+
+        let bin_dir = tmp.join("bin");
+        std::fs::create_dir_all(&bin_dir).unwrap();
+        let cli_path = bin_dir.join("boottime.exe");
+        std::fs::write(&cli_path, b"cli").unwrap();
+        let cfg_with_bin = get_mcp_config(Some(&tmp)).unwrap();
+        assert_eq!(cfg_with_bin.command, cli_path.to_string_lossy().as_ref());
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 
     #[test]

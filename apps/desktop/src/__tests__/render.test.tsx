@@ -246,14 +246,14 @@ describe('SSR rendering of all 4 core pages', () => {
 
   it('renders AboutPage in en-US and zh-CN with version, shortcuts, and MITNC-1.0 license', () => {
     const enHtml = renderToStaticMarkup(<AboutPage lang="en-US" />);
-    expect(enHtml).toContain('3.2.0');
+    expect(enHtml).toContain('3.3.0');
     expect(enHtml).toContain('MITNC-1.0');
     expect(enHtml).toContain('Ctrl+5');
     expect(enHtml).toContain('https://github.com/uGoSPA/BootTime');
 
     const zhHtml = renderToStaticMarkup(<AboutPage lang="zh-CN" />);
     expect(zhHtml).toContain('关于 BootTime');
-    expect(zhHtml).toContain('3.2.0');
+    expect(zhHtml).toContain('3.3.0');
     expect(zhHtml).toContain('MITNC-1.0');
     expect(zhHtml).toContain('Ctrl+5');
   });

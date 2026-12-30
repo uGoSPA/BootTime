@@ -66,8 +66,8 @@ BootTime 按需读取 Windows 内置事件日志并归档至本地 SQLite 数据
 
 | 方式 | 产物 | 说明 |
 | --- | --- | --- |
-| **桌面安装包（NSIS）** | `BootTime_<ver>_<arch>-setup.exe` | 安装 `BootTime.exe` 与内置 `boottime.exe`，写入 `PATH`、开始菜单与系统卸载入口 |
-| **免安装便携包** | `BootTime_<ver>_<arch>-portable.zip` | 解压即用（含 `BootTime.exe`、`boottime.exe`、`SKILL.md`），零注册表写入 |
+| **桌面安装包（NSIS）** | `BootTime_<ver>_<arch>-setup.exe` | 安装 `BootTime.exe` 与内置 `bin/boottime.exe`，写入 `PATH`、开始菜单与系统卸载入口 |
+| **免安装便携包** | `BootTime_<ver>_<arch>-portable.zip` | 解压即用（含 `BootTime.exe`、`bin/boottime.exe`、`SKILL.md`），零注册表写入 |
 | **CLI + MCP 压缩包** | `BootTime_<ver>_<arch>-cli.zip` | 仅含 `boottime.exe` 与 `SKILL.md`，适合终端与 AI 客户端 |
 
 ### 完整版（桌面端 GUI + CLI + MCP）

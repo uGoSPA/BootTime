@@ -10,7 +10,7 @@ import {
 import logoUrl from '../assets/boottime.svg?inline';
 import { t, type Lang, type TranslationKeys } from '../i18n';
 
-export const APP_VERSION = '3.2.0';
+export const APP_VERSION = '3.3.0';
 
 const REPO_URL = 'https://github.com/uGoSPA/BootTime';
 const RELEASES_URL = `${REPO_URL}/releases`;

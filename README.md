@@ -66,8 +66,8 @@ Download installers directly from [GitHub Releases](https://github.com/uGoSPA/Bo
 
 | Option | Artifact | Notes |
 | --- | --- | --- |
-| **Desktop Installer (NSIS)** | `BootTime_<ver>_<arch>-setup.exe` | Full `BootTime.exe` + bundled `boottime.exe`, `PATH`, Start Menu, and Apps uninstall entry |
-| **Portable Archive** | `BootTime_<ver>_<arch>-portable.zip` | Unzip and run (`BootTime.exe`, `boottime.exe`, `SKILL.md`) with zero registry writes |
+| **Desktop Installer (NSIS)** | `BootTime_<ver>_<arch>-setup.exe` | Full `BootTime.exe` + bundled `bin/boottime.exe`, `PATH`, Start Menu, and Apps uninstall entry |
+| **Portable Archive** | `BootTime_<ver>_<arch>-portable.zip` | Unzip and run (`BootTime.exe`, `bin/boottime.exe`, `SKILL.md`) with zero registry writes |
 | **CLI + MCP Archive** | `BootTime_<ver>_<arch>-cli.zip` | Lightweight `boottime.exe` + `SKILL.md` for terminals and AI agents |
 
 ### Full version (Desktop GUI + CLI + MCP)

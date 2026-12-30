@@ -99,10 +99,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cp "../../target/${{ matrix.target }}/release/boottime.exe" "src-tauri/boottime.exe"
-          trap 'rm -f src-tauri/boottime.exe' EXIT
+          mkdir -p src-tauri/bin
+          cp "../../target/${{ matrix.target }}/release/boottime.exe" "src-tauri/bin/boottime.exe"
+          trap 'rm -rf src-tauri/bin' EXIT
           pnpm install --frozen-lockfile
-          pnpm dlx @tauri-apps/cli@2 build --target "${{ matrix.target }}" --bundles nsis --config '{"bundle":{"resources":["boottime.exe"]}}'
+          pnpm dlx @tauri-apps/cli@2 build --target "${{ matrix.target }}" --bundles nsis --config '{"bundle":{"resources":{"bin/boottime.exe":"bin/boottime.exe"}}}'
 
       - name: Package release artifacts
         shell: powershell
@@ -146,24 +147,25 @@ jobs:
           Compress-Archive -Path "$cliStage\*" -DestinationPath $cliZip -Force
 
           # 2. Portable archive: BootTime_<ver>_<arch>-portable.zip
+          # Place CLI at bin\boottime.exe so it never collides with BootTime.exe on NTFS.
           $portableStage = Join-Path $stageRoot 'portable'
+          $portableBinDir = Join-Path $portableStage 'bin'
           $portableSkillDir = Join-Path $portableStage 'skills\boottime'
+          New-Item -ItemType Directory -Force -Path $portableBinDir | Out-Null
           New-Item -ItemType Directory -Force -Path $portableSkillDir | Out-Null
-          Copy-Item -LiteralPath $cliBin -Destination (Join-Path $portableStage 'boottime.exe') -Force
+          Copy-Item -LiteralPath $cliBin -Destination (Join-Path $portableBinDir 'boottime.exe') -Force
           Copy-Item -LiteralPath 'README.md' -Destination (Join-Path $portableStage 'README.md') -Force
           Copy-Item -LiteralPath 'LICENSE' -Destination (Join-Path $portableStage 'LICENSE') -Force
           Copy-Item -LiteralPath $skillFile -Destination (Join-Path $portableSkillDir 'SKILL.md') -Force
 
-          # Include desktop GUI binary in portable archive if built.
-          $guiCandidates = @(
-            (Join-Path $PWD "target\$env:TARGET\release\BootTime.exe"),
-            (Join-Path $PWD "apps\desktop\src-tauri\target\$env:TARGET\release\BootTime.exe")
-          )
-          foreach ($candidate in $guiCandidates) {
-            if (Test-Path -LiteralPath $candidate) {
-              Copy-Item -LiteralPath $candidate -Destination (Join-Path $portableStage 'BootTime.exe') -Force
-              break
+          # Include desktop GUI binary from the Tauri crate target directory explicitly
+          # to avoid matching target\$TARGET\release\boottime.exe on case-insensitive NTFS.
+          if ($env:HAS_DESKTOP -eq 'true') {
+            $guiBin = Join-Path $PWD "apps\desktop\src-tauri\target\$env:TARGET\release\BootTime.exe"
+            if (-not (Test-Path -LiteralPath $guiBin)) {
+              throw "Tauri config exists, but desktop GUI binary was not found at: $guiBin"
             }
+            Copy-Item -LiteralPath $guiBin -Destination (Join-Path $portableStage 'BootTime.exe') -Force
           }
 
           $portableZip = Join-Path $distDir "BootTime_$($env:VERSION)_$($env:ARCH)-portable.zip"

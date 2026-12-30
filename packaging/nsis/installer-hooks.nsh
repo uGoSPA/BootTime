@@ -17,13 +17,13 @@
 
 !macro _BOOTTIME_ADD_TO_PATH
   System::Call 'kernel32::SetEnvironmentVariable(t "BOOTTIME_INSTDIR", t "$INSTDIR")'
-  nsExec::ExecToLog "powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -Command $\"$$ErrorActionPreference = 'Stop'; $$target = $$env:BOOTTIME_INSTDIR.Trim().TrimEnd('\'); $$key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $$true); if ($$null -ne $$key) { try { $$raw = [string]$$key.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames); $$entries = @($$raw -split ';' | ForEach-Object { $$_.Trim() } | Where-Object { $$_ -ne '' }); $$exists = $$false; foreach ($$e in $$entries) { if ($$e.TrimEnd('\').Equals($$target, [System.StringComparison]::OrdinalIgnoreCase)) { $$exists = $$true; break } }; if (-not $$exists) { $$entries += $$target; $$key.SetValue('Path', ($$entries -join ';'), [Microsoft.Win32.RegistryValueKind]::ExpandString) } } finally { $$key.Close() } }$\""
+  nsExec::ExecToLog "powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -Command $\"$$ErrorActionPreference = 'Stop'; $$legacy = $$env:BOOTTIME_INSTDIR.Trim().TrimEnd('\'); $$target = Join-Path $$legacy 'bin'; $$key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $$true); if ($$null -ne $$key) { try { $$raw = [string]$$key.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames); $$kept = @(); $$changed = $$false; $$exists = $$false; foreach ($$e in ($$raw -split ';')) { $$t = $$e.Trim(); if ($$t -eq '') { continue }; $$norm = $$t.TrimEnd('\'); if ($$norm.Equals($$legacy, [System.StringComparison]::OrdinalIgnoreCase)) { $$changed = $$true; continue }; if ($$norm.Equals($$target, [System.StringComparison]::OrdinalIgnoreCase)) { $$exists = $$true }; $$kept += $$t }; if (-not $$exists) { $$kept += $$target; $$changed = $$true }; if ($$changed) { $$key.SetValue('Path', ($$kept -join ';'), [Microsoft.Win32.RegistryValueKind]::ExpandString) } } finally { $$key.Close() } }$\""
   SendMessage 0xffff 0x001a 0 "STR:Environment" /TIMEOUT=5000
 !macroend
 
 !macro _BOOTTIME_REMOVE_FROM_PATH
   System::Call 'kernel32::SetEnvironmentVariable(t "BOOTTIME_INSTDIR", t "$INSTDIR")'
-  nsExec::ExecToLog "powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -Command $\"$$ErrorActionPreference = 'Stop'; $$target = $$env:BOOTTIME_INSTDIR.Trim().TrimEnd('\'); $$key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $$true); if ($$null -ne $$key) { try { $$raw = [string]$$key.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames); if (-not [string]::IsNullOrEmpty($$raw)) { $$kind = $$key.GetValueKind('Path'); $$kept = @(); $$changed = $$false; foreach ($$e in ($$raw -split ';')) { $$t = $$e.Trim(); if ($$t -eq '') { continue }; if ($$t.TrimEnd('\').Equals($$target, [System.StringComparison]::OrdinalIgnoreCase)) { $$changed = $$true; continue }; $$kept += $$e }; if ($$changed) { $$key.SetValue('Path', ($$kept -join ';'), $$kind) } } } finally { $$key.Close() } }$\""
+  nsExec::ExecToLog "powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -Command $\"$$ErrorActionPreference = 'Stop'; $$legacy = $$env:BOOTTIME_INSTDIR.Trim().TrimEnd('\'); $$target = Join-Path $$legacy 'bin'; $$key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $$true); if ($$null -ne $$key) { try { $$raw = [string]$$key.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames); if (-not [string]::IsNullOrEmpty($$raw)) { $$kind = $$key.GetValueKind('Path'); $$kept = @(); $$changed = $$false; foreach ($$e in ($$raw -split ';')) { $$t = $$e.Trim(); if ($$t -eq '') { continue }; $$norm = $$t.TrimEnd('\'); if ($$norm.Equals($$target, [System.StringComparison]::OrdinalIgnoreCase) -or $$norm.Equals($$legacy, [System.StringComparison]::OrdinalIgnoreCase)) { $$changed = $$true; continue }; $$kept += $$e }; if ($$changed) { $$key.SetValue('Path', ($$kept -join ';'), $$kind) } } } finally { $$key.Close() } }$\""
   SendMessage 0xffff 0x001a 0 "STR:Environment" /TIMEOUT=5000
 !macroend
 
@@ -43,7 +43,7 @@
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL
-  ; Add $INSTDIR to User PATH idempotently (safe against truncation and substring collisions).
+  ; Add $INSTDIR\bin to User PATH idempotently and prune any legacy $INSTDIR entry.
   !insertmacro _BOOTTIME_ADD_TO_PATH
 
   ; Register BootTime's AUMID, icon, URI scheme, and default post-boot startup check on fresh
@@ -78,17 +78,18 @@ boottime_preuninst_skip_data_flag:
 
   ; Prompt 2: Restore original Diagnostics-Performance/Operational event-log ACL
   ; BEFORE user data directories are deleted.
+  ; Invoke bin\boottime.exe explicitly so NTFS case-insensitivity can never match BootTime.exe.
   MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 \
     "Restore the original Diagnostics-Performance/Operational event-log ACL if BootTime previously granted read-only access?" \
     /SD IDNO IDNO boottime_preuninst_done
-  IfFileExists "$INSTDIR\boottime.exe" 0 boottime_preuninst_done
-  nsExec::ExecToLog '"$INSTDIR\boottime.exe" setup-acl --restore'
+  IfFileExists "$INSTDIR\bin\boottime.exe" 0 boottime_preuninst_done
+  nsExec::ExecToLog '"$INSTDIR\bin\boottime.exe" setup-acl --restore'
 
 boottime_preuninst_done:
 !macroend
 
 !macro NSIS_HOOK_POSTUNINSTALL
-  ; Remove $INSTDIR from User PATH cleanly (exact case-insensitive match).
+  ; Remove $INSTDIR\bin (and legacy $INSTDIR) from User PATH cleanly.
   !insertmacro _BOOTTIME_REMOVE_FROM_PATH
 
   ; Fallback cleanup of BootTime's own 5 HKCU entries in case BootTime.exe was already missing.

@@ -416,13 +416,22 @@ fn run_setup_acl_cmd<W: Write>(
     Ok(())
 }
 
+fn find_parent_gui_exe(current_exe: &std::path::Path) -> Option<std::path::PathBuf> {
+    let bin_dir = current_exe.parent()?;
+    let is_bin_dir = bin_dir
+        .file_name()
+        .is_some_and(|name| name.eq_ignore_ascii_case("bin"));
+    if !is_bin_dir {
+        return None;
+    }
+    let gui_path = bin_dir.parent()?.join("BootTime.exe");
+    gui_path.is_file().then_some(gui_path)
+}
+
 fn resolve_gui_exe_for_cli() -> String {
     if let Ok(current_exe) = std::env::current_exe() {
-        if let Some(dir) = current_exe.parent() {
-            let sibling = dir.join("BootTime.exe");
-            if sibling.is_file() {
-                return sibling.to_string_lossy().into_owned();
-            }
+        if let Some(gui_path) = find_parent_gui_exe(&current_exe) {
+            return gui_path.to_string_lossy().into_owned();
         }
         return current_exe.to_string_lossy().into_owned();
     }
@@ -544,16 +553,12 @@ fn run_background_cmd<W: Write>(
 
 fn run_ui_cmd() -> Result<(), CliError> {
     let current_exe = std::env::current_exe()?;
-    let dir = current_exe.parent().ok_or_else(|| {
-        CliError::NotFound("could not determine directory of boottime binary".to_string())
-    })?;
-    let gui_path = dir.join("BootTime.exe");
-    if !gui_path.exists() {
-        return Err(CliError::NotFound(format!(
-            "BootTime.exe was not found next to {} (install the full desktop package to use `boottime ui`)",
+    let gui_path = find_parent_gui_exe(&current_exe).ok_or_else(|| {
+        CliError::NotFound(format!(
+            "BootTime.exe was not found next to the parent directory of {} (install the full desktop package to use `boottime ui`)",
             current_exe.display()
-        )));
-    }
+        ))
+    })?;
     ProcessCommand::new(&gui_path).spawn()?;
     Ok(())
 }
