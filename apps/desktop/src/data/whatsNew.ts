@@ -8,6 +8,22 @@ export interface WhatsNewRelease {
 
 export const WHATS_NEW_RELEASES: WhatsNewRelease[] = [
   {
+    version: '3.5.0',
+    date: '2026-12-30',
+    highlights: {
+      'en-US': [
+        'Added **8 selectable Fluent accent palettes** (**Red, Orange, Yellow, Green, Cyan, Blue** default, **Purple, Magenta**) that dynamically update charts, waterfall bars, buttons, toggles, and focus indicators in Light & Dark modes.',
+        'Added **Windows 11 system color sync** (**Personalization > Colors**) with live refresh on window focus and quick `ms-settings:colors` shortcut — automatically hidden on Windows 10.',
+        'Fixed PowerShell one-line installers (`irm ... | iex`) across both Windows PowerShell 5.1 and PowerShell 7+.',
+      ],
+      'zh-CN': [
+        '新增 **8 个可选主题色系**（**红 / 橙 / 黄 / 绿 / 青 / 蓝（默认） / 紫 / 品红**），浅色与深色模式下趋势图、瀑布图、按钮、开关及焦点指示器均实时联动。',
+        '新增 **与 Windows 11 系统色系同步**（读取「个性化 > 颜色」），切回窗口自动刷新并提供 `ms-settings:colors` 快捷入口；Windows 10 下自动隐藏该选项。',
+        '修复 PowerShell 一行安装脚本（`irm ... | iex`）在 Windows PowerShell 5.1 与 PowerShell 7+ 下的解析报错问题。',
+      ],
+    },
+  },
+  {
     version: '3.4.1',
     date: '2026-12-30',
     highlights: {

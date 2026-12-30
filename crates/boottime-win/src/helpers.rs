@@ -521,6 +521,98 @@ pub fn is_allowed_windows_settings_uri(uri: &str) -> bool {
     let trimmed = uri.trim();
     trimmed.eq_ignore_ascii_case(boottime_core::WINDOWS_STARTUP_SETTINGS_URI)
         || trimmed.eq_ignore_ascii_case(boottime_core::WINDOWS_NOTIFICATIONS_SETTINGS_URI)
+        || trimmed.eq_ignore_ascii_case(boottime_core::WINDOWS_COLORS_SETTINGS_URI)
+}
+
+/// Minimum Windows NT build number for Windows 11 (21H2 = 22000).
+pub const WINDOWS_11_MIN_BUILD: u32 = 22_000;
+
+/// Returns `true` when `build` represents Windows 11 or newer.
+pub fn is_windows_11_build(build: u32) -> bool {
+    build >= WINDOWS_11_MIN_BUILD
+}
+
+/// Parses a `CurrentBuildNumber` registry string (e.g. `"22631"` or `" 19045 "`) into a build integer.
+pub fn parse_windows_build_number(raw: &str) -> Option<u32> {
+    raw.trim().parse::<u32>().ok()
+}
+
+/// Converts a Windows ABGR `REG_DWORD` (e.g. `DWM\AccentColor` / `Explorer\Accent\AccentColorMenu`)
+/// into a lowercase `#rrggbb` hex string.
+pub fn dword_abgr_to_hex(dword: u32) -> String {
+    let r = dword & 0xff;
+    let g = (dword >> 8) & 0xff;
+    let b = (dword >> 16) & 0xff;
+    format!("#{r:02x}{g:02x}{b:02x}")
+}
+
+/// Converts a Windows ARGB `REG_DWORD` (e.g. `DWM\ColorizationColor`) into a lowercase `#rrggbb` hex string.
+pub fn dword_argb_to_hex(dword: u32) -> String {
+    let r = (dword >> 16) & 0xff;
+    let g = (dword >> 8) & 0xff;
+    let b = dword & 0xff;
+    format!("#{r:02x}{g:02x}{b:02x}")
+}
+
+/// Parses Windows `Explorer\Accent\AccentPalette` (`REG_BINARY`, 8 RGBA quads = 32 bytes; accepts >= 28 bytes).
+///
+/// Returns `(base [idx 3], light_mode_dark1 [idx 4], dark_mode_light2 [idx 1])` as `#rrggbb` strings.
+pub fn parse_windows_accent_palette(bytes: &[u8]) -> Option<(String, String, String)> {
+    if bytes.len() < 28 {
+        return None;
+    }
+    let quad_hex = |idx: usize| {
+        let base = idx * 4;
+        format!(
+            "#{:02x}{:02x}{:02x}",
+            bytes[base],
+            bytes[base + 1],
+            bytes[base + 2]
+        )
+    };
+    Some((quad_hex(3), quad_hex(4), quad_hex(1)))
+}
+
+/// Builds a [`boottime_core::SystemAppearance`] payload from queried Windows version and accent values.
+///
+/// Strictly hides system accent sync (`supports_system_accent = false`) on Windows 10 and unknown builds.
+pub fn build_system_appearance(
+    build: Option<u32>,
+    dwm_accent_abgr: Option<u32>,
+    explorer_accent_abgr: Option<u32>,
+    accent_palette: Option<&[u8]>,
+    dwm_colorization_argb: Option<u32>,
+) -> boottime_core::SystemAppearance {
+    let supports_system_accent = build.is_some_and(is_windows_11_build);
+    if !supports_system_accent {
+        return boottime_core::SystemAppearance {
+            supports_system_accent: false,
+            windows_build: build,
+            accent_hex: None,
+            accent_light_hex: None,
+            accent_dark_hex: None,
+        };
+    }
+
+    let palette = accent_palette.and_then(parse_windows_accent_palette);
+    let accent_hex = dwm_accent_abgr
+        .map(dword_abgr_to_hex)
+        .or_else(|| explorer_accent_abgr.map(dword_abgr_to_hex))
+        .or_else(|| palette.as_ref().map(|(base, _, _)| base.clone()))
+        .or_else(|| dwm_colorization_argb.map(dword_argb_to_hex));
+
+    let (accent_light_hex, accent_dark_hex) = match palette {
+        Some((_, light_variant, dark_variant)) => (Some(light_variant), Some(dark_variant)),
+        None => (None, None),
+    };
+
+    boottime_core::SystemAppearance {
+        supports_system_accent: true,
+        windows_build: build,
+        accent_hex,
+        accent_light_hex,
+        accent_dark_hex,
+    }
 }
 
 /// Ensures `path` exists with exact `bytes` (creating parent directories as needed).

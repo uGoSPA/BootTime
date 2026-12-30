@@ -384,6 +384,14 @@ export interface UpdateApplyOutcome {
   message: string;
 }
 
+export interface SystemAppearance {
+  supports_system_accent: boolean;
+  windows_build: number | null;
+  accent_hex: string | null;
+  accent_light_hex: string | null;
+  accent_dark_hex: string | null;
+}
+
 export interface BootTimeClient {
   isDemo: boolean;
   getBootOverview(): Promise<BootOverviewDto>;
@@ -407,6 +415,7 @@ export interface BootTimeClient {
   repairWindowsIdentity(): Promise<BackgroundSettings>;
   openWindowsSettings(uri: string): Promise<void>;
   getLaunchTarget(): Promise<LaunchTarget | null>;
+  getSystemAppearance(): Promise<SystemAppearance>;
   getUpdateSettings(): Promise<UpdateSettings>;
   setAutoCheckUpdates(enabled: boolean): Promise<UpdateSettings>;
   skipUpdateVersion(version: string | null): Promise<UpdateSettings>;

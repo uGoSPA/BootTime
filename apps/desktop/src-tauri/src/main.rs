@@ -298,6 +298,13 @@ fn get_launch_target(state: State<'_, Arc<AppState>>) -> Option<LaunchTarget> {
 }
 
 #[tauri::command]
+async fn get_system_appearance(
+    state: State<'_, Arc<AppState>>,
+) -> Result<boottime_core::SystemAppearance, CommandError> {
+    run_blocking(&state, |app| Ok(commands::get_system_appearance(&app.host))).await
+}
+
+#[tauri::command]
 async fn get_update_settings(
     state: State<'_, Arc<AppState>>,
 ) -> Result<boottime_core::UpdateSettings, CommandError> {
@@ -463,6 +470,7 @@ fn main() {
             repair_windows_identity,
             open_windows_settings,
             get_launch_target,
+            get_system_appearance,
             get_update_settings,
             set_auto_check_updates,
             skip_update_version,

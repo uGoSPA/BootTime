@@ -263,7 +263,7 @@ describe('SSR rendering of all 4 core pages', () => {
         onClearSkippedVersion={noop}
       />,
     );
-    expect(enHtml).toContain('3.4.1');
+    expect(enHtml).toContain('3.5.0');
     expect(enHtml).toContain('Software Updates');
     expect(enHtml).toContain('What&#x27;s New');
     expect(enHtml).toContain('Check for Updates');
@@ -282,7 +282,7 @@ describe('SSR rendering of all 4 core pages', () => {
     expect(zhHtml).toContain('关于 BootTime');
     expect(zhHtml).toContain('检查更新');
     expect(zhHtml).toContain('更新内容');
-    expect(zhHtml).toContain('3.4.1');
+    expect(zhHtml).toContain('3.5.0');
     expect(zhHtml).toContain('MITNC-1.0');
     expect(zhHtml).toContain('Ctrl+5');
   });
@@ -293,7 +293,7 @@ describe('SSR rendering of all 4 core pages', () => {
     const enModal = renderToStaticMarkup(
       <UpdateModal
         open={true}
-        currentVersion="3.4.1"
+        currentVersion="3.5.0"
         edition={check.edition}
         assetName={check.asset_name}
         release={check.latest!}
@@ -307,7 +307,7 @@ describe('SSR rendering of all 4 core pages', () => {
       />,
     );
     expect(enModal).toContain('New Version Available');
-    expect(enModal).toContain('3.5.0');
+    expect(enModal).toContain('3.6.0');
     expect(enModal).toContain('Boot Comparison Presets');
     expect(enModal).toContain('Don&#x27;t remind me for this version');
     expect(enModal).toContain('SHA256SUMS.txt');
@@ -315,7 +315,7 @@ describe('SSR rendering of all 4 core pages', () => {
     const zhModal = renderToStaticMarkup(
       <UpdateModal
         open={true}
-        currentVersion="3.4.1"
+        currentVersion="3.5.0"
         edition={check.edition}
         assetName={check.asset_name}
         release={check.latest!}
@@ -414,5 +414,128 @@ describe('SSR rendering of all 4 core pages', () => {
     );
     expect(idleHtml).toContain('上次 ');
     expect(idleHtml).not.toContain('animate-spin');
+  });
+
+  it('renders 8 accent color options and gates Windows 11 sync strictly on supports_system_accent', async () => {
+    const client = createMockClient();
+    const [overview, mcpConfig, baselines, bg, updateSettings, win11Appearance] = await Promise.all([
+      client.getBootOverview(),
+      client.getMcpConfig(),
+      client.listChangeHistory(),
+      client.getBackgroundSettings(),
+      client.getUpdateSettings(),
+      client.getSystemAppearance(),
+    ]);
+
+    const win11En = renderToStaticMarkup(
+      <SettingsAiPage
+        overview={overview}
+        mcpConfig={mcpConfig}
+        baselines={baselines}
+        backgroundSettings={bg}
+        bgBusy={false}
+        onToggleStartupTask={noop}
+        onTogglePostBootNotify={noop}
+        onEnableStartupAndNotify={noop}
+        onSendTestNotification={noop}
+        onRepairIdentity={noop}
+        onOpenWindowsSettings={noop}
+        updateSettings={updateSettings}
+        lang="en-US"
+        onLangChange={noop}
+        theme="light"
+        onThemeChange={noop}
+        accent="system"
+        onAccentChange={noop}
+        systemAppearance={win11Appearance}
+        aclBusy={false}
+        onGrantAcl={noop}
+        onRestoreAcl={noop}
+        onExportJson={noop}
+        onCopyText={async () => {}}
+        onJumpToBaselineCompare={noop}
+      />,
+    );
+    for (const label of ['Red', 'Orange', 'Yellow', 'Green', 'Cyan', 'Blue', 'Purple', 'Magenta']) {
+      expect(win11En).toContain(label);
+    }
+    expect(win11En).toContain('Sync with Windows 11');
+    expect(win11En).toContain('Open Colors');
+    expect(win11En).toContain('#6b69d6');
+
+    const win11Zh = renderToStaticMarkup(
+      <SettingsAiPage
+        overview={overview}
+        mcpConfig={mcpConfig}
+        baselines={baselines}
+        backgroundSettings={bg}
+        bgBusy={false}
+        onToggleStartupTask={noop}
+        onTogglePostBootNotify={noop}
+        onEnableStartupAndNotify={noop}
+        onSendTestNotification={noop}
+        onRepairIdentity={noop}
+        onOpenWindowsSettings={noop}
+        updateSettings={updateSettings}
+        lang="zh-CN"
+        onLangChange={noop}
+        theme="dark"
+        onThemeChange={noop}
+        accent="blue"
+        onAccentChange={noop}
+        systemAppearance={win11Appearance}
+        aclBusy={false}
+        onGrantAcl={noop}
+        onRestoreAcl={noop}
+        onExportJson={noop}
+        onCopyText={async () => {}}
+        onJumpToBaselineCompare={noop}
+      />,
+    );
+    for (const label of ['红', '橙', '黄', '绿', '青', '蓝', '紫', '品红']) {
+      expect(win11Zh).toContain(label);
+    }
+    expect(win11Zh).toContain('与 Windows 11 系统色系同步');
+    expect(win11Zh).toContain('打开颜色设置');
+
+    // Windows 10 MUST hide the system color sync option completely.
+    const win10En = renderToStaticMarkup(
+      <SettingsAiPage
+        overview={overview}
+        mcpConfig={mcpConfig}
+        baselines={baselines}
+        backgroundSettings={bg}
+        bgBusy={false}
+        onToggleStartupTask={noop}
+        onTogglePostBootNotify={noop}
+        onEnableStartupAndNotify={noop}
+        onSendTestNotification={noop}
+        onRepairIdentity={noop}
+        onOpenWindowsSettings={noop}
+        updateSettings={updateSettings}
+        lang="en-US"
+        onLangChange={noop}
+        theme="light"
+        onThemeChange={noop}
+        accent="blue"
+        onAccentChange={noop}
+        systemAppearance={{
+          supports_system_accent: false,
+          windows_build: 19045,
+          accent_hex: null,
+          accent_light_hex: null,
+          accent_dark_hex: null,
+        }}
+        aclBusy={false}
+        onGrantAcl={noop}
+        onRestoreAcl={noop}
+        onExportJson={noop}
+        onCopyText={async () => {}}
+        onJumpToBaselineCompare={noop}
+      />,
+    );
+    expect(win10En).not.toContain('Sync with Windows 11');
+    expect(win10En).not.toContain('Open Colors');
+    expect(win10En).toContain('Magenta');
   });
 });

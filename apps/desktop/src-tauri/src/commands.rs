@@ -697,6 +697,13 @@ pub fn open_windows_settings(
     Ok(())
 }
 
+/// IPC handler for `get_system_appearance`.
+pub fn get_system_appearance(
+    integration: &dyn AppIntegrationHost,
+) -> boottime_core::SystemAppearance {
+    integration.query_system_appearance()
+}
+
 /// Builds persisted update settings combined with detected GUI edition and architecture.
 pub fn get_update_settings(
     store: &HistoryStore,
@@ -1094,8 +1101,23 @@ mod tests {
         // URI allowlist.
         assert!(open_windows_settings(&host, "ms-settings:startupapps".to_string()).is_ok());
         assert!(open_windows_settings(&host, "ms-settings:notifications".to_string()).is_ok());
+        assert!(open_windows_settings(&host, "ms-settings:colors".to_string()).is_ok());
         assert!(open_windows_settings(&host, "https://example.com".to_string()).is_err());
-        assert_eq!(host.opened_settings_uris().len(), 2);
+        assert_eq!(host.opened_settings_uris().len(), 3);
+
+        // System appearance (Windows 10 hidden vs Windows 11 synced).
+        assert!(!get_system_appearance(&host).supports_system_accent);
+        let win11_host =
+            InMemoryHost::new().with_system_appearance(boottime_core::SystemAppearance {
+                supports_system_accent: true,
+                windows_build: Some(22631),
+                accent_hex: Some("#6b69d6".to_string()),
+                accent_light_hex: Some("#5452b8".to_string()),
+                accent_dark_hex: Some("#9c9aff".to_string()),
+            });
+        let win11 = get_system_appearance(&win11_host);
+        assert!(win11.supports_system_accent);
+        assert_eq!(win11.accent_hex.as_deref(), Some("#6b69d6"));
     }
 
     #[test]

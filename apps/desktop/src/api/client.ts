@@ -18,6 +18,7 @@ import type {
   ReleaseInfo,
   SlowdownRankingEntry,
   StartupInventory,
+  SystemAppearance,
   ToggleResultDto,
   ToggleStartupItemArgs,
   UpdateApplyOutcome,
@@ -80,6 +81,7 @@ function createTauriClient(): BootTimeClient {
     repairWindowsIdentity: () => call<BackgroundSettings>('repair_windows_identity'),
     openWindowsSettings: (uri: string) => call<void>('open_windows_settings', { uri }),
     getLaunchTarget: () => call<LaunchTarget | null>('get_launch_target'),
+    getSystemAppearance: () => call<SystemAppearance>('get_system_appearance'),
     getUpdateSettings: () => call<UpdateSettings>('get_update_settings'),
     setAutoCheckUpdates: (enabled: boolean) =>
       call<UpdateSettings>('set_auto_check_updates', { enabled }),

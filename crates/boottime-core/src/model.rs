@@ -551,6 +551,24 @@ pub const WINDOWS_STARTUP_SETTINGS_URI: &str = "ms-settings:startupapps";
 /// Windows Settings deep-link URI for Notifications.
 pub const WINDOWS_NOTIFICATIONS_SETTINGS_URI: &str = "ms-settings:notifications";
 
+/// Windows Settings deep-link URI for Personalization > Colors.
+pub const WINDOWS_COLORS_SETTINGS_URI: &str = "ms-settings:colors";
+
+/// Windows 11 system accent color info queried from Personalization > Colors.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct SystemAppearance {
+    /// True only on Windows 11+ (build >= 22000). False on Windows 10 and non-Windows so the UI hides sync.
+    pub supports_system_accent: bool,
+    /// Detected Windows OS build number when available (e.g. 22631 on Win11, 19045 on Win10).
+    pub windows_build: Option<u32>,
+    /// Base Windows accent color as normalized lowercase `#rrggbb`.
+    pub accent_hex: Option<String>,
+    /// Optional light-mode accent variant (`SystemAccentColorDark1` / `AccentPalette` index 4).
+    pub accent_light_hex: Option<String>,
+    /// Optional dark-mode accent variant (`SystemAccentColorLight2` / `AccentPalette` index 1).
+    pub accent_dark_hex: Option<String>,
+}
+
 /// Observed Windows Startup registration state for BootTime's own post-boot runner.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

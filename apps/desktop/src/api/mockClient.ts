@@ -656,29 +656,29 @@ export function createMockClient(): BootTimeClient {
   const AUTO_CHECK_KEY = 'boottime.demo.autoCheckUpdates';
   const SKIPPED_VERSION_KEY = 'boottime.demo.skippedVersion';
   const DEMO_LATEST_RELEASE: ReleaseInfo = {
-    tag_name: 'v3.5.0',
-    version: '3.5.0',
-    name: 'BootTime 3.5.0',
+    tag_name: 'v3.6.0',
+    version: '3.6.0',
+    name: 'BootTime 3.6.0',
     body: [
       '## Highlights',
       '- Added **Boot Comparison Presets** to compare Cold vs. Cold boots across weekly windows.',
       '- Faster `ScheduledTask` and MSIX `StartupTask` enumeration on machines with 200+ tasks.',
       '- Improved dark-mode contrast for Event 101/106 warning badges and phase delta tooltips.',
     ].join('\n'),
-    html_url: 'https://github.com/uGoSPA/BootTime/releases/tag/v3.5.0',
-    published_at: '2026-12-30T08:00:00.000Z',
+    html_url: 'https://github.com/uGoSPA/BootTime/releases/tag/v3.6.0',
+    published_at: '2026-12-30T15:00:00.000Z',
     prerelease: false,
     assets: [
       {
-        name: 'BootTime_3.5.0_x64-setup.exe',
+        name: 'BootTime_3.6.0_x64-setup.exe',
         download_url:
-          'https://github.com/uGoSPA/BootTime/releases/download/v3.5.0/BootTime_3.5.0_x64-setup.exe',
+          'https://github.com/uGoSPA/BootTime/releases/download/v3.6.0/BootTime_3.6.0_x64-setup.exe',
         size: 9_420_000,
       },
       {
         name: 'SHA256SUMS.txt',
         download_url:
-          'https://github.com/uGoSPA/BootTime/releases/download/v3.5.0/SHA256SUMS.txt',
+          'https://github.com/uGoSPA/BootTime/releases/download/v3.6.0/SHA256SUMS.txt',
         size: 512,
       },
     ],
@@ -717,7 +717,7 @@ export function createMockClient(): BootTimeClient {
   };
 
   let updateState: UpdateSettings = {
-    current_version: '3.4.1',
+    current_version: '3.5.0',
     edition: 'full_installed',
     arch: 'x64',
     auto_check_updates: readStoredBool(AUTO_CHECK_KEY, true),
@@ -755,7 +755,7 @@ export function createMockClient(): BootTimeClient {
       is_skipped: isSkipped,
       should_notify: !isSkipped,
       latest: DEMO_LATEST_RELEASE,
-      asset_name: 'BootTime_3.5.0_x64-setup.exe',
+      asset_name: 'BootTime_3.6.0_x64-setup.exe',
       checked_at_utc: checkedAt,
     };
   };
@@ -772,6 +772,14 @@ export function createMockClient(): BootTimeClient {
   const openExternalUrl = async (_url: string): Promise<void> => {
     // Demo mode surfaces confirmation via toast stack.
   };
+
+  const getSystemAppearance = async () => ({
+    supports_system_accent: true,
+    windows_build: 22631,
+    accent_hex: '#6b69d6',
+    accent_light_hex: '#5452b8',
+    accent_dark_hex: '#9c9aff',
+  });
 
   return {
     isDemo: true,
@@ -796,6 +804,7 @@ export function createMockClient(): BootTimeClient {
     repairWindowsIdentity,
     openWindowsSettings,
     getLaunchTarget,
+    getSystemAppearance,
     getUpdateSettings,
     setAutoCheckUpdates,
     skipUpdateVersion,

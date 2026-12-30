@@ -50,6 +50,7 @@ pub trait AppIntegrationHost {
     fn query_notification_integration(&self) -> (bool, Option<bool>);
     fn send_boot_notification(&self, payload: &BootNotificationPayload) -> Result<(), CoreError>;
     fn open_windows_settings(&self, uri: &str) -> Result<(), CoreError>;
+    fn query_system_appearance(&self) -> crate::model::SystemAppearance;
 }
 
 /// Host seam for fetching GitHub Releases metadata, applying verified updates, and opening
@@ -81,6 +82,7 @@ struct InMemoryState {
     fetched_tags: Vec<Option<String>>,
     applied_updates: Vec<UpdateApplyRequest>,
     opened_external_urls: Vec<String>,
+    system_appearance: crate::model::SystemAppearance,
 }
 
 /// Deterministic in-memory implementation of all host seam traits for offline tests.
@@ -122,6 +124,7 @@ impl InMemoryHost {
                 fetched_tags: Vec::new(),
                 applied_updates: Vec::new(),
                 opened_external_urls: Vec::new(),
+                system_appearance: crate::model::SystemAppearance::default(),
             }),
         }
     }
@@ -242,6 +245,11 @@ impl InMemoryHost {
             .expect("lock poisoned")
             .opened_external_urls
             .clone()
+    }
+
+    pub fn with_system_appearance(self, appearance: crate::model::SystemAppearance) -> Self {
+        self.state.lock().expect("lock poisoned").system_appearance = appearance;
+        self
     }
 }
 
@@ -459,6 +467,14 @@ impl AppIntegrationHost for InMemoryHost {
         let mut state = self.state.lock().expect("lock poisoned");
         state.opened_settings_uris.push(uri.to_string());
         Ok(())
+    }
+
+    fn query_system_appearance(&self) -> crate::model::SystemAppearance {
+        self.state
+            .lock()
+            .expect("lock poisoned")
+            .system_appearance
+            .clone()
     }
 }
 

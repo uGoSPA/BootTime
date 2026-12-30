@@ -1284,6 +1284,63 @@ pub(crate) fn open_external_url(url: &str) -> Result<(), CoreError> {
     open_windows_settings(url)
 }
 
+pub(crate) fn query_system_appearance() -> boottime_core::SystemAppearance {
+    let build = run_command(
+        "reg",
+        &[
+            "query",
+            r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion",
+            "/v",
+            "CurrentBuildNumber",
+        ],
+        &[],
+    )
+    .ok()
+    .and_then(|out| parse_reg_query_string_value(&out, "CurrentBuildNumber"))
+    .and_then(|raw| crate::helpers::parse_windows_build_number(&raw));
+
+    if !build.is_some_and(crate::helpers::is_windows_11_build) {
+        return crate::helpers::build_system_appearance(build, None, None, None, None);
+    }
+
+    let dwm_out = run_command(
+        "reg",
+        &["query", r"HKCU\Software\Microsoft\Windows\DWM"],
+        &[],
+    )
+    .ok();
+    let dwm_accent = dwm_out
+        .as_deref()
+        .and_then(|out| parse_reg_query_dword_value(out, "AccentColor"));
+    let dwm_colorization = dwm_out
+        .as_deref()
+        .and_then(|out| parse_reg_query_dword_value(out, "ColorizationColor"));
+
+    let accent_out = run_command(
+        "reg",
+        &[
+            "query",
+            r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Accent",
+        ],
+        &[],
+    )
+    .ok();
+    let explorer_accent = accent_out
+        .as_deref()
+        .and_then(|out| parse_reg_query_dword_value(out, "AccentColorMenu"));
+    let palette = accent_out
+        .as_deref()
+        .and_then(|out| parse_reg_query_binary_hex(out, "AccentPalette"));
+
+    crate::helpers::build_system_appearance(
+        build,
+        dwm_accent,
+        explorer_accent,
+        palette.as_deref(),
+        dwm_colorization,
+    )
+}
+
 pub(crate) fn fetch_release(tag: Option<&str>) -> Result<boottime_core::ReleaseInfo, CoreError> {
     let mut urls: Vec<String> = Vec::new();
     match tag.map(str::trim).filter(|s| !s.is_empty()) {

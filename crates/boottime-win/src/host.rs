@@ -248,6 +248,17 @@ impl boottime_core::AppIntegrationHost for WindowsHost {
             Err(CoreError::Unsupported(UNSUPPORTED_MSG.to_string()))
         }
     }
+
+    fn query_system_appearance(&self) -> boottime_core::SystemAppearance {
+        #[cfg(windows)]
+        {
+            crate::windows_impl::query_system_appearance()
+        }
+        #[cfg(not(windows))]
+        {
+            boottime_core::SystemAppearance::default()
+        }
+    }
 }
 
 impl boottime_core::UpdateHost for WindowsHost {

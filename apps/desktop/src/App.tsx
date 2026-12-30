@@ -24,10 +24,12 @@ import type {
   SlowdownRankingEntry,
   StartupInventory,
   StartupItem,
+  SystemAppearance,
   UpdateCheckResult,
   UpdateSettings,
 } from './types/boottime';
-import { applyTheme, getInitialTheme, type ThemePreference } from './utils/theme';
+import { applyAccent, getInitialAccent, type AccentPreference } from './utils/accent';
+import { applyTheme, getInitialTheme, resolveDarkMode, type ThemePreference } from './utils/theme';
 
 const LAST_REFRESHED_STORAGE_KEY = 'boottime.lastRefreshedAt';
 const MIN_REFRESH_SPIN_MS = 550;
@@ -57,6 +59,8 @@ export function App() {
   const [activePage, setActivePage] = useState<NavPage>('overview');
   const [lang, setLang] = useState<Lang>(() => detectInitialLang());
   const [theme, setTheme] = useState<ThemePreference>(() => getInitialTheme());
+  const [accent, setAccent] = useState<AccentPreference>(() => getInitialAccent());
+  const [systemAppearance, setSystemAppearance] = useState<SystemAppearance | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -117,15 +121,32 @@ export function App() {
     setToasts((prev) => prev.filter((item) => item.id !== id));
   }, []);
 
-  // Theme application & OS preference listener
+  // Theme & accent application + OS preference listener
   useEffect(() => {
     applyTheme(theme);
+    applyAccent(accent, resolveDarkMode(theme), systemAppearance);
     if (theme !== 'system' || typeof window === 'undefined' || !window.matchMedia) return;
     const media = window.matchMedia('(prefers-color-scheme: dark)');
-    const handler = () => applyTheme('system');
+    const handler = () => {
+      applyTheme('system');
+      applyAccent(accent, resolveDarkMode('system'), systemAppearance, false);
+    };
     media.addEventListener?.('change', handler);
     return () => media.removeEventListener?.('change', handler);
-  }, [theme]);
+  }, [theme, accent, systemAppearance]);
+
+  // Refresh Windows 11 system accent color when returning to the app window
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onFocus = () => {
+      void client
+        .getSystemAppearance()
+        .then((next) => setSystemAppearance(next))
+        .catch(() => {});
+    };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [client]);
 
   // Argus-style Ctrl+1..5 keyboard navigation
   useEffect(() => {
@@ -210,7 +231,7 @@ export function App() {
         else setLoading(true);
         setError(null);
 
-        const [ov, bootList, rankList, blList, inv, mcp, bg, upd] = await Promise.all([
+        const [ov, bootList, rankList, blList, inv, mcp, bg, upd, sysApp] = await Promise.all([
           client.getBootOverview(),
           client.listBoots({ limit: 50 }),
           client.getSlowdownRanking({ limitBoots: 12, top: 15 }),
@@ -219,6 +240,7 @@ export function App() {
           client.getMcpConfig(),
           client.getBackgroundSettings(),
           client.getUpdateSettings(),
+          client.getSystemAppearance().catch(() => null),
         ]);
 
         setOverview(ov);
@@ -229,6 +251,7 @@ export function App() {
         setMcpConfig(mcp);
         setBackgroundSettings(bg);
         setUpdateSettings(upd);
+        if (sysApp) setSystemAppearance(sysApp);
 
         if (bootList.length > 0) {
           setSelectedBootId((prev) =>
@@ -825,6 +848,9 @@ export function App() {
                 onLangChange={handleLangChange}
                 theme={theme}
                 onThemeChange={setTheme}
+                accent={accent}
+                onAccentChange={setAccent}
+                systemAppearance={systemAppearance}
                 aclBusy={aclBusy}
                 onGrantAcl={() => void handleGrantAcl()}
                 onRestoreAcl={() => void handleRestoreAcl()}

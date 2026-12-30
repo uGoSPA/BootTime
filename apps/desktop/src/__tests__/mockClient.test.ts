@@ -204,4 +204,12 @@ describe('mockClient (all 13 IPC methods)', () => {
     expect(outcome.applied_version).toBe(check.latest!.version);
     expect(outcome.asset_name).toContain('-setup.exe');
   });
+
+  it('returns Windows 11 system appearance metadata in demo mode', async () => {
+    const client = createMockClient();
+    const appearance = await client.getSystemAppearance();
+    expect(appearance.supports_system_accent).toBe(true);
+    expect(appearance.windows_build).toBeGreaterThanOrEqual(22000);
+    expect(appearance.accent_hex).toMatch(/^#[0-9a-f]{6}$/i);
+  });
 });

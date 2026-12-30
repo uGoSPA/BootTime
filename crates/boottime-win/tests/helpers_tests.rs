@@ -644,3 +644,96 @@ fn update_swapper_scripts_and_non_windows_update_host() {
             .is_err());
     }
 }
+
+#[test]
+fn windows_11_system_accent_helpers_and_colors_uri() {
+    use boottime_win::helpers::{
+        build_system_appearance, dword_abgr_to_hex, dword_argb_to_hex,
+        is_allowed_windows_settings_uri, is_windows_11_build, parse_windows_accent_palette,
+        parse_windows_build_number,
+    };
+
+    assert!(is_allowed_windows_settings_uri("ms-settings:colors"));
+    assert!(is_allowed_windows_settings_uri("MS-SETTINGS:COLORS"));
+    assert!(!is_allowed_windows_settings_uri("ms-settings:display"));
+
+    assert_eq!(parse_windows_build_number("22631"), Some(22631));
+    assert_eq!(parse_windows_build_number(" 19045 \r\n"), Some(19045));
+    assert_eq!(parse_windows_build_number("invalid"), None);
+    assert!(!is_windows_11_build(19045));
+    assert!(!is_windows_11_build(21999));
+    assert!(is_windows_11_build(22000));
+    assert!(is_windows_11_build(26100));
+
+    // ABGR 0xff_d4_78_00 => R=0x00, G=0x78, B=0xd4 => #0078d4
+    assert_eq!(dword_abgr_to_hex(0xffd4_7800), "#0078d4");
+    // ARGB 0xc4_6b_69_d6 => R=0x6b, G=0x69, B=0xd6 => #6b69d6
+    assert_eq!(dword_argb_to_hex(0xc46b_69d6), "#6b69d6");
+
+    // 8 RGBA quads (32 bytes)
+    let palette: [u8; 32] = [
+        0xc0, 0xc0, 0xff, 0xff, // idx 0
+        0x9c, 0x9a, 0xff, 0xff, // idx 1 (dark-mode light2)
+        0x82, 0x80, 0xe8, 0xff, // idx 2
+        0x6b, 0x69, 0xd6, 0xff, // idx 3 (base)
+        0x54, 0x52, 0xb8, 0xff, // idx 4 (light-mode dark1)
+        0x3e, 0x3c, 0x94, 0xff, // idx 5
+        0x2a, 0x28, 0x6e, 0xff, // idx 6
+        0x19, 0x18, 0x45, 0xff, // idx 7
+    ];
+    let parsed = parse_windows_accent_palette(&palette).unwrap();
+    assert_eq!(
+        parsed,
+        (
+            "#6b69d6".to_string(),
+            "#5452b8".to_string(),
+            "#9c9aff".to_string()
+        )
+    );
+    assert!(parse_windows_accent_palette(&palette[..24]).is_none());
+
+    // Windows 10 must strictly report supports_system_accent = false with no colors.
+    let win10 = build_system_appearance(
+        Some(19045),
+        Some(0xffd4_7800),
+        Some(0xffd4_7800),
+        Some(&palette),
+        Some(0xc46b_69d6),
+    );
+    assert!(!win10.supports_system_accent);
+    assert_eq!(win10.windows_build, Some(19045));
+    assert!(win10.accent_hex.is_none());
+
+    // Unknown build must also stay hidden.
+    let unknown = build_system_appearance(None, Some(0xffd4_7800), None, None, None);
+    assert!(!unknown.supports_system_accent);
+
+    // Windows 11 prefers DWM AccentColor and includes palette light/dark variants.
+    let win11 = build_system_appearance(
+        Some(22631),
+        Some(0xffd4_7800),
+        Some(0xff11_2233),
+        Some(&palette),
+        Some(0xc4aa_bbcc),
+    );
+    assert!(win11.supports_system_accent);
+    assert_eq!(win11.windows_build, Some(22631));
+    assert_eq!(win11.accent_hex.as_deref(), Some("#0078d4"));
+    assert_eq!(win11.accent_light_hex.as_deref(), Some("#5452b8"));
+    assert_eq!(win11.accent_dark_hex.as_deref(), Some("#9c9aff"));
+
+    // Windows 11 falls back to palette base then ColorizationColor.
+    let win11_fallback = build_system_appearance(Some(22631), None, None, None, Some(0xc46b_69d6));
+    assert!(win11_fallback.supports_system_accent);
+    assert_eq!(win11_fallback.accent_hex.as_deref(), Some("#6b69d6"));
+    assert!(win11_fallback.accent_light_hex.is_none());
+
+    #[cfg(not(windows))]
+    {
+        use boottime_core::AppIntegrationHost;
+        let host = WindowsHost::new();
+        let app = host.query_system_appearance();
+        assert!(!app.supports_system_accent);
+        assert!(app.accent_hex.is_none());
+    }
+}
