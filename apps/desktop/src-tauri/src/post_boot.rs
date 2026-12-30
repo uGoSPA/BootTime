@@ -43,6 +43,8 @@ pub fn build_background_settings(
         integration.query_notification_integration();
     let last_notified_boot_id = store.get_last_notified_boot_id()?;
     let last_post_boot_run_utc = store.get_last_post_boot_run_utc()?;
+    let is_elevated = integration.is_process_elevated();
+    let always_run_as_admin = store.get_always_run_as_admin()?;
 
     Ok(BackgroundSettings {
         startup_task_enabled,
@@ -54,7 +56,24 @@ pub fn build_background_settings(
         windows_notifications_enabled,
         last_notified_boot_id,
         last_post_boot_run_utc,
+        is_elevated,
+        always_run_as_admin,
     })
+}
+
+/// Returns `true` only when an interactive GUI launch should re-execute itself via UAC `runas`.
+///
+/// Explicitly skips `--post-boot`, `--register-defaults`, `--unregister-app`, and the loop-guard
+/// flag `--no-auto-elevate` so logon startup tasks stay non-elevated and are never blocked by Windows.
+pub fn should_auto_elevate(always_run_as_admin: bool, is_elevated: bool, args: &[String]) -> bool {
+    always_run_as_admin
+        && !is_elevated
+        && !args.iter().any(|a| {
+            matches!(
+                a.as_str(),
+                "--no-auto-elevate" | "--post-boot" | "--register-defaults" | "--unregister-app"
+            )
+        })
 }
 
 /// Registers Windows app identity (`AppUserModelId`, icon, `boottime://` scheme) and enables
@@ -66,6 +85,7 @@ pub fn run_register_defaults(
     icon_png_path: &str,
 ) -> Result<(), CommandError> {
     let _ = integration.ensure_windows_identity(exe_path, icon_png_path);
+    let _ = integration.prime_windows_notification_handler();
     let (current_state, _) = integration.query_startup_registration();
     if current_state == StartupRegistrationState::NotRegistered {
         integration.set_startup_registration(exe_path, true)?;
@@ -352,5 +372,51 @@ mod tests {
         .unwrap();
         assert!(!sent);
         assert!(store.get_last_post_boot_run_utc().unwrap().is_some());
+    }
+
+    #[test]
+    fn should_auto_elevate_respects_flags_and_elevation_state() {
+        assert!(should_auto_elevate(true, false, &[]));
+        assert!(should_auto_elevate(
+            true,
+            false,
+            &["boottime://boot/latest".to_string()]
+        ));
+        assert!(!should_auto_elevate(false, false, &[]));
+        assert!(!should_auto_elevate(true, true, &[]));
+        assert!(!should_auto_elevate(
+            true,
+            false,
+            &["--no-auto-elevate".to_string()]
+        ));
+        assert!(!should_auto_elevate(
+            true,
+            false,
+            &["--post-boot".to_string()]
+        ));
+        assert!(!should_auto_elevate(
+            true,
+            false,
+            &["--register-defaults".to_string()]
+        ));
+        assert!(!should_auto_elevate(
+            true,
+            false,
+            &["--unregister-app".to_string()]
+        ));
+    }
+
+    #[test]
+    fn register_defaults_primes_wpn_and_build_settings_includes_elevation() {
+        let host = InMemoryHost::new().with_elevated(true);
+        let store = HistoryStore::open_in_memory().unwrap();
+        store.set_always_run_as_admin(true).unwrap();
+
+        run_register_defaults(&host, r"C:\Apps\BootTime.exe", r"C:\Apps\boottime.png").unwrap();
+        assert_eq!(host.wpn_prime_count(), 1);
+
+        let settings = build_background_settings(&host, &store).unwrap();
+        assert!(settings.is_elevated);
+        assert!(settings.always_run_as_admin);
     }
 }

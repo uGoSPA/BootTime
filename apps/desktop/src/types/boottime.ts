@@ -326,6 +326,8 @@ export interface BackgroundSettings {
   windows_notifications_enabled: boolean | null;
   last_notified_boot_id: string | null;
   last_post_boot_run_utc: string | null;
+  is_elevated: boolean;
+  always_run_as_admin: boolean;
 }
 
 export interface LaunchTarget {
@@ -430,6 +432,8 @@ export interface BootTimeClient {
   setPreferredLanguage(lang: string): Promise<void>;
   sendTestBootNotification(lang?: string): Promise<void>;
   repairWindowsIdentity(): Promise<BackgroundSettings>;
+  setAlwaysRunAsAdmin(enabled: boolean): Promise<BackgroundSettings>;
+  relaunchAsAdmin(): Promise<boolean>;
   openWindowsSettings(uri: string): Promise<void>;
   getLaunchTarget(): Promise<LaunchTarget | null>;
   getSystemAppearance(): Promise<SystemAppearance>;

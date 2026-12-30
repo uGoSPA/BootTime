@@ -595,6 +595,18 @@ export function createMockClient(): BootTimeClient {
     );
   };
 
+  const ALWAYS_ADMIN_KEY = 'boottime.demo.alwaysRunAsAdmin';
+  let demoAlwaysRunAsAdmin = false;
+  if (typeof window !== 'undefined') {
+    try {
+      const stored = window.localStorage.getItem(ALWAYS_ADMIN_KEY);
+      demoAlwaysRunAsAdmin = stored === 'true' || stored === '1';
+    } catch {
+      // ignore storage errors
+    }
+  }
+  let demoElevated = false;
+
   let backgroundState: BackgroundSettings = {
     startup_task_enabled: true,
     startup_registration: 'enabled',
@@ -605,10 +617,14 @@ export function createMockClient(): BootTimeClient {
     windows_notifications_enabled: true,
     last_notified_boot_id: DEMO_BOOTS[0]?.boot_id ?? null,
     last_post_boot_run_utc: DEMO_BOOTS[0]?.recorded_at_utc ?? new Date().toISOString(),
+    is_elevated: demoElevated,
+    always_run_as_admin: demoAlwaysRunAsAdmin,
   };
 
   const getBackgroundSettings = async (): Promise<BackgroundSettings> => ({
     ...backgroundState,
+    is_elevated: demoElevated,
+    always_run_as_admin: demoAlwaysRunAsAdmin,
   });
 
   const setStartupTaskEnabled = async (enabled: boolean): Promise<BackgroundSettings> => {
@@ -617,6 +633,8 @@ export function createMockClient(): BootTimeClient {
       startup_task_enabled: enabled,
       startup_registration: enabled ? 'enabled' : 'disabled',
       effective_post_boot_notify: enabled && backgroundState.post_boot_notify_enabled,
+      is_elevated: demoElevated,
+      always_run_as_admin: demoAlwaysRunAsAdmin,
     };
     return { ...backgroundState };
   };
@@ -626,6 +644,8 @@ export function createMockClient(): BootTimeClient {
       ...backgroundState,
       post_boot_notify_enabled: enabled,
       effective_post_boot_notify: backgroundState.startup_task_enabled && enabled,
+      is_elevated: demoElevated,
+      always_run_as_admin: demoAlwaysRunAsAdmin,
     };
     return { ...backgroundState };
   };
@@ -643,8 +663,38 @@ export function createMockClient(): BootTimeClient {
       ...backgroundState,
       windows_app_identity_registered: true,
       windows_notifications_enabled: backgroundState.windows_notifications_enabled ?? true,
+      is_elevated: demoElevated,
+      always_run_as_admin: demoAlwaysRunAsAdmin,
     };
     return { ...backgroundState };
+  };
+
+  const setAlwaysRunAsAdmin = async (enabled: boolean): Promise<BackgroundSettings> => {
+    demoAlwaysRunAsAdmin = enabled;
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem(ALWAYS_ADMIN_KEY, enabled ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
+    }
+    backgroundState = {
+      ...backgroundState,
+      is_elevated: demoElevated,
+      always_run_as_admin: demoAlwaysRunAsAdmin,
+    };
+    return { ...backgroundState };
+  };
+
+  const relaunchAsAdmin = async (): Promise<boolean> => {
+    if (demoElevated) return false;
+    demoElevated = true;
+    backgroundState = {
+      ...backgroundState,
+      is_elevated: true,
+      always_run_as_admin: demoAlwaysRunAsAdmin,
+    };
+    return true;
   };
 
   const openWindowsSettings = async (_uri: string): Promise<void> => {
@@ -674,7 +724,7 @@ export function createMockClient(): BootTimeClient {
       '- `BootTime_3.6.0_x64-setup.exe`',
       '- `SHA256SUMS.txt`',
       '',
-      '**Full Changelog**: https://github.com/uGoSPA/BootTime/compare/v3.5.1...v3.6.0',
+      '**Full Changelog**: https://github.com/uGoSPA/BootTime/compare/v3.5.2...v3.6.0',
     ].join('\n'),
     html_url: 'https://github.com/uGoSPA/BootTime/releases/tag/v3.6.0',
     published_at: '2026-12-30T15:00:00.000Z',
@@ -728,7 +778,7 @@ export function createMockClient(): BootTimeClient {
   };
 
   let updateState: UpdateSettings = {
-    current_version: '3.5.1',
+    current_version: '3.5.2',
     edition: 'full_installed',
     arch: 'x64',
     auto_check_updates: readStoredBool(AUTO_CHECK_KEY, true),
@@ -883,6 +933,8 @@ export function createMockClient(): BootTimeClient {
     setPreferredLanguage,
     sendTestBootNotification,
     repairWindowsIdentity,
+    setAlwaysRunAsAdmin,
+    relaunchAsAdmin,
     openWindowsSettings,
     getLaunchTarget,
     getSystemAppearance,

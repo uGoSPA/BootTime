@@ -602,6 +602,32 @@ impl HistoryStore {
     pub fn set_last_update_check_utc(&self, ts: DateTime<Utc>) -> Result<(), StorageError> {
         self.set_preference(PREF_LAST_UPDATE_CHECK_UTC, &format_utc(ts))
     }
+
+    /// Whether BootTime requests UAC Administrator elevation on interactive launch (defaults to `false`).
+    pub fn get_always_run_as_admin(&self) -> Result<bool, StorageError> {
+        Ok(match self.get_preference(PREF_ALWAYS_RUN_AS_ADMIN)? {
+            Some(v) => matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true"),
+            None => false,
+        })
+    }
+
+    /// Persists whether BootTime should request UAC Administrator elevation on interactive launch.
+    pub fn set_always_run_as_admin(&self, enabled: bool) -> Result<(), StorageError> {
+        self.set_preference(PREF_ALWAYS_RUN_AS_ADMIN, if enabled { "1" } else { "0" })
+    }
+
+    /// Whether the one-time silent WPN notification handler registration handshake has completed (defaults to `false`).
+    pub fn get_wpn_handler_primed(&self) -> Result<bool, StorageError> {
+        Ok(match self.get_preference(PREF_WPN_HANDLER_PRIMED)? {
+            Some(v) => matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true"),
+            None => false,
+        })
+    }
+
+    /// Persists whether the one-time silent WPN notification handler registration handshake has completed.
+    pub fn set_wpn_handler_primed(&self, primed: bool) -> Result<(), StorageError> {
+        self.set_preference(PREF_WPN_HANDLER_PRIMED, if primed { "1" } else { "0" })
+    }
 }
 
 const PREF_POST_BOOT_NOTIFY_ENABLED: &str = "post_boot_notify_enabled";
@@ -611,6 +637,8 @@ const PREF_LAST_POST_BOOT_RUN_UTC: &str = "last_post_boot_run_utc";
 const PREF_AUTO_CHECK_UPDATES: &str = "auto_check_updates";
 const PREF_SKIPPED_UPDATE_VERSION: &str = "skipped_update_version";
 const PREF_LAST_UPDATE_CHECK_UTC: &str = "last_update_check_utc";
+const PREF_ALWAYS_RUN_AS_ADMIN: &str = "always_run_as_admin";
+const PREF_WPN_HANDLER_PRIMED: &str = "wpn_handler_primed";
 
 /// Formats UTC timestamps at fixed nanosecond width so SQLite lexicographic ordering
 /// matches chronological ordering exactly.

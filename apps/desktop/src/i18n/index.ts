@@ -394,6 +394,19 @@ const enUS = {
   bgBothEnabledToast: 'Post-boot startup check and briefing notifications enabled.',
   bgDemoSettingsOpened: 'In the desktop app this opens Windows Settings ({uri}).',
 
+  // Launch Privileges (Administrator Mode)
+  adminLaunchTitle: 'Always run as Administrator on launch',
+  adminLaunchDesc:
+    'Automatically request Administrator (UAC) elevation whenever you open BootTime so you can toggle HKLM / Scheduled Task / Service startup items immediately. The background post-boot logon check stays non-elevated so Windows never blocks it.',
+  adminStatusElevated: 'Running as Administrator',
+  adminStatusStandard: 'Standard user',
+  adminRestartBtn: 'Restart as Administrator',
+  adminEnabledToast: 'BootTime will request Administrator elevation on next launch.',
+  adminDisabledToast: 'Automatic Administrator elevation turned off.',
+  adminRestartingToast: 'Launching BootTime as Administrator...',
+  adminAlreadyElevatedToast: 'BootTime is already running as Administrator.',
+  adminDemoElevatedToast: 'Demo preview: simulated switching to Administrator mode.',
+
   // Updates & What's New
   updateCardTitle: 'Software Updates',
   updateCardSubtitle:
@@ -841,6 +854,19 @@ const zhCN: Record<TranslationKeys, string> = {
   bgNotifyDisabledToast: '已关闭开机时长简报通知。',
   bgBothEnabledToast: '已同时开启开机后检查任务与简报通知。',
   bgDemoSettingsOpened: '在桌面应用中将打开 Windows 系统设置（{uri}）。',
+
+  // Launch Privileges (Administrator Mode)
+  adminLaunchTitle: '启动时始终以管理员身份运行',
+  adminLaunchDesc:
+    '每次打开 BootTime 桌面窗口时自动请求管理员（UAC）提权，方便直接管理 HKLM / 计划任务 / 服务开机项。开机自启通知检测仍以普通权限静默运行，避免被 Windows 拦截。',
+  adminStatusElevated: '当前为管理员权限',
+  adminStatusStandard: '当前为标准权限',
+  adminRestartBtn: '以管理员身份重启',
+  adminEnabledToast: '已开启：下次打开 BootTime 时将自动请求管理员权限。',
+  adminDisabledToast: '已关闭启动时自动请求管理员权限。',
+  adminRestartingToast: '正在以管理员身份重启 BootTime...',
+  adminAlreadyElevatedToast: 'BootTime 当前已处于管理员权限。',
+  adminDemoElevatedToast: '演示预览：已模拟切换为管理员权限模式。',
 
   // Updates & What's New
   updateCardTitle: '检查更新',

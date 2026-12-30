@@ -1044,23 +1044,14 @@ pub(crate) fn ensure_windows_identity(
         &[],
     )?;
 
-    // Ensure Notification Settings entry exists without overwriting user-controlled `Enabled`.
+    // Remove any synthetic Notification Settings stub created by BootTime v3.3-v3.5.1 so
+    // WpnUserService owns the key and the Windows 11 Settings toggle persists properly.
     let notif_key = hkcu_notif_settings_key();
-    let _ = run_command(
-        "reg",
-        &[
-            "add",
-            &notif_key,
-            "/v",
-            "ShowInActionCenter",
-            "/t",
-            "REG_DWORD",
-            "/d",
-            "1",
-            "/f",
-        ],
-        &[],
-    );
+    if let Ok(out) = run_command("reg", &["query", &notif_key], &[]) {
+        if crate::helpers::is_synthetic_notification_settings_stub(&out) {
+            let _ = run_command("reg", &["delete", &notif_key, "/f"], &[]);
+        }
+    }
 
     // Register per-user `boottime://` URI scheme for Toast click activation.
     let proto_key = hkcu_protocol_key();
@@ -1128,48 +1119,73 @@ pub(crate) fn ensure_windows_identity(
         &[],
     )?;
 
-    // Best-effort: stamp PKEY_AppUserModel_ID onto BootTime Start Menu shortcuts.
+    // Best-effort: stamp PKEY_AppUserModel_ID onto BootTime Start Menu shortcuts on an STA thread.
     stamp_start_menu_shortcuts_aumid();
     Ok(())
 }
 
 fn stamp_start_menu_shortcuts_aumid() {
-    let _com = ComGuard::init_mta();
-    let mut dirs = Vec::new();
-    if let Some(appdata) = std::env::var_os("APPDATA") {
-        dirs.push(
-            Path::new(&appdata)
-                .join("Microsoft")
-                .join("Windows")
-                .join("Start Menu")
-                .join("Programs"),
-        );
-    }
-    if let Some(progdata) = std::env::var_os("ProgramData") {
-        dirs.push(
-            Path::new(&progdata)
-                .join("Microsoft")
-                .join("Windows")
-                .join("Start Menu")
-                .join("Programs"),
-        );
-    }
-    for dir in dirs {
-        visit_shortcuts_and_stamp(&dir, 0);
-    }
+    let handle = std::thread::spawn(|| {
+        use windows::Win32::System::Com::{
+            CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
+        };
+        use windows::Win32::UI::Shell::{SHChangeNotify, SHCNE_ASSOCCHANGED, SHCNF_IDLIST};
+
+        let com_hr =
+            unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };
+        let mut dirs = Vec::new();
+        if let Some(appdata) = std::env::var_os("APPDATA") {
+            dirs.push(
+                Path::new(&appdata)
+                    .join("Microsoft")
+                    .join("Windows")
+                    .join("Start Menu")
+                    .join("Programs"),
+            );
+        }
+        if let Some(progdata) = std::env::var_os("ProgramData") {
+            dirs.push(
+                Path::new(&progdata)
+                    .join("Microsoft")
+                    .join("Windows")
+                    .join("Start Menu")
+                    .join("Programs"),
+            );
+        }
+        let mut stamped_any = false;
+        for dir in dirs {
+            if visit_shortcuts_and_stamp(&dir, 0) {
+                stamped_any = true;
+            }
+        }
+        if stamped_any {
+            unsafe {
+                SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None);
+            }
+        }
+        if com_hr.is_ok() {
+            unsafe {
+                CoUninitialize();
+            }
+        }
+    });
+    let _ = handle.join();
 }
 
-fn visit_shortcuts_and_stamp(dir: &Path, depth: usize) {
+fn visit_shortcuts_and_stamp(dir: &Path, depth: usize) -> bool {
     if depth > 2 {
-        return;
+        return false;
     }
     let Ok(entries) = fs::read_dir(dir) else {
-        return;
+        return false;
     };
+    let mut stamped_any = false;
     for entry in entries.flatten() {
         let path = entry.path();
         if path.is_dir() {
-            visit_shortcuts_and_stamp(&path, depth + 1);
+            if visit_shortcuts_and_stamp(&path, depth + 1) {
+                stamped_any = true;
+            }
             continue;
         }
         let is_boottime_lnk = path
@@ -1180,10 +1196,11 @@ fn visit_shortcuts_and_stamp(dir: &Path, depth: usize) {
                 .file_stem()
                 .and_then(|s| s.to_str())
                 .is_some_and(|s| s.to_ascii_lowercase().contains("boottime"));
-        if is_boottime_lnk {
-            let _ = set_shortcut_aumid(&path, BOOTTIME_AUMID);
+        if is_boottime_lnk && set_shortcut_aumid(&path, BOOTTIME_AUMID).is_ok() {
+            stamped_any = true;
         }
     }
+    stamped_any
 }
 
 fn set_shortcut_aumid(lnk_path: &Path, aumid: &str) -> windows::core::Result<()> {
@@ -1240,13 +1257,147 @@ pub(crate) fn query_notification_integration() -> (bool, Option<bool>) {
         .and_then(|out| parse_reg_query_string_value(&out, "DisplayName"))
         .is_some();
 
-    let notif_key = hkcu_notif_settings_key();
-    let notifications_enabled = run_command("reg", &["query", &notif_key, "/v", "Enabled"], &[])
-        .ok()
-        .and_then(|out| parse_reg_query_dword_value(&out, "Enabled"))
-        .map(|val| val != 0);
+    let winrt_enabled = {
+        use windows::core::HSTRING;
+        use windows::UI::Notifications::{NotificationSetting, ToastNotificationManager};
+        let _com = ComGuard::init_mta();
+        ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(BOOTTIME_AUMID))
+            .and_then(|notifier| notifier.Setting())
+            .ok()
+            .map(|setting| setting == NotificationSetting::Enabled)
+    };
+
+    let notifications_enabled = match winrt_enabled {
+        Some(val) => Some(val),
+        None => {
+            let notif_key = hkcu_notif_settings_key();
+            run_command("reg", &["query", &notif_key, "/v", "Enabled"], &[])
+                .ok()
+                .and_then(|out| parse_reg_query_dword_value(&out, "Enabled"))
+                .map(|val| val != 0)
+        }
+    };
 
     (identity_registered, notifications_enabled)
+}
+
+pub(crate) fn prime_windows_notification_handler() -> Result<(), CoreError> {
+    use windows::core::HSTRING;
+    use windows::Data::Xml::Dom::XmlDocument;
+    use windows::UI::Notifications::{
+        NotificationSetting, ToastNotification, ToastNotificationManager,
+    };
+
+    let _com = ComGuard::init_mta();
+    let aumid = HSTRING::from(BOOTTIME_AUMID);
+    let notifier = ToastNotificationManager::CreateToastNotifierWithId(&aumid)
+        .map_err(|err| CoreError::Host(format!("failed to create Toast notifier: {err}")))?;
+
+    if let Ok(setting) = notifier.Setting() {
+        if setting != NotificationSetting::Enabled {
+            return Ok(());
+        }
+    }
+
+    let doc = XmlDocument::new()
+        .map_err(|err| CoreError::Host(format!("failed to create Toast XML document: {err}")))?;
+    let silent_xml = "<toast><visual><binding template=\"ToastGeneric\"><text>BootTime</text></binding></visual><audio silent=\"true\"/></toast>";
+    doc.LoadXml(&HSTRING::from(silent_xml))
+        .map_err(|err| CoreError::Host(format!("failed to load silent Toast XML: {err}")))?;
+    let toast = ToastNotification::CreateToastNotification(&doc)
+        .map_err(|err| CoreError::Host(format!("failed to build silent Toast: {err}")))?;
+    let tag = HSTRING::from("boottime-init");
+    let group = HSTRING::from("boottime-init");
+    toast
+        .SetSuppressPopup(true)
+        .map_err(|err| CoreError::Host(format!("failed to suppress Toast popup: {err}")))?;
+    toast
+        .SetTag(&tag)
+        .map_err(|err| CoreError::Host(format!("failed to set Toast tag: {err}")))?;
+    toast
+        .SetGroup(&group)
+        .map_err(|err| CoreError::Host(format!("failed to set Toast group: {err}")))?;
+    notifier
+        .Show(&toast)
+        .map_err(|err| CoreError::Host(format!("failed to register WPN handler: {err}")))?;
+
+    std::thread::sleep(std::time::Duration::from_millis(150));
+    if let Ok(history) = ToastNotificationManager::History() {
+        let _ = history.RemoveGroupedTagWithId(&tag, &group, &aumid);
+    }
+    Ok(())
+}
+
+pub(crate) fn is_process_elevated() -> bool {
+    use std::ffi::c_void;
+    use std::mem::size_of;
+    use windows::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows::Win32::Security::{
+        GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY,
+    };
+    use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+
+    let mut token = HANDLE::default();
+    let opened = unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) };
+    if opened.is_err() {
+        return false;
+    }
+    let mut elevation = TOKEN_ELEVATION::default();
+    let mut returned_len: u32 = 0;
+    let queried = unsafe {
+        GetTokenInformation(
+            token,
+            TokenElevation,
+            Some((&mut elevation as *mut TOKEN_ELEVATION).cast::<c_void>()),
+            size_of::<TOKEN_ELEVATION>() as u32,
+            &mut returned_len,
+        )
+    };
+    let _ = unsafe { CloseHandle(token) };
+    queried.is_ok() && elevation.TokenIsElevated != 0
+}
+
+pub(crate) fn relaunch_as_admin(exe_path: &str, args: &[String]) -> Result<(), CoreError> {
+    let exe_trimmed = exe_path.trim().trim_matches('"').to_string();
+    let params = crate::helpers::build_runas_arguments(args);
+
+    let handle = std::thread::spawn(move || -> Result<(), CoreError> {
+        use windows::core::{HSTRING, PCWSTR};
+        use windows::Win32::System::Com::{
+            CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
+        };
+        use windows::Win32::UI::Shell::ShellExecuteW;
+        use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+        let com_hr =
+            unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };
+        let op = HSTRING::from("runas");
+        let file = HSTRING::from(exe_trimmed.as_str());
+        let parameters = HSTRING::from(params.as_str());
+        let res =
+            unsafe { ShellExecuteW(None, &op, &file, &parameters, PCWSTR::null(), SW_SHOWNORMAL) };
+        if com_hr.is_ok() {
+            unsafe {
+                CoUninitialize();
+            }
+        }
+        let code = res.0 as isize;
+        if code <= 32 {
+            if code == 5 {
+                return Err(CoreError::Host(
+                    "Administrator elevation (UAC) was cancelled or denied".to_string(),
+                ));
+            }
+            return Err(CoreError::Host(format!(
+                "ShellExecuteW(runas) failed to launch `{exe_trimmed}` (code {code})"
+            )));
+        }
+        Ok(())
+    });
+
+    handle
+        .join()
+        .map_err(|_| CoreError::Host("elevation launcher thread panicked".to_string()))?
 }
 
 pub(crate) fn send_boot_notification(payload: &BootNotificationPayload) -> Result<(), CoreError> {

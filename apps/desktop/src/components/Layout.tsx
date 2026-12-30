@@ -181,7 +181,7 @@ export function Layout({
               />
               <span className="min-w-0 flex-1">
                 <span className="block truncate leading-tight">{t(lang, 'refresh')}</span>
-                <span className="block truncate text-[10.5px] leading-tight tabular-nums text-[var(--win-ink-2)]">
+                <span className="mt-0.5 block truncate text-[9.5px] leading-tight tabular-nums text-[var(--win-ink-3)] opacity-85">
                   {refreshSubtitle}
                 </span>
               </span>

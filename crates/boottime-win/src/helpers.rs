@@ -516,6 +516,107 @@ pub fn parse_reg_query_dword_value(output: &str, value_name: &str) -> Option<u32
     None
 }
 
+/// Parses value names from `reg query <key>` output lines containing a `REG_*` type token.
+pub fn parse_reg_query_value_names(output: &str) -> Vec<String> {
+    let mut names = Vec::new();
+    for line in output.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let Some((name, rest)) = split_first_token(trimmed) else {
+            continue;
+        };
+        let Some((reg_type, _)) = split_first_token(rest) else {
+            continue;
+        };
+        if reg_type.len() >= 4 && reg_type[..4].eq_ignore_ascii_case("REG_") {
+            names.push(name.to_string());
+        }
+    }
+    names
+}
+
+/// Returns `true` only when `HKCU\...\Notifications\Settings\io.github.ugospa.boottime` is an
+/// empty key or a synthetic stub written by BootTime v3.3–v3.5.1 (containing `ShowInActionCenter`
+/// and optionally a non-zero `Enabled` DWORD, with no OS-owned WPN values like `Rank` or
+/// `LastNotificationAddedTime`).
+///
+/// Returns `false` if `Enabled == 0` (user muted notifications), if `Enabled` is the only value,
+/// or if any OS-managed WPN value exists.
+pub fn is_synthetic_notification_settings_stub(output: &str) -> bool {
+    let names = parse_reg_query_value_names(output);
+    if names.is_empty() {
+        return true;
+    }
+
+    let mut has_show_in_action_center = false;
+    let mut has_enabled = false;
+    for name in &names {
+        if name.eq_ignore_ascii_case("ShowInActionCenter") {
+            has_show_in_action_center = true;
+        } else if name.eq_ignore_ascii_case("Enabled") {
+            has_enabled = true;
+        } else {
+            return false;
+        }
+    }
+
+    if !has_show_in_action_center {
+        return false;
+    }
+    if has_enabled {
+        return parse_reg_query_dword_value(output, "Enabled").is_some_and(|v| v != 0);
+    }
+    true
+}
+
+/// Formats command-line arguments for `ShellExecuteW("runas", ...)`, preserving non-guard args
+/// (such as `boottime://` deep links) and appending `--no-auto-elevate` with Windows quoting rules.
+pub fn build_runas_arguments(existing_args: &[String]) -> String {
+    let mut out = Vec::with_capacity(existing_args.len() + 1);
+    for arg in existing_args {
+        if arg == "--no-auto-elevate" {
+            continue;
+        }
+        out.push(quote_windows_arg(arg));
+    }
+    out.push("--no-auto-elevate".to_string());
+    out.join(" ")
+}
+
+fn quote_windows_arg(arg: &str) -> String {
+    if !arg.is_empty() && !arg.chars().any(|c| matches!(c, ' ' | '\t' | '"')) {
+        return arg.to_string();
+    }
+
+    let mut quoted = String::with_capacity(arg.len() + 2);
+    quoted.push('"');
+    let mut backslashes = 0usize;
+    for ch in arg.chars() {
+        if ch == '\\' {
+            backslashes += 1;
+        } else if ch == '"' {
+            for _ in 0..(backslashes * 2 + 1) {
+                quoted.push('\\');
+            }
+            quoted.push('"');
+            backslashes = 0;
+        } else {
+            for _ in 0..backslashes {
+                quoted.push('\\');
+            }
+            backslashes = 0;
+            quoted.push(ch);
+        }
+    }
+    for _ in 0..(backslashes * 2) {
+        quoted.push('\\');
+    }
+    quoted.push('"');
+    quoted
+}
+
 /// Returns `true` only for allowlisted Windows Settings deep-link URIs.
 pub fn is_allowed_windows_settings_uri(uri: &str) -> bool {
     let trimmed = uri.trim();

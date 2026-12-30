@@ -51,6 +51,9 @@ pub trait AppIntegrationHost {
     fn send_boot_notification(&self, payload: &BootNotificationPayload) -> Result<(), CoreError>;
     fn open_windows_settings(&self, uri: &str) -> Result<(), CoreError>;
     fn query_system_appearance(&self) -> crate::model::SystemAppearance;
+    fn prime_windows_notification_handler(&self) -> Result<(), CoreError>;
+    fn is_process_elevated(&self) -> bool;
+    fn relaunch_as_admin(&self, exe_path: &str, args: &[String]) -> Result<(), CoreError>;
 }
 
 /// Host seam for fetching GitHub Releases metadata, applying verified updates, and opening
@@ -91,6 +94,10 @@ struct InMemoryState {
     applied_updates: Vec<UpdateApplyRequest>,
     opened_external_urls: Vec<String>,
     system_appearance: crate::model::SystemAppearance,
+    is_elevated: bool,
+    relaunch_admin_error: Option<String>,
+    relaunch_admin_calls: Vec<(String, Vec<String>)>,
+    wpn_prime_count: usize,
 }
 
 /// Deterministic in-memory implementation of all host seam traits for offline tests.
@@ -133,6 +140,10 @@ impl InMemoryHost {
                 applied_updates: Vec::new(),
                 opened_external_urls: Vec::new(),
                 system_appearance: crate::model::SystemAppearance::default(),
+                is_elevated: false,
+                relaunch_admin_error: None,
+                relaunch_admin_calls: Vec::new(),
+                wpn_prime_count: 0,
             }),
         }
     }
@@ -258,6 +269,31 @@ impl InMemoryHost {
     pub fn with_system_appearance(self, appearance: crate::model::SystemAppearance) -> Self {
         self.state.lock().expect("lock poisoned").system_appearance = appearance;
         self
+    }
+
+    pub fn with_elevated(self, elevated: bool) -> Self {
+        self.state.lock().expect("lock poisoned").is_elevated = elevated;
+        self
+    }
+
+    pub fn with_relaunch_admin_error(self, message: impl Into<String>) -> Self {
+        self.state
+            .lock()
+            .expect("lock poisoned")
+            .relaunch_admin_error = Some(message.into());
+        self
+    }
+
+    pub fn relaunch_admin_calls(&self) -> Vec<(String, Vec<String>)> {
+        self.state
+            .lock()
+            .expect("lock poisoned")
+            .relaunch_admin_calls
+            .clone()
+    }
+
+    pub fn wpn_prime_count(&self) -> usize {
+        self.state.lock().expect("lock poisoned").wpn_prime_count
     }
 }
 
@@ -483,6 +519,27 @@ impl AppIntegrationHost for InMemoryHost {
             .expect("lock poisoned")
             .system_appearance
             .clone()
+    }
+
+    fn prime_windows_notification_handler(&self) -> Result<(), CoreError> {
+        let mut state = self.state.lock().expect("lock poisoned");
+        state.wpn_prime_count += 1;
+        Ok(())
+    }
+
+    fn is_process_elevated(&self) -> bool {
+        self.state.lock().expect("lock poisoned").is_elevated
+    }
+
+    fn relaunch_as_admin(&self, exe_path: &str, args: &[String]) -> Result<(), CoreError> {
+        let mut state = self.state.lock().expect("lock poisoned");
+        state
+            .relaunch_admin_calls
+            .push((exe_path.to_string(), args.to_vec()));
+        if let Some(err) = &state.relaunch_admin_error {
+            return Err(CoreError::Host(err.clone()));
+        }
+        Ok(())
     }
 }
 

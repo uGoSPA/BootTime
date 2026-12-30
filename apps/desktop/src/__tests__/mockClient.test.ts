@@ -227,4 +227,23 @@ describe('mockClient (all 13 IPC methods)', () => {
     expect(appearance.windows_build).toBeGreaterThanOrEqual(22000);
     expect(appearance.accent_hex).toMatch(/^#[0-9a-f]{6}$/i);
   });
+
+  it('toggles always_run_as_admin and simulates relaunchAsAdmin in demo mode', async () => {
+    const client = createMockClient();
+    const initial = await client.getBackgroundSettings();
+    expect(initial.is_elevated).toBe(false);
+    expect(initial.always_run_as_admin).toBe(false);
+
+    const enabled = await client.setAlwaysRunAsAdmin(true);
+    expect(enabled.always_run_as_admin).toBe(true);
+
+    const relaunched = await client.relaunchAsAdmin();
+    expect(relaunched).toBe(true);
+    const afterRelaunch = await client.getBackgroundSettings();
+    expect(afterRelaunch.is_elevated).toBe(true);
+    expect(afterRelaunch.always_run_as_admin).toBe(true);
+
+    const secondRelaunch = await client.relaunchAsAdmin();
+    expect(secondRelaunch).toBe(false);
+  });
 });

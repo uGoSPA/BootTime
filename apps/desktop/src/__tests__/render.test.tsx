@@ -244,6 +244,79 @@ describe('SSR rendering of all 4 core pages', () => {
     expect(pausedHtml).toContain('Enable startup check &amp; notifications');
     expect(pausedHtml).toContain('currently turned off in Windows Settings');
     expect(pausedHtml).toContain('Repair Registration');
+
+    const registeredHtml = renderToStaticMarkup(
+      <SettingsAiPage
+        overview={overview}
+        mcpConfig={mcpConfig}
+        baselines={baselines}
+        backgroundSettings={{
+          ...bg,
+          windows_app_identity_registered: true,
+          is_elevated: false,
+          always_run_as_admin: false,
+        }}
+        bgBusy={false}
+        onToggleStartupTask={noop}
+        onTogglePostBootNotify={noop}
+        onEnableStartupAndNotify={noop}
+        onSendTestNotification={noop}
+        onRepairIdentity={noop}
+        onToggleAlwaysRunAsAdmin={noop}
+        onRelaunchAsAdmin={noop}
+        onOpenWindowsSettings={noop}
+        lang="en-US"
+        onLangChange={noop}
+        theme="light"
+        onThemeChange={noop}
+        aclBusy={false}
+        onGrantAcl={noop}
+        onRestoreAcl={noop}
+        onExportJson={noop}
+        onCopyText={async () => {}}
+        onJumpToBaselineCompare={noop}
+      />,
+    );
+    expect(registeredHtml).toContain('Repair Registration');
+    expect(registeredHtml).toContain('Always run as Administrator on launch');
+    expect(registeredHtml).toContain('Standard user');
+    expect(registeredHtml).toContain('Restart as Administrator');
+
+    const elevatedHtml = renderToStaticMarkup(
+      <SettingsAiPage
+        overview={overview}
+        mcpConfig={mcpConfig}
+        baselines={baselines}
+        backgroundSettings={{
+          ...bg,
+          windows_app_identity_registered: true,
+          is_elevated: true,
+          always_run_as_admin: true,
+        }}
+        bgBusy={false}
+        onToggleStartupTask={noop}
+        onTogglePostBootNotify={noop}
+        onEnableStartupAndNotify={noop}
+        onSendTestNotification={noop}
+        onRepairIdentity={noop}
+        onToggleAlwaysRunAsAdmin={noop}
+        onRelaunchAsAdmin={noop}
+        onOpenWindowsSettings={noop}
+        lang="zh-CN"
+        onLangChange={noop}
+        theme="dark"
+        onThemeChange={noop}
+        aclBusy={false}
+        onGrantAcl={noop}
+        onRestoreAcl={noop}
+        onExportJson={noop}
+        onCopyText={async () => {}}
+        onJumpToBaselineCompare={noop}
+      />,
+    );
+    expect(elevatedHtml).toContain('启动时始终以管理员身份运行');
+    expect(elevatedHtml).toContain('当前为管理员权限');
+    expect(elevatedHtml).not.toContain('以管理员身份重启');
   });
 
   it('renders AboutPage in en-US and zh-CN with version, updates, Whats New, shortcuts, and MITNC-1.0 license', async () => {
@@ -264,7 +337,7 @@ describe('SSR rendering of all 4 core pages', () => {
         onClearSkippedVersion={noop}
       />,
     );
-    expect(enHtml).toContain('3.5.1');
+    expect(enHtml).toContain('3.5.2');
     expect(enHtml).toContain('Software Updates');
     expect(enHtml).toContain('What&#x27;s New');
     expect(enHtml).toContain('Check for Updates');
@@ -289,7 +362,7 @@ describe('SSR rendering of all 4 core pages', () => {
     expect(zhHtml).toContain('开机对比预设');
     expect(zhHtml).not.toContain('Boot Comparison Presets');
     expect(zhHtml).not.toContain('## Assets');
-    expect(zhHtml).toContain('3.5.1');
+    expect(zhHtml).toContain('3.5.2');
     expect(zhHtml).toContain('MITNC-1.0');
     expect(zhHtml).toContain('Ctrl+5');
   });
@@ -332,7 +405,7 @@ describe('SSR rendering of all 4 core pages', () => {
     const enModal = renderToStaticMarkup(
       <UpdateModal
         open={true}
-        currentVersion="3.5.1"
+        currentVersion="3.5.2"
         edition={check.edition}
         assetName={check.asset_name}
         release={check.latest!}
@@ -356,7 +429,7 @@ describe('SSR rendering of all 4 core pages', () => {
     const zhModal = renderToStaticMarkup(
       <UpdateModal
         open={true}
-        currentVersion="3.5.1"
+        currentVersion="3.5.2"
         edition={check.edition}
         assetName={check.asset_name}
         release={check.latest!}
@@ -381,7 +454,7 @@ describe('SSR rendering of all 4 core pages', () => {
     const progressModal = renderToStaticMarkup(
       <UpdateModal
         open={true}
-        currentVersion="3.5.1"
+        currentVersion="3.5.2"
         edition={check.edition}
         assetName={check.asset_name}
         release={check.latest!}
@@ -486,8 +559,11 @@ describe('SSR rendering of all 4 core pages', () => {
       </Layout>,
     );
     expect(idleHtml).toContain('上次 ');
+    expect(idleHtml).toContain('text-[9.5px]');
+    expect(idleHtml).toContain('text-[var(--win-ink-3)]');
+    expect(idleHtml).toContain('opacity-85');
     expect(idleHtml).not.toContain('animate-spin');
-    expect(idleHtml).toContain('v3.5.1');
+    expect(idleHtml).toContain('v3.5.2');
     expect(idleHtml).not.toContain('>v3<');
   });
 

@@ -590,6 +590,8 @@ pub struct BackgroundSettings {
     pub windows_notifications_enabled: Option<bool>,
     pub last_notified_boot_id: Option<String>,
     pub last_post_boot_run_utc: Option<DateTime<Utc>>,
+    pub is_elevated: bool,
+    pub always_run_as_admin: bool,
 }
 
 /// Structured content for a post-boot duration briefing notification.

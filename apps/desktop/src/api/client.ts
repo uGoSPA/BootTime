@@ -80,6 +80,9 @@ function createTauriClient(): BootTimeClient {
     sendTestBootNotification: (lang?: string) =>
       call<void>('send_test_boot_notification', lang ? { lang } : {}),
     repairWindowsIdentity: () => call<BackgroundSettings>('repair_windows_identity'),
+    setAlwaysRunAsAdmin: (enabled: boolean) =>
+      call<BackgroundSettings>('set_always_run_as_admin', { enabled }),
+    relaunchAsAdmin: () => call<boolean>('relaunch_as_admin'),
     openWindowsSettings: (uri: string) => call<void>('open_windows_settings', { uri }),
     getLaunchTarget: () => call<LaunchTarget | null>('get_launch_target'),
     getSystemAppearance: () => call<SystemAppearance>('get_system_appearance'),

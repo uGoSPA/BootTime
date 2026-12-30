@@ -680,7 +680,34 @@ pub fn repair_windows_identity(
 ) -> Result<BackgroundSettings, CommandError> {
     let icon_path = ensure_installed_icon_png()?;
     integration.ensure_windows_identity(exe_path, &icon_path)?;
+    if integration.prime_windows_notification_handler().is_ok() {
+        let _ = store.set_wpn_handler_primed(true);
+    }
     build_background_settings(integration, store)
+}
+
+/// IPC handler for `set_always_run_as_admin`.
+pub fn set_always_run_as_admin(
+    integration: &dyn AppIntegrationHost,
+    store: &HistoryStore,
+    enabled: bool,
+) -> Result<BackgroundSettings, CommandError> {
+    store.set_always_run_as_admin(enabled)?;
+    build_background_settings(integration, store)
+}
+
+/// IPC handler for `relaunch_as_admin`.
+///
+/// Returns `Ok(false)` when the current process is already elevated so the caller does not exit.
+pub fn relaunch_as_admin(
+    integration: &dyn AppIntegrationHost,
+    exe_path: &str,
+) -> Result<bool, CommandError> {
+    if integration.is_process_elevated() {
+        return Ok(false);
+    }
+    integration.relaunch_as_admin(exe_path, &[])?;
+    Ok(true)
 }
 
 /// IPC handler for `open_windows_settings`.
@@ -1225,5 +1252,40 @@ mod tests {
         assert!(open_external_url(&host, "https://example.com".to_string()).is_err());
 
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn admin_launch_and_wpn_repair_commands_work_offline() {
+        let store = HistoryStore::open_in_memory().unwrap();
+        let host = InMemoryHost::new();
+
+        let s_default = get_background_settings(&host, &store).unwrap();
+        assert!(!s_default.is_elevated);
+        assert!(!s_default.always_run_as_admin);
+
+        let s_enabled = set_always_run_as_admin(&host, &store, true).unwrap();
+        assert!(s_enabled.always_run_as_admin);
+        assert!(store.get_always_run_as_admin().unwrap());
+
+        let s_repaired = repair_windows_identity(&host, &store, r"C:\Apps\BootTime.exe").unwrap();
+        assert!(s_repaired.windows_app_identity_registered);
+        assert_eq!(host.wpn_prime_count(), 1);
+        assert!(store.get_wpn_handler_primed().unwrap());
+
+        let launched = relaunch_as_admin(&host, r"C:\Apps\BootTime.exe").unwrap();
+        assert!(launched);
+        assert_eq!(
+            host.relaunch_admin_calls(),
+            vec![(r"C:\Apps\BootTime.exe".to_string(), Vec::new())]
+        );
+
+        let elevated_host = InMemoryHost::new().with_elevated(true);
+        let skipped = relaunch_as_admin(&elevated_host, r"C:\Apps\BootTime.exe").unwrap();
+        assert!(!skipped);
+        assert!(elevated_host.relaunch_admin_calls().is_empty());
+
+        let cancelled_host = InMemoryHost::new().with_relaunch_admin_error("UAC cancelled");
+        let err = relaunch_as_admin(&cancelled_host, r"C:\Apps\BootTime.exe").unwrap_err();
+        assert!(err.to_string().contains("UAC cancelled"));
     }
 }

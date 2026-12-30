@@ -766,3 +766,81 @@ fn update_progress_line_and_percent_helpers() {
     assert!(installed.contains("-WindowStyle Normal"));
     assert!(installed.contains("boottime-update-error.log"));
 }
+
+#[test]
+fn synthetic_notification_settings_stub_detection() {
+    use boottime_win::helpers::{
+        is_synthetic_notification_settings_stub, parse_reg_query_value_names,
+    };
+
+    let empty = "\r\nHKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Notifications\\Settings\\io.github.ugospa.boottime\r\n";
+    assert!(parse_reg_query_value_names(empty).is_empty());
+    assert!(is_synthetic_notification_settings_stub(empty));
+
+    let stub_only = r#"
+HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\io.github.ugospa.boottime
+    ShowInActionCenter    REG_DWORD    0x1
+"#;
+    assert_eq!(
+        parse_reg_query_value_names(stub_only),
+        vec!["ShowInActionCenter"]
+    );
+    assert!(is_synthetic_notification_settings_stub(stub_only));
+
+    let stub_with_enabled_1 = r#"
+HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\io.github.ugospa.boottime
+    ShowInActionCenter    REG_DWORD    0x1
+    Enabled    REG_DWORD    0x1
+"#;
+    assert!(is_synthetic_notification_settings_stub(stub_with_enabled_1));
+
+    // User explicitly muted notifications — must NOT delete.
+    let muted_with_stub = r#"
+HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\io.github.ugospa.boottime
+    ShowInActionCenter    REG_DWORD    0x1
+    Enabled    REG_DWORD    0x0
+"#;
+    assert!(!is_synthetic_notification_settings_stub(muted_with_stub));
+
+    // Only Enabled value — OS/user-owned key, must NOT delete.
+    let enabled_only = r#"
+HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\io.github.ugospa.boottime
+    Enabled    REG_DWORD    0x1
+"#;
+    assert!(!is_synthetic_notification_settings_stub(enabled_only));
+
+    // Real WPN-managed key containing Rank / LastNotificationAddedTime — must NOT delete.
+    let wpn_managed = r#"
+HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\io.github.ugospa.boottime
+    ShowInActionCenter    REG_DWORD    0x1
+    LastNotificationAddedTime    REG_QWORD    0x1db5a1234567890
+"#;
+    assert_eq!(
+        parse_reg_query_value_names(wpn_managed),
+        vec!["ShowInActionCenter", "LastNotificationAddedTime"]
+    );
+    assert!(!is_synthetic_notification_settings_stub(wpn_managed));
+}
+
+#[test]
+fn build_runas_arguments_quotes_and_prevents_loop() {
+    use boottime_win::helpers::build_runas_arguments;
+
+    assert_eq!(build_runas_arguments(&[]), "--no-auto-elevate");
+
+    let args = vec![
+        "boottime://boot/latest".to_string(),
+        "--no-auto-elevate".to_string(),
+        "path with spaces\\".to_string(),
+        "say \"hi\"".to_string(),
+    ];
+    assert_eq!(
+        build_runas_arguments(&args),
+        r#"boottime://boot/latest "path with spaces\\" "say \"hi\"" --no-auto-elevate"#
+    );
+
+    assert_eq!(
+        build_runas_arguments(&["".to_string()]),
+        "\"\" --no-auto-elevate"
+    );
+}

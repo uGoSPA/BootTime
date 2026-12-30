@@ -647,4 +647,47 @@ fn app_preferences_default_and_round_trip_on_schema_v2() {
     let checked_at = ts("2026-12-30T07:00:00.123Z");
     store.set_last_update_check_utc(checked_at).unwrap();
     assert_eq!(store.get_last_update_check_utc().unwrap(), Some(checked_at));
+
+    // Elevation and WPN handler priming preferences defaults & round-trip.
+    assert!(!store.get_always_run_as_admin().unwrap());
+    store.set_always_run_as_admin(true).unwrap();
+    assert!(store.get_always_run_as_admin().unwrap());
+    assert_eq!(
+        store
+            .get_preference("always_run_as_admin")
+            .unwrap()
+            .as_deref(),
+        Some("1")
+    );
+    store.set_always_run_as_admin(false).unwrap();
+    assert!(!store.get_always_run_as_admin().unwrap());
+    assert_eq!(
+        store
+            .get_preference("always_run_as_admin")
+            .unwrap()
+            .as_deref(),
+        Some("0")
+    );
+    store.set_preference("always_run_as_admin", "true").unwrap();
+    assert!(store.get_always_run_as_admin().unwrap());
+
+    assert!(!store.get_wpn_handler_primed().unwrap());
+    store.set_wpn_handler_primed(true).unwrap();
+    assert!(store.get_wpn_handler_primed().unwrap());
+    assert_eq!(
+        store
+            .get_preference("wpn_handler_primed")
+            .unwrap()
+            .as_deref(),
+        Some("1")
+    );
+    store.set_wpn_handler_primed(false).unwrap();
+    assert!(!store.get_wpn_handler_primed().unwrap());
+    assert_eq!(
+        store
+            .get_preference("wpn_handler_primed")
+            .unwrap()
+            .as_deref(),
+        Some("0")
+    );
 }

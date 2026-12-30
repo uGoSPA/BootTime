@@ -278,6 +278,37 @@ async fn repair_windows_identity(
 }
 
 #[tauri::command]
+async fn set_always_run_as_admin(
+    state: State<'_, Arc<AppState>>,
+    enabled: bool,
+) -> Result<BackgroundSettings, CommandError> {
+    run_blocking(&state, move |app| {
+        let store = app.lock_store()?;
+        commands::set_always_run_as_admin(&app.host, &store, enabled)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn relaunch_as_admin(
+    app_handle: tauri::AppHandle,
+    state: State<'_, Arc<AppState>>,
+) -> Result<bool, CommandError> {
+    let relaunched = run_blocking(&state, |app| {
+        commands::relaunch_as_admin(&app.host, &app.exe_path)
+    })
+    .await?;
+
+    if relaunched {
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(250));
+            app_handle.exit(0);
+        });
+    }
+    Ok(relaunched)
+}
+
+#[tauri::command]
 async fn open_windows_settings(
     state: State<'_, Arc<AppState>>,
     uri: String,
@@ -442,6 +473,17 @@ fn main() {
         return;
     }
 
+    let always_run_as_admin = HistoryStore::open(&default_db_path())
+        .ok()
+        .and_then(|store| store.get_always_run_as_admin().ok())
+        .unwrap_or(false);
+    if post_boot::should_auto_elevate(always_run_as_admin, host.is_process_elevated(), &args) {
+        let exe_path = post_boot::resolve_gui_exe_path();
+        if host.relaunch_as_admin(&exe_path, &args).is_ok() {
+            return;
+        }
+    }
+
     let launch_target = args.iter().find_map(|a| parse_boottime_launch_uri(a));
 
     let app_state = Arc::new(AppState::open_default(launch_target).unwrap_or_else(|err| {
@@ -453,6 +495,18 @@ fn main() {
     // without re-enabling a user-disabled startup entry.
     if let Ok(icon_path) = post_boot::ensure_installed_icon_png() {
         let _ = host.ensure_windows_identity(&app_state.exe_path, &icon_path);
+    }
+
+    let needs_wpn_prime = app_state
+        .lock_store()
+        .ok()
+        .and_then(|store| store.get_wpn_handler_primed().ok())
+        .map(|primed| !primed)
+        .unwrap_or(false);
+    if needs_wpn_prime && host.prime_windows_notification_handler().is_ok() {
+        if let Ok(store) = app_state.lock_store() {
+            let _ = store.set_wpn_handler_primed(true);
+        }
     }
 
     tauri::Builder::default()
@@ -477,6 +531,8 @@ fn main() {
             set_preferred_language,
             send_test_boot_notification,
             repair_windows_identity,
+            set_always_run_as_admin,
+            relaunch_as_admin,
             open_windows_settings,
             get_launch_target,
             get_system_appearance,

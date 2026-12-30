@@ -10,6 +10,7 @@ import {
   Download,
   ExternalLink,
   Lock,
+  Shield,
   ShieldCheck,
   Sparkles,
   Wrench,
@@ -44,6 +45,8 @@ interface SettingsAiPageProps {
   onEnableStartupAndNotify: () => void;
   onSendTestNotification: () => void;
   onRepairIdentity: () => void;
+  onToggleAlwaysRunAsAdmin?: (enabled: boolean) => void;
+  onRelaunchAsAdmin?: () => void;
   onOpenWindowsSettings: (uri: string) => void;
   updateSettings?: UpdateSettings | null;
   updateBusy?: boolean;
@@ -94,6 +97,8 @@ export function SettingsAiPage({
   onEnableStartupAndNotify,
   onSendTestNotification,
   onRepairIdentity,
+  onToggleAlwaysRunAsAdmin,
+  onRelaunchAsAdmin,
   onOpenWindowsSettings,
   updateSettings = null,
   updateBusy = false,
@@ -576,19 +581,74 @@ export function SettingsAiPage({
                 {t(lang, 'bgOpenNotifSettingsBtn')}
                 <ExternalLink className="h-3 w-3" />
               </button>
-              {!backgroundSettings.windows_app_identity_registered && (
-                <button
-                  type="button"
-                  disabled={bgBusy}
-                  onClick={onRepairIdentity}
-                  className="win-btn-accent inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium disabled:cursor-not-allowed disabled:opacity-45"
-                >
-                  <Wrench className="h-3.5 w-3.5" />
-                  {t(lang, 'bgRepairBtn')}
-                </button>
-              )}
+              <button
+                type="button"
+                disabled={bgBusy}
+                onClick={onRepairIdentity}
+                className={`${
+                  backgroundSettings.windows_app_identity_registered
+                    ? 'win-control'
+                    : 'win-btn-accent'
+                } inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium disabled:cursor-not-allowed disabled:opacity-45`}
+              >
+                <Wrench className="h-3.5 w-3.5" />
+                {t(lang, 'bgRepairBtn')}
+              </button>
             </div>
           </div>
+
+          {/* Launch Privileges (Administrator Mode) */}
+          {onToggleAlwaysRunAsAdmin && (
+            <div className="mt-4 border-t border-[var(--win-stroke)] pt-4">
+              <div className="win-card-subtle flex items-start justify-between gap-4 p-4">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Shield className="h-3.5 w-3.5 shrink-0 text-[var(--win-accent)]" />
+                    <span className="text-[13px] font-semibold text-[var(--win-ink)]">
+                      {t(lang, 'adminLaunchTitle')}
+                    </span>
+                    <span
+                      className={`rounded-[4px] border px-2 py-0.5 text-[10.5px] font-medium ${
+                        backgroundSettings.is_elevated
+                          ? 'border-[var(--win-success-stroke)] bg-[var(--win-success-bg)] text-[var(--win-success)]'
+                          : 'border-[var(--win-stroke-strong)] bg-[var(--win-card)] text-[var(--win-ink-2)]'
+                      }`}
+                    >
+                      {backgroundSettings.is_elevated
+                        ? t(lang, 'adminStatusElevated')
+                        : t(lang, 'adminStatusStandard')}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-[12px] leading-relaxed text-[var(--win-ink-2)]">
+                    {t(lang, 'adminLaunchDesc')}
+                  </p>
+                  {!backgroundSettings.is_elevated && onRelaunchAsAdmin && (
+                    <div className="mt-2.5">
+                      <button
+                        type="button"
+                        disabled={bgBusy}
+                        onClick={onRelaunchAsAdmin}
+                        className={`${
+                          backgroundSettings.always_run_as_admin
+                            ? 'win-btn-accent'
+                            : 'win-control'
+                        } inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium disabled:cursor-not-allowed disabled:opacity-45`}
+                      >
+                        <Shield className="h-3.5 w-3.5" />
+                        {t(lang, 'adminRestartBtn')}
+                      </button>
+                    </div>
+                  )}
+                </div>
+                <FluentSwitch
+                  checked={backgroundSettings.always_run_as_admin}
+                  disabled={bgBusy}
+                  label={t(lang, 'adminLaunchTitle')}
+                  onChange={onToggleAlwaysRunAsAdmin}
+                />
+              </div>
+            </div>
+          )}
 
           {/* Transparent Auto-Check Updates Toggle */}
           {updateSettings && onToggleAutoCheckUpdates && (

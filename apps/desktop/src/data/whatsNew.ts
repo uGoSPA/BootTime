@@ -6,9 +6,25 @@ export interface WhatsNewRelease {
   highlights: Record<Lang, string[]>;
 }
 
-export const APP_VERSION = '3.5.1';
+export const APP_VERSION = '3.5.2';
 
 export const WHATS_NEW_RELEASES: WhatsNewRelease[] = [
+  {
+    version: '3.5.2',
+    date: '2026-12-30',
+    highlights: {
+      'en-US': [
+        'Fixed Windows 11 **System > Notifications** toggle staying Off or reverting from the detail page: removed the synthetic `ShowInActionCenter` stub, added automatic cleanup of legacy stubs, moved Start Menu `.lnk` AUMID stamping onto an STA COM thread with `SHChangeNotify`, added one-time silent popup-suppressed WPN handler registration, switched status detection to live WinRT `ToastNotifier::Setting()`, and kept **Repair Registration** always accessible.',
+        'Added **"Always run as Administrator on launch"** in Settings with a live privilege badge and one-click **"Restart as Administrator"** action. Uses UAC self-elevation with `--no-auto-elevate` only on interactive launch so background `--post-boot` logon checks are never blocked by Windows.',
+        'Refined the bottom-left **Refresh** timestamp subtitle to a smaller, softer `9.5px` muted style across Light and Dark themes.',
+      ],
+      'zh-CN': [
+        '修复 Windows 11 **系统 > 通知** 开关显示关闭且从详情页返回后回弹的问题：移除预创建的 `ShowInActionCenter` 占位键并自动清理旧版本残留键，将开始菜单 `.lnk` 的 AUMID 写入改为独立 STA COM 线程并触发 `SHChangeNotify`，新增一次性静默 WPN 通知处理器注册，状态检测改为实时读取 WinRT `ToastNotifier::Setting()`，并让 **修复注册信息** 按钮始终可用。',
+        '在设置中新增 **「启动时始终以管理员身份运行」** 选项，附带实时权限状态徽章与一键 **「以管理员身份重启」** 按钮；采用仅限交互启动时的 UAC 自我提权（含 `--no-auto-elevate` 防循环），确保开机 `--post-boot` 检测不被 Windows 拦截。',
+        '优化左下角 **刷新** 按钮下方的时间戳小字，在浅色与深色主题下改为更小、更柔和的 `9.5px` 弱化样式。',
+      ],
+    },
+  },
   {
     version: '3.5.1',
     date: '2026-12-30',

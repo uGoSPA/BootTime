@@ -441,6 +441,8 @@ fn build_background_settings(ctx: &AppContext<'_>) -> Result<BackgroundSettings,
         ctx.integration.query_notification_integration();
     let last_notified_boot_id = ctx.store.get_last_notified_boot_id()?;
     let last_post_boot_run_utc = ctx.store.get_last_post_boot_run_utc()?;
+    let is_elevated = ctx.integration.is_process_elevated();
+    let always_run_as_admin = ctx.store.get_always_run_as_admin()?;
 
     Ok(BackgroundSettings {
         startup_task_enabled,
@@ -452,6 +454,8 @@ fn build_background_settings(ctx: &AppContext<'_>) -> Result<BackgroundSettings,
         windows_notifications_enabled,
         last_notified_boot_id,
         last_post_boot_run_utc,
+        is_elevated,
+        always_run_as_admin,
     })
 }
 

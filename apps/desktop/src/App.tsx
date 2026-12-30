@@ -541,6 +541,45 @@ export function App() {
     }
   }, [client, lang, pushToast]);
 
+  const handleToggleAlwaysRunAsAdmin = useCallback(
+    async (enabled: boolean) => {
+      try {
+        setBgBusy(true);
+        const next = await client.setAlwaysRunAsAdmin(enabled);
+        setBackgroundSettings(next);
+        pushToast(
+          enabled ? 'success' : 'info',
+          t(lang, enabled ? 'adminEnabledToast' : 'adminDisabledToast'),
+        );
+      } catch (err) {
+        pushToast('error', err instanceof Error ? err.message : String(err));
+      } finally {
+        setBgBusy(false);
+      }
+    },
+    [client, lang, pushToast],
+  );
+
+  const handleRelaunchAsAdmin = useCallback(async () => {
+    try {
+      setBgBusy(true);
+      const relaunched = await client.relaunchAsAdmin();
+      if (client.isDemo) {
+        const refreshed = await client.getBackgroundSettings();
+        setBackgroundSettings(refreshed);
+        pushToast('info', t(lang, 'adminDemoElevatedToast'));
+      } else if (relaunched) {
+        pushToast('success', t(lang, 'adminRestartingToast'));
+      } else {
+        pushToast('info', t(lang, 'adminAlreadyElevatedToast'));
+      }
+    } catch (err) {
+      pushToast('error', err instanceof Error ? err.message : String(err));
+    } finally {
+      setBgBusy(false);
+    }
+  }, [client, lang, pushToast]);
+
   const handleOpenWindowsSettings = useCallback(
     async (uri: string) => {
       if (client.isDemo) {
@@ -847,6 +886,8 @@ export function App() {
                 onEnableStartupAndNotify={() => void handleEnableStartupAndNotify()}
                 onSendTestNotification={() => void handleSendTestNotification()}
                 onRepairIdentity={() => void handleRepairIdentity()}
+                onToggleAlwaysRunAsAdmin={(enabled) => void handleToggleAlwaysRunAsAdmin(enabled)}
+                onRelaunchAsAdmin={() => void handleRelaunchAsAdmin()}
                 onOpenWindowsSettings={(uri) => void handleOpenWindowsSettings(uri)}
                 updateSettings={updateSettings}
                 updateBusy={updateBusy}

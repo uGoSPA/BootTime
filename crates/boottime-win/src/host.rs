@@ -259,6 +259,40 @@ impl boottime_core::AppIntegrationHost for WindowsHost {
             boottime_core::SystemAppearance::default()
         }
     }
+
+    fn prime_windows_notification_handler(&self) -> Result<(), CoreError> {
+        #[cfg(windows)]
+        {
+            crate::windows_impl::prime_windows_notification_handler()
+        }
+        #[cfg(not(windows))]
+        {
+            Ok(())
+        }
+    }
+
+    fn is_process_elevated(&self) -> bool {
+        #[cfg(windows)]
+        {
+            crate::windows_impl::is_process_elevated()
+        }
+        #[cfg(not(windows))]
+        {
+            false
+        }
+    }
+
+    fn relaunch_as_admin(&self, exe_path: &str, args: &[String]) -> Result<(), CoreError> {
+        #[cfg(windows)]
+        {
+            crate::windows_impl::relaunch_as_admin(exe_path, args)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (exe_path, args);
+            Err(CoreError::Unsupported(UNSUPPORTED_MSG.to_string()))
+        }
+    }
 }
 
 impl boottime_core::UpdateHost for WindowsHost {
