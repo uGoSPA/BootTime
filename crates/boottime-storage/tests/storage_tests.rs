@@ -690,4 +690,33 @@ fn app_preferences_default_and_round_trip_on_schema_v2() {
             .as_deref(),
         Some("0")
     );
+
+    // Cached startup inventory and ACL status round-trip without polluting snapshot_count.
+    assert_eq!(store.get_cached_startup_inventory().unwrap(), None);
+    assert_eq!(store.get_cached_acl_status().unwrap(), None);
+    let cached_inv = StartupInventory {
+        scanned_at_utc: ts("2026-12-30T10:00:00Z"),
+        include_advanced: true,
+        sources: Vec::new(),
+        items: Vec::new(),
+    };
+    store.set_cached_startup_inventory(&cached_inv).unwrap();
+    assert_eq!(
+        store.get_cached_startup_inventory().unwrap(),
+        Some(cached_inv)
+    );
+    assert_eq!(store.stats().unwrap().snapshot_count, 0);
+
+    store
+        .set_preference("cached_startup_inventory_json", "{invalid-json")
+        .unwrap();
+    assert_eq!(store.get_cached_startup_inventory().unwrap(), None);
+
+    let cached_acl = boottime_core::AclStatus {
+        state: boottime_core::AclState::Granted,
+        backup_exists: true,
+        message: None,
+    };
+    store.set_cached_acl_status(&cached_acl).unwrap();
+    assert_eq!(store.get_cached_acl_status().unwrap(), Some(cached_acl));
 }

@@ -42,15 +42,17 @@ const enUS = {
     'Windows Diagnostics-Performance logs require read permission to capture completed Boot Records and Slowdown Items. Grant reversible read-only access once — no background service is installed.',
   aclGrantBtn: 'Grant Read-Only Access',
   aclGranting: 'Granting…',
-  aclRestoreBtn: 'Restore Default ACL',
-  aclRestoring: 'Restoring…',
+  aclRestoreBtn: 'Revoke Read-Only Access',
+  aclRestoring: 'Revoking…',
+  aclRevokeHint:
+    'You can revoke Event Log read-only access here anytime without uninstalling BootTime (restores from backup if present, or removes your ACE directly).',
   aclGranted: 'Granted',
   aclNotGranted: 'Not granted',
   aclUnknown: 'Unknown',
   aclBackupYes: 'Original ACL backup saved',
   aclBackupNo: 'No backup yet',
   aclGrantedToast: 'Read-only Event Log access granted.',
-  aclRestoredToast: 'Original Event Log ACL restored.',
+  aclRestoredToast: 'Event Log read-only access revoked.',
 
   // Pending current boot
   pendingBadge: 'Current boot pending',
@@ -407,6 +409,18 @@ const enUS = {
   adminAlreadyElevatedToast: 'BootTime is already running as Administrator.',
   adminDemoElevatedToast: 'Demo preview: simulated switching to Administrator mode.',
 
+  // First-run initialization & live refresh progress
+  initTitle: 'Initializing BootTime',
+  initSubtitle:
+    'Building your local history database for the first time. Future launches open immediately while refreshing in the background.',
+  initStageOpeningDb: 'Opening local history database…',
+  initStageCheckingAccess: 'Checking Event Log read access…',
+  initStageReadingTelemetry: 'Reading boot telemetry events…',
+  initStageScanningStartup: 'Scanning startup items & autoruns…',
+  initStageCorrelating: 'Correlating slowdown history…',
+  initStageReady: 'Ready',
+  startupScanning: 'Refreshing startup items…',
+
   // Updates & What's New
   updateCardTitle: 'Software Updates',
   updateCardSubtitle:
@@ -431,13 +445,13 @@ const enUS = {
   updateStageDownloading: 'Downloading package…',
   updateStageVerifying: 'Verifying SHA-256 checksum…',
   updateStageExtracting: 'Extracting archive…',
-  updateStageLaunching: 'Launching installer…',
-  updateStageCompleted: 'Installer ready',
+  updateStageLaunching: 'Starting one-click upgrade…',
+  updateStageCompleted: 'Restarting to finish upgrade…',
   updateSkippedLabel: 'Notifications muted for v{version}',
   updateRestoreReminderBtn: 'Restore Reminder',
   updateSkippedToast: 'Won\'t remind you again for v{version}.',
   updateRestoredToast: 'Update reminder restored.',
-  updateAppliedToast: 'SHA-256 verified ({sha}). Preparing update to v{version}…',
+  updateAppliedToast: 'SHA-256 verified ({sha}). Upgrading in place to v{version} and restarting…',
   updateDemoAppliedToast: 'Demo mode: would verify SHA-256 and update to v{version} ({asset}).',
   updateDemoExternalLinkToast: 'In the desktop app this opens {url}.',
   updateModalTitle: 'New Version Available',
@@ -503,15 +517,17 @@ const zhCN: Record<TranslationKeys, string> = {
     '读取 Windows Diagnostics-Performance 日志需要只读权限，才能记录已完成的开机摘要与拖慢项。只需一键授权一次（可随时恢复），不会安装任何后台服务。',
   aclGrantBtn: '一键授予只读权限',
   aclGranting: '正在授权…',
-  aclRestoreBtn: '恢复默认 ACL',
-  aclRestoring: '正在恢复…',
+  aclRestoreBtn: '撤回只读访问权限',
+  aclRestoring: '正在撤回…',
+  aclRevokeHint:
+    '无需卸载 BootTime，随时可在此主动撤回事件日志只读权限（有备份时按备份恢复，无备份时直接移除当前用户 ACE）。',
   aclGranted: '已授权',
   aclNotGranted: '未授权',
   aclUnknown: '未知',
   aclBackupYes: '已保存原始 ACL 备份',
   aclBackupNo: '尚无备份',
   aclGrantedToast: '已授予事件日志只读访问权限。',
-  aclRestoredToast: '已恢复原始事件日志 ACL 权限。',
+  aclRestoredToast: '已撤回事件日志只读访问权限。',
 
   // Pending current boot
   pendingBadge: '本次开机待生成',
@@ -868,6 +884,17 @@ const zhCN: Record<TranslationKeys, string> = {
   adminAlreadyElevatedToast: 'BootTime 当前已处于管理员权限。',
   adminDemoElevatedToast: '演示预览：已模拟切换为管理员权限模式。',
 
+  // First-run initialization & live refresh progress
+  initTitle: '正在初始化 BootTime',
+  initSubtitle: '首次运行正在构建本地历史数据库；后续启动将直接展示历史数据并在后台刷新。',
+  initStageOpeningDb: '正在打开本地历史数据库…',
+  initStageCheckingAccess: '正在检查事件日志读取权限…',
+  initStageReadingTelemetry: '正在读取开机遥测事件…',
+  initStageScanningStartup: '正在扫描开机项与自启项…',
+  initStageCorrelating: '正在关联启动延迟历史…',
+  initStageReady: '就绪',
+  startupScanning: '正在刷新开机项…',
+
   // Updates & What's New
   updateCardTitle: '检查更新',
   updateCardSubtitle:
@@ -892,13 +919,13 @@ const zhCN: Record<TranslationKeys, string> = {
   updateStageDownloading: '正在下载安装包…',
   updateStageVerifying: '正在校验 SHA-256 哈希…',
   updateStageExtracting: '正在解压更新包…',
-  updateStageLaunching: '正在启动安装程序…',
-  updateStageCompleted: '安装程序已就绪',
+  updateStageLaunching: '正在启动一键原位更新…',
+  updateStageCompleted: '正在重启完成升级…',
   updateSkippedLabel: '已静音 v{version} 的更新提醒',
   updateRestoreReminderBtn: '恢复提醒',
   updateSkippedToast: '已设为不再提示 v{version}。',
   updateRestoredToast: '已恢复更新提醒。',
-  updateAppliedToast: '已完成 SHA-256 校验（{sha}），正在准备更新至 v{version}…',
+  updateAppliedToast: '已完成 SHA-256 校验（{sha}），正在原位升级至 v{version} 并自动重启…',
   updateDemoAppliedToast: '演示模式：将校验 SHA-256 并更新至 v{version}（{asset}）。',
   updateDemoExternalLinkToast: '在桌面应用中将打开 {url}。',
   updateModalTitle: '发现新版本',

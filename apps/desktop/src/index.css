@@ -124,6 +124,8 @@
   body,
   #root {
     min-height: 100%;
+    user-select: none;
+    -webkit-user-select: none;
   }
 
   body {
@@ -132,6 +134,7 @@
     line-height: 1.45;
     background-color: var(--win-mica);
     color: var(--win-ink);
+    cursor: default;
     -webkit-font-smoothing: antialiased;
   }
 
@@ -145,6 +148,14 @@
   select,
   input {
     font-family: inherit;
+  }
+
+  input,
+  textarea,
+  [contenteditable='true'],
+  .select-text {
+    user-select: text;
+    -webkit-user-select: text;
   }
 }
 

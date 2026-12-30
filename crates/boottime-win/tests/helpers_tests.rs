@@ -5,10 +5,11 @@ use boottime_core::{
     StartupTier,
 };
 use boottime_win::helpers::{
-    bytes_to_hex, can_toggle_capability, classify_win_event_error, decode_startup_approved,
-    default_acl_backup_path, encode_startup_approved, extract_sddl_from_wevtutil_gl, hex_to_bytes,
-    is_system_task_folder, parse_registry_run_source_tier, parse_service_start_type,
-    resolve_acl_backup_path, sddl_append_read_ace, sddl_has_read_ace, split_event_xml_documents,
+    build_nsis_update_args, bytes_to_hex, can_toggle_capability, classify_win_event_error,
+    decode_startup_approved, default_acl_backup_path, encode_startup_approved,
+    extract_sddl_from_wevtutil_gl, hex_to_bytes, is_system_task_folder,
+    parse_registry_run_source_tier, parse_service_start_type, resolve_acl_backup_path,
+    sddl_append_read_ace, sddl_has_read_ace, sddl_remove_read_ace, split_event_xml_documents,
     unix_to_filetime,
 };
 use boottime_win::ps_decode::{
@@ -135,6 +136,38 @@ fn sddl_append_read_ace_is_idempotent_and_preserves_sacl() {
 
     // Empty SDDL.
     assert_eq!(sddl_append_read_ace("", sid), format!("D:(A;;0x1;;;{sid})"));
+}
+
+#[test]
+fn sddl_remove_read_ace_round_trips_and_preserves_flags_sacl_and_other_aces() {
+    let sid = "S-1-5-21-1000-2000-3000-1001";
+    let base = "O:BAG:SYD:AI(A;;0x7;;;SY)(A;;0x7;;;BA)(A;;0x1;;;S-1-5-32-573)S:(AU;FA;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;WD)";
+    let with_user = sddl_append_read_ace(base, sid);
+    assert!(sddl_has_read_ace(&with_user, sid));
+
+    // Round-trip removes only the added allow-read ACE and preserves D:AI flags and S: SACL.
+    let removed = sddl_remove_read_ace(&with_user, sid);
+    assert_eq!(removed, base);
+    assert!(!sddl_has_read_ace(&removed, sid));
+
+    // Idempotent when ACE is already absent.
+    assert_eq!(sddl_remove_read_ace(&removed, sid), removed);
+
+    // Case-insensitive SID match; preserves deny ACE and write-only ACE for the same SID.
+    let mixed = format!(
+        "O:BAG:SYD:(D;;0x1;;;{sid})(A;;0x2;;;{sid})(A;;GR;;;{})S:(AU;FA;WD)",
+        sid.to_ascii_lowercase()
+    );
+    assert_eq!(
+        sddl_remove_read_ace(&mixed, sid),
+        format!("O:BAG:SYD:(D;;0x1;;;{sid})(A;;0x2;;;{sid})S:(AU;FA;WD)")
+    );
+}
+
+#[test]
+fn build_nsis_update_args_distinguishes_gui_and_cli() {
+    assert_eq!(build_nsis_update_args(true), "/P /UPDATE /R");
+    assert_eq!(build_nsis_update_args(false), "/S /UPDATE");
 }
 
 #[test]

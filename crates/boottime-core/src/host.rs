@@ -430,7 +430,7 @@ impl AclManager for InMemoryHost {
 
     fn restore_acl_from_backup(&self) -> Result<AclStatus, CoreError> {
         let mut state = self.state.lock().expect("lock poisoned");
-        if !state.acl_status.backup_exists {
+        if !state.acl_status.backup_exists && state.acl_status.state != AclState::Granted {
             return Err(CoreError::NotFound("no ACL backup exists".to_string()));
         }
         state.acl_status = AclStatus {

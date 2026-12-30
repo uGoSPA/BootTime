@@ -723,7 +723,7 @@ fn run_update_cmd<W: Write>(
             outcome.sha256,
             outcome.asset_name,
             if matches!(edition, InstallEdition::FullInstalled) {
-                "已启动桌面安装包，请按向导完成更新。"
+                "已启动静默原位更新，本进程退出后将自动完成升级（无需卸载重装向导）。"
             } else {
                 "已启动后台替换脚本，本进程退出后将自动完成文件更新。"
             }

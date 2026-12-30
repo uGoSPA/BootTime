@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import {
   AlertCircle,
   Clock,
+  Loader2,
   Search,
   Shield,
   SlidersHorizontal,
@@ -23,6 +24,7 @@ import { formatDuration } from '../utils/format';
 
 interface StartupManagerPageProps {
   inventory: StartupInventory | null;
+  scanning?: boolean;
   includeAdvanced: boolean;
   onIncludeAdvancedChange: (value: boolean) => void;
   togglingItemId: string | null;
@@ -33,6 +35,7 @@ interface StartupManagerPageProps {
 
 export function StartupManagerPage({
   inventory,
+  scanning = false,
   includeAdvanced,
   onIncludeAdvancedChange,
   togglingItemId,
@@ -88,9 +91,21 @@ export function StartupManagerPage({
       {/* Header */}
       <header className="flex flex-wrap items-start justify-between gap-4 lg:flex-nowrap">
         <div className="min-w-0">
-          <h1 className="text-[24px] leading-tight font-semibold tracking-tight text-[var(--win-ink)]">
-            {t(lang, 'startupTitle')}
-          </h1>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="text-[24px] leading-tight font-semibold tracking-tight text-[var(--win-ink)]">
+              {t(lang, 'startupTitle')}
+            </h1>
+            {scanning && (
+              <span
+                role="status"
+                aria-live="polite"
+                className="inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--win-accent-stroke)] bg-[var(--win-accent-subtle)] px-2 py-0.5 text-[11px] font-medium text-[var(--win-accent)]"
+              >
+                <Loader2 className="h-3 w-3 animate-spin" />
+                {t(lang, 'startupScanning')}
+              </span>
+            )}
+          </div>
           <p className="mt-1 text-[13px] text-[var(--win-ink-2)]">
             {t(lang, 'startupSubtitle')}
           </p>
@@ -225,8 +240,15 @@ export function StartupManagerPage({
       {/* Startup Table */}
       <section className="win-card overflow-hidden">
         {filteredItems.length === 0 ? (
-          <div className="px-6 py-12 text-center text-[13px] text-[var(--win-ink-2)]">
-            {t(lang, 'noStartupMatches')}
+          <div className="flex items-center justify-center gap-2 px-6 py-12 text-center text-[13px] text-[var(--win-ink-2)]">
+            {scanning && !inventory ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin text-[var(--win-accent)]" />
+                <span>{t(lang, 'startupScanning')}</span>
+              </>
+            ) : (
+              t(lang, 'noStartupMatches')
+            )}
           </div>
         ) : (
           <div className="overflow-x-auto">

@@ -8,12 +8,14 @@ import type {
   BootTimeClient,
   ChangeBaseline,
   CompareBootsArgs,
+  DashboardSnapshotDto,
   GetBootDetailArgs,
   GetSlowdownRankingArgs,
   LaunchTarget,
   ListBootsArgs,
   ListChangeHistoryArgs,
   ListStartupItemsArgs,
+  LoadProgressDto,
   McpConfigDto,
   PhaseDelta,
   ReleaseInfo,
@@ -221,7 +223,15 @@ function findLinkedStartupItemId(name: string, items: StartupItem[]): string | n
   return exact?.id ?? null;
 }
 
-export function createMockClient(): BootTimeClient {
+export interface MockClientOptions {
+  emptyCache?: boolean;
+}
+
+export function createMockClient(options?: MockClientOptions): BootTimeClient {
+  const simulateEmptyCache =
+    options?.emptyCache ??
+    (typeof window !== 'undefined' &&
+      new URLSearchParams(window.location.search).get('demoInit') === '1');
   const boots: BootRecord[] = DEMO_BOOTS.map((b) => ({ ...b, phases: { ...b.phases } }));
   const slowdownsMap = buildDemoSlowdowns();
   const attributionsMap = buildDemoAttributions();
@@ -706,9 +716,9 @@ export function createMockClient(): BootTimeClient {
   const AUTO_CHECK_KEY = 'boottime.demo.autoCheckUpdates';
   const SKIPPED_VERSION_KEY = 'boottime.demo.skippedVersion';
   const DEMO_LATEST_RELEASE: ReleaseInfo = {
-    tag_name: 'v3.6.0',
-    version: '3.6.0',
-    name: 'BootTime 3.6.0',
+    tag_name: 'v3.7.0',
+    version: '3.7.0',
+    name: 'BootTime 3.7.0',
     body: [
       '## Highlights',
       '- Added **Boot Comparison Presets** to compare Cold vs. Cold boots across weekly windows.',
@@ -721,25 +731,25 @@ export function createMockClient(): BootTimeClient {
       '- 改善深色模式下 Event 101/106 警告徽章与阶段差值提示的对比度。',
       '',
       '## Assets',
-      '- `BootTime_3.6.0_x64-setup.exe`',
+      '- `BootTime_3.7.0_x64-setup.exe`',
       '- `SHA256SUMS.txt`',
       '',
-      '**Full Changelog**: https://github.com/uGoSPA/BootTime/compare/v3.5.2...v3.6.0',
+      '**Full Changelog**: https://github.com/uGoSPA/BootTime/compare/v3.6.0...v3.7.0',
     ].join('\n'),
-    html_url: 'https://github.com/uGoSPA/BootTime/releases/tag/v3.6.0',
+    html_url: 'https://github.com/uGoSPA/BootTime/releases/tag/v3.7.0',
     published_at: '2026-12-30T15:00:00.000Z',
     prerelease: false,
     assets: [
       {
-        name: 'BootTime_3.6.0_x64-setup.exe',
+        name: 'BootTime_3.7.0_x64-setup.exe',
         download_url:
-          'https://github.com/uGoSPA/BootTime/releases/download/v3.6.0/BootTime_3.6.0_x64-setup.exe',
+          'https://github.com/uGoSPA/BootTime/releases/download/v3.7.0/BootTime_3.7.0_x64-setup.exe',
         size: 9_420_000,
       },
       {
         name: 'SHA256SUMS.txt',
         download_url:
-          'https://github.com/uGoSPA/BootTime/releases/download/v3.6.0/SHA256SUMS.txt',
+          'https://github.com/uGoSPA/BootTime/releases/download/v3.7.0/SHA256SUMS.txt',
         size: 512,
       },
     ],
@@ -778,7 +788,7 @@ export function createMockClient(): BootTimeClient {
   };
 
   let updateState: UpdateSettings = {
-    current_version: '3.5.2',
+    current_version: '3.6.0',
     edition: 'full_installed',
     arch: 'x64',
     auto_check_updates: readStoredBool(AUTO_CHECK_KEY, true),
@@ -912,8 +922,83 @@ export function createMockClient(): BootTimeClient {
     accent_dark_hex: '#9c9aff',
   });
 
+  const buildDashboardSnapshot = async (
+    fromCache: boolean,
+    hasCachedData: boolean,
+  ): Promise<DashboardSnapshotDto> => {
+    if (!hasCachedData) {
+      const ov = await getBootOverview();
+      return {
+        from_cache: fromCache,
+        has_cached_data: false,
+        overview: {
+          ...ov,
+          latest_boot: null,
+          stats: {
+            boot_count: 0,
+            oldest_boot_utc: null,
+            newest_boot_utc: null,
+            snapshot_count: 0,
+            baseline_count: 0,
+          },
+        },
+        boots: [],
+        ranking: [],
+        baselines: [],
+        inventory: null,
+      };
+    }
+
+    const [ov, bootList, rankList, blList, fullInv] = await Promise.all([
+      getBootOverview(),
+      listBoots({ limit: 50 }),
+      getSlowdownRanking({ limitBoots: 12, top: 15 }),
+      listChangeHistory({ limit: 50 }),
+      listStartupItems({ includeAdvanced: true }),
+    ]);
+
+    return {
+      from_cache: fromCache,
+      has_cached_data: true,
+      overview: ov,
+      boots: bootList,
+      ranking: rankList,
+      baselines: blList,
+      inventory: fullInv,
+    };
+  };
+
+  const getCachedDashboard = async (): Promise<DashboardSnapshotDto> =>
+    buildDashboardSnapshot(true, !simulateEmptyCache);
+
+  const refreshLiveDashboard = async (
+    onProgress?: (progress: LoadProgressDto) => void,
+  ): Promise<DashboardSnapshotDto> => {
+    if (onProgress) {
+      const delay = simulateEmptyCache ? 180 : 35;
+      const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+      const stages: LoadProgressDto[] = [
+        { stage: 'opening_db', percent: 12 },
+        { stage: 'checking_access', percent: 25 },
+        { stage: 'reading_telemetry', percent: 50 },
+        { stage: 'scanning_startup', percent: 78 },
+        { stage: 'correlating', percent: 92 },
+        { stage: 'ready', percent: 100 },
+      ];
+      for (const step of stages) {
+        onProgress(step);
+        if (step.stage !== 'ready') {
+          await wait(delay);
+        }
+      }
+    }
+    return buildDashboardSnapshot(false, true);
+  };
+
   return {
     isDemo: true,
+    getCachedDashboard,
+    refreshLiveDashboard,
     getBootOverview,
     listBoots,
     getBootDetail,

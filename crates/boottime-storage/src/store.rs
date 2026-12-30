@@ -2,7 +2,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use boottime_core::{
-    BootRecord, ChangeBaseline, SlowdownItem, StartupAttribution, StartupInventory,
+    AclStatus, BootRecord, ChangeBaseline, SlowdownItem, StartupAttribution, StartupInventory,
 };
 use chrono::{DateTime, SecondsFormat, Utc};
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
@@ -628,6 +628,36 @@ impl HistoryStore {
     pub fn set_wpn_handler_primed(&self, primed: bool) -> Result<(), StorageError> {
         self.set_preference(PREF_WPN_HANDLER_PRIMED, if primed { "1" } else { "0" })
     }
+
+    /// Reads the last full startup inventory cached for instant startup rendering (does not touch
+    /// `startup_snapshots` archival history rows). Returns `Ok(None)` if absent or unparseable.
+    pub fn get_cached_startup_inventory(&self) -> Result<Option<StartupInventory>, StorageError> {
+        Ok(self
+            .get_preference(PREF_CACHED_STARTUP_INVENTORY_JSON)?
+            .and_then(|raw| serde_json::from_str::<StartupInventory>(&raw).ok()))
+    }
+
+    /// Persists the latest full startup inventory for instant startup rendering.
+    pub fn set_cached_startup_inventory(
+        &self,
+        inventory: &StartupInventory,
+    ) -> Result<(), StorageError> {
+        let json = serde_json::to_string(inventory)?;
+        self.set_preference(PREF_CACHED_STARTUP_INVENTORY_JSON, &json)
+    }
+
+    /// Reads the last observed Event Log ACL status cached for instant startup rendering.
+    pub fn get_cached_acl_status(&self) -> Result<Option<AclStatus>, StorageError> {
+        Ok(self
+            .get_preference(PREF_CACHED_ACL_STATUS_JSON)?
+            .and_then(|raw| serde_json::from_str::<AclStatus>(&raw).ok()))
+    }
+
+    /// Persists the latest observed Event Log ACL status for instant startup rendering.
+    pub fn set_cached_acl_status(&self, status: &AclStatus) -> Result<(), StorageError> {
+        let json = serde_json::to_string(status)?;
+        self.set_preference(PREF_CACHED_ACL_STATUS_JSON, &json)
+    }
 }
 
 const PREF_POST_BOOT_NOTIFY_ENABLED: &str = "post_boot_notify_enabled";
@@ -639,6 +669,8 @@ const PREF_SKIPPED_UPDATE_VERSION: &str = "skipped_update_version";
 const PREF_LAST_UPDATE_CHECK_UTC: &str = "last_update_check_utc";
 const PREF_ALWAYS_RUN_AS_ADMIN: &str = "always_run_as_admin";
 const PREF_WPN_HANDLER_PRIMED: &str = "wpn_handler_primed";
+const PREF_CACHED_STARTUP_INVENTORY_JSON: &str = "cached_startup_inventory_json";
+const PREF_CACHED_ACL_STATUS_JSON: &str = "cached_acl_status_json";
 
 /// Formats UTC timestamps at fixed nanosecond width so SQLite lexicographic ordering
 /// matches chronological ordering exactly.

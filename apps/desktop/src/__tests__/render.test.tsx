@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { createMockClient } from '../api/mockClient';
+import { InitProgressView } from '../components/InitProgressView';
 import { Layout } from '../components/Layout';
 import { UpdateModal } from '../components/UpdateModal';
 import { selectLocalizedReleaseNotes } from '../data/whatsNew';
@@ -337,7 +338,7 @@ describe('SSR rendering of all 4 core pages', () => {
         onClearSkippedVersion={noop}
       />,
     );
-    expect(enHtml).toContain('3.5.2');
+    expect(enHtml).toContain('3.6.0');
     expect(enHtml).toContain('Software Updates');
     expect(enHtml).toContain('What&#x27;s New');
     expect(enHtml).toContain('Check for Updates');
@@ -362,7 +363,7 @@ describe('SSR rendering of all 4 core pages', () => {
     expect(zhHtml).toContain('开机对比预设');
     expect(zhHtml).not.toContain('Boot Comparison Presets');
     expect(zhHtml).not.toContain('## Assets');
-    expect(zhHtml).toContain('3.5.2');
+    expect(zhHtml).toContain('3.6.0');
     expect(zhHtml).toContain('MITNC-1.0');
     expect(zhHtml).toContain('Ctrl+5');
   });
@@ -405,7 +406,7 @@ describe('SSR rendering of all 4 core pages', () => {
     const enModal = renderToStaticMarkup(
       <UpdateModal
         open={true}
-        currentVersion="3.5.2"
+        currentVersion="3.6.0"
         edition={check.edition}
         assetName={check.asset_name}
         release={check.latest!}
@@ -419,7 +420,7 @@ describe('SSR rendering of all 4 core pages', () => {
       />,
     );
     expect(enModal).toContain('New Version Available');
-    expect(enModal).toContain('3.6.0');
+    expect(enModal).toContain('3.7.0');
     expect(enModal).toContain('Boot Comparison Presets');
     expect(enModal).not.toContain('开机对比预设');
     expect(enModal).not.toContain('## Assets');
@@ -429,7 +430,7 @@ describe('SSR rendering of all 4 core pages', () => {
     const zhModal = renderToStaticMarkup(
       <UpdateModal
         open={true}
-        currentVersion="3.5.2"
+        currentVersion="3.6.0"
         edition={check.edition}
         assetName={check.asset_name}
         release={check.latest!}
@@ -454,7 +455,7 @@ describe('SSR rendering of all 4 core pages', () => {
     const progressModal = renderToStaticMarkup(
       <UpdateModal
         open={true}
-        currentVersion="3.5.2"
+        currentVersion="3.6.0"
         edition={check.edition}
         assetName={check.asset_name}
         release={check.latest!}
@@ -464,7 +465,7 @@ describe('SSR rendering of all 4 core pages', () => {
           percent: 54,
           downloaded_bytes: 5_100_000,
           total_bytes: 9_420_000,
-          asset_name: 'BootTime_3.6.0_x64-setup.exe',
+          asset_name: 'BootTime_3.7.0_x64-setup.exe',
         }}
         lang="zh-CN"
         onUpdateNow={noop}
@@ -563,7 +564,7 @@ describe('SSR rendering of all 4 core pages', () => {
     expect(idleHtml).toContain('text-[var(--win-ink-3)]');
     expect(idleHtml).toContain('opacity-85');
     expect(idleHtml).not.toContain('animate-spin');
-    expect(idleHtml).toContain('v3.5.2');
+    expect(idleHtml).toContain('v3.6.0');
     expect(idleHtml).not.toContain('>v3<');
   });
 
@@ -688,5 +689,141 @@ describe('SSR rendering of all 4 core pages', () => {
     expect(win10En).not.toContain('Sync with Windows 11');
     expect(win10En).not.toContain('Open Colors');
     expect(win10En).toContain('Magenta');
+  });
+
+  it('renders InitProgressView with progressbar and localized stages in EN and ZH-CN', () => {
+    const enHtml = renderToStaticMarkup(
+      <InitProgressView progress={{ stage: 'reading_telemetry', percent: 45 }} lang="en-US" />,
+    );
+    expect(enHtml).toContain('Initializing BootTime');
+    expect(enHtml).toContain('Reading boot telemetry events…');
+    expect(enHtml).toContain('role="progressbar"');
+    expect(enHtml).toContain('aria-valuenow="45"');
+    expect(enHtml).toContain('45%');
+
+    const zhHtml = renderToStaticMarkup(
+      <InitProgressView progress={{ stage: 'scanning_startup', percent: 75 }} lang="zh-CN" />,
+    );
+    expect(zhHtml).toContain('正在初始化 BootTime');
+    expect(zhHtml).toContain('正在扫描开机项与自启项…');
+    expect(zhHtml).toContain('aria-valuenow="75"');
+    expect(zhHtml).toContain('75%');
+  });
+
+  it('renders StartupManagerPage inline scanning pill and empty-table loading state', () => {
+    const html = renderToStaticMarkup(
+      <StartupManagerPage
+        inventory={null}
+        scanning={true}
+        includeAdvanced={false}
+        onIncludeAdvancedChange={noop}
+        togglingItemId={null}
+        onToggleItem={noop}
+        lang="en-US"
+      />,
+    );
+    expect(html).toContain('Refreshing startup items…');
+    expect(html).not.toContain('No startup items match your filters.');
+
+    const zhHtml = renderToStaticMarkup(
+      <StartupManagerPage
+        inventory={null}
+        scanning={true}
+        includeAdvanced={false}
+        onIncludeAdvancedChange={noop}
+        togglingItemId={null}
+        onToggleItem={noop}
+        lang="zh-CN"
+      />,
+    );
+    expect(zhHtml).toContain('正在刷新开机项…');
+  });
+
+  it('enables Revoke Read-Only Access when ACL is granted even without a backup file', async () => {
+    const client = createMockClient();
+    const [baseOverview, mcpConfig, baselines, bg, updateSettings] = await Promise.all([
+      client.getBootOverview(),
+      client.getMcpConfig(),
+      client.listChangeHistory(),
+      client.getBackgroundSettings(),
+      client.getUpdateSettings(),
+    ]);
+
+    const grantedNoBackup = renderToStaticMarkup(
+      <SettingsAiPage
+        overview={{
+          ...baseOverview,
+          acl: { state: 'granted', backup_exists: false, message: null },
+        }}
+        mcpConfig={mcpConfig}
+        baselines={baselines}
+        backgroundSettings={bg}
+        bgBusy={false}
+        onToggleStartupTask={noop}
+        onTogglePostBootNotify={noop}
+        onEnableStartupAndNotify={noop}
+        onSendTestNotification={noop}
+        onRepairIdentity={noop}
+        onOpenWindowsSettings={noop}
+        updateSettings={updateSettings}
+        lang="en-US"
+        onLangChange={noop}
+        theme="light"
+        onThemeChange={noop}
+        aclBusy={false}
+        aclAction={null}
+        onGrantAcl={noop}
+        onRestoreAcl={noop}
+        onExportJson={noop}
+        onCopyText={async () => {}}
+        onJumpToBaselineCompare={noop}
+      />,
+    );
+    expect(grantedNoBackup).toContain('Revoke Read-Only Access');
+    expect(grantedNoBackup).toContain('without uninstalling BootTime');
+    expect(grantedNoBackup).toMatch(/<button[^>]*>[^]*?Revoke Read-Only Access<\/span><\/button>/);
+    const grantedRevokeBtn = grantedNoBackup.match(
+      /<button[^>]*>[^<]*<svg[\s\S]*?Revoke Read-Only Access<\/span><\/button>/,
+    );
+    expect(grantedRevokeBtn).not.toBeNull();
+    expect(grantedRevokeBtn![0]).not.toContain('disabled=""');
+
+    const notGrantedNoBackup = renderToStaticMarkup(
+      <SettingsAiPage
+        overview={{
+          ...baseOverview,
+          acl: { state: 'not_granted', backup_exists: false, message: null },
+        }}
+        mcpConfig={mcpConfig}
+        baselines={baselines}
+        backgroundSettings={bg}
+        bgBusy={false}
+        onToggleStartupTask={noop}
+        onTogglePostBootNotify={noop}
+        onEnableStartupAndNotify={noop}
+        onSendTestNotification={noop}
+        onRepairIdentity={noop}
+        onOpenWindowsSettings={noop}
+        updateSettings={updateSettings}
+        lang="zh-CN"
+        onLangChange={noop}
+        theme="light"
+        onThemeChange={noop}
+        aclBusy={false}
+        aclAction={null}
+        onGrantAcl={noop}
+        onRestoreAcl={noop}
+        onExportJson={noop}
+        onCopyText={async () => {}}
+        onJumpToBaselineCompare={noop}
+      />,
+    );
+    expect(notGrantedNoBackup).toContain('撤回只读访问权限');
+    expect(notGrantedNoBackup).not.toContain('无需卸载 BootTime');
+    const disabledRevokeBtn = notGrantedNoBackup.match(
+      /<button[^>]*>[^<]*<svg[\s\S]*?撤回只读访问权限<\/span><\/button>/,
+    );
+    expect(disabledRevokeBtn).not.toBeNull();
+    expect(disabledRevokeBtn![0]).toContain('disabled=""');
   });
 });

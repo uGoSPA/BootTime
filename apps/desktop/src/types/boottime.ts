@@ -411,8 +411,35 @@ export interface SystemAppearance {
   accent_dark_hex: string | null;
 }
 
+export type LoadProgressStage =
+  | 'opening_db'
+  | 'checking_access'
+  | 'reading_telemetry'
+  | 'scanning_startup'
+  | 'correlating'
+  | 'ready';
+
+export interface LoadProgressDto {
+  stage: LoadProgressStage;
+  percent: number;
+}
+
+export interface DashboardSnapshotDto {
+  from_cache: boolean;
+  has_cached_data: boolean;
+  overview: BootOverviewDto;
+  boots: BootRecord[];
+  ranking: SlowdownRankingEntry[];
+  baselines: ChangeBaseline[];
+  inventory: StartupInventory | null;
+}
+
 export interface BootTimeClient {
   isDemo: boolean;
+  getCachedDashboard(): Promise<DashboardSnapshotDto>;
+  refreshLiveDashboard(
+    onProgress?: (progress: LoadProgressDto) => void,
+  ): Promise<DashboardSnapshotDto>;
   getBootOverview(): Promise<BootOverviewDto>;
   listBoots(args?: ListBootsArgs): Promise<BootRecord[]>;
   getBootDetail(args?: GetBootDetailArgs): Promise<BootDetailDto>;

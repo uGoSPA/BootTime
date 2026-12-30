@@ -6,9 +6,29 @@ export interface WhatsNewRelease {
   highlights: Record<Lang, string[]>;
 }
 
-export const APP_VERSION = '3.5.2';
+export const APP_VERSION = '3.6.0';
 
 export const WHATS_NEW_RELEASES: WhatsNewRelease[] = [
+  {
+    version: '3.6.0',
+    date: '2026-12-30',
+    highlights: {
+      'en-US': [
+        '**One-click in-place updates**: GUI upgrades now run NSIS with `/P /UPDATE /R` (progress bar only, skipping uninstall & wizard pages, then auto-restarting BootTime); CLI updates run `/S /UPDATE` silently; `install.ps1` auto-upgrades existing installs in place with `/P /UPDATE`; and NSIS hooks preserve PATH, identity, and settings during updates.',
+        '**Active Event Log Read-Only Access revocation**: Settings now features **Revoke Read-Only Access** whenever access is granted (even without a saved backup file), stripping only your user ACE or restoring from backup with automatic UAC elevation.',
+        '**Instant cache-first launch & first-run progress bar**: Existing databases open immediately while live telemetry refreshes in the background (spinning **Refresh** icon), and first-time empty initialization displays a live stage progress bar (`InitProgressView`). Auto-update popups wait until initialization finishes.',
+        '**Instant `Show system & advanced autoruns` toggle**: Full startup inventory is scanned once and filtered instantaneously on the client with zero blank stall.',
+        '**Native desktop text behavior**: Disabled accidental text selection across UI chrome while keeping inputs, textareas, and selectable blocks editable.',
+      ],
+      'zh-CN': [
+        '**一键原位更新**：桌面端更新改为传递 `/P /UPDATE /R`（仅显示进度条，跳过卸载与安装向导并自动重启 BootTime）；CLI 更新采用 `/S /UPDATE` 静默原位升级；`install.ps1` 检测到已安装时自动以 `/P /UPDATE` 原位覆盖；NSIS 钩子在升级期间保留 PATH、身份与用户设置。',
+        '**主动撤回事件日志只读权限**：设置页的 **「撤回只读访问权限」** 按钮在已授权状态下随时可用（即使无备份文件也会安全移除当前用户 ACE，支持自动 UAC 提权），无需卸载 BootTime。',
+        '**缓存优先秒开与首次初始化进度条**：已有本地库时立即渲染旧数据并在后台刷新（左下角 **刷新** 图标旋转）；首次空库初始化显示实时阶段进度条，并推迟自动更新弹窗避免遮挡。',
+        '**`显示系统与高级自启动项` 即时切换**：后台一次性拉取全量清单，前端毫秒级过滤，告别漫长空窗期。',
+        '**原生桌面端防误选**：禁用界面文字选中，仅保留输入框与编辑区的文本选择能力。',
+      ],
+    },
+  },
   {
     version: '3.5.2',
     date: '2026-12-30',

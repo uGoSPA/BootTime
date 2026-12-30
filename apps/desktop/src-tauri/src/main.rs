@@ -17,7 +17,10 @@ use boottime_storage::{default_db_path, HistoryStore};
 use boottime_win::{set_current_process_aumid, WindowsHost};
 use tauri::State;
 
-use crate::dto::{BootDetailDto, BootOverviewDto, McpConfigDto, ToggleResultDto};
+use crate::dto::{
+    BootDetailDto, BootOverviewDto, DashboardSnapshotDto, LoadProgressDto, McpConfigDto,
+    ToggleResultDto,
+};
 use crate::error::CommandError;
 
 struct AppState {
@@ -68,6 +71,49 @@ where
     tauri::async_runtime::spawn_blocking(move || task(app))
         .await
         .map_err(|err| CommandError::Internal(format!("background command task failed: {err}")))?
+}
+
+#[tauri::command]
+async fn get_cached_dashboard(
+    state: State<'_, Arc<AppState>>,
+) -> Result<DashboardSnapshotDto, CommandError> {
+    run_blocking(&state, |app| {
+        let store = app.lock_store()?;
+        commands::get_cached_dashboard(&store, &app.db_path)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn refresh_live_dashboard(
+    app_handle: tauri::AppHandle,
+    state: State<'_, Arc<AppState>>,
+) -> Result<DashboardSnapshotDto, CommandError> {
+    use tauri::Emitter;
+    let emit_handle = app_handle.clone();
+    let snapshot = run_blocking(&state, move |app| {
+        // Collect telemetry + full startup inventory in parallel WITHOUT holding the SQLite mutex.
+        let collected = commands::collect_live_dashboard_with_progress(
+            &app.host,
+            &app.host,
+            &app.host,
+            &mut |progress| {
+                let _ = emit_handle.emit("boottime://load-progress", &progress);
+            },
+        );
+        let store = app.lock_store()?;
+        let snapshot = commands::persist_and_build_live_dashboard(collected, &store, &app.db_path)?;
+        let _ = emit_handle.emit(
+            "boottime://load-progress",
+            &LoadProgressDto {
+                stage: "ready".to_string(),
+                percent: 100,
+            },
+        );
+        Ok(snapshot)
+    })
+    .await?;
+    Ok(snapshot)
 }
 
 #[tauri::command]
@@ -185,12 +231,20 @@ async fn get_acl_status(state: State<'_, Arc<AppState>>) -> Result<AclStatus, Co
 
 #[tauri::command]
 async fn grant_acl(state: State<'_, Arc<AppState>>) -> Result<AclStatus, CommandError> {
-    run_blocking(&state, |app| commands::grant_acl(&app.host)).await
+    run_blocking(&state, |app| {
+        let store = app.lock_store()?;
+        commands::grant_acl(&app.host, &store)
+    })
+    .await
 }
 
 #[tauri::command]
 async fn restore_acl(state: State<'_, Arc<AppState>>) -> Result<AclStatus, CommandError> {
-    run_blocking(&state, |app| commands::restore_acl(&app.host)).await
+    run_blocking(&state, |app| {
+        let store = app.lock_store()?;
+        commands::restore_acl(&app.host, &store)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -473,7 +527,7 @@ fn main() {
         return;
     }
 
-    let always_run_as_admin = HistoryStore::open(&default_db_path())
+    let always_run_as_admin = HistoryStore::open(default_db_path())
         .ok()
         .and_then(|store| store.get_always_run_as_admin().ok())
         .unwrap_or(false);
@@ -512,6 +566,8 @@ fn main() {
     tauri::Builder::default()
         .manage(app_state)
         .invoke_handler(tauri::generate_handler![
+            get_cached_dashboard,
+            refresh_live_dashboard,
             get_boot_overview,
             list_boots,
             get_boot_detail,

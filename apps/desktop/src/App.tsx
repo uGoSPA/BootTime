@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getBootTimeClient } from './api/client';
+import { InitProgressView } from './components/InitProgressView';
 import { Layout, type NavPage } from './components/Layout';
 import { UpdateModal } from './components/UpdateModal';
 import { ToastStack, type ToastMessage } from './components/ui/Badges';
@@ -20,6 +21,8 @@ import type {
   BootOverviewDto,
   BootRecord,
   ChangeBaseline,
+  DashboardSnapshotDto,
+  LoadProgressDto,
   McpConfigDto,
   SlowdownRankingEntry,
   StartupInventory,
@@ -30,6 +33,7 @@ import type {
   UpdateSettings,
 } from './types/boottime';
 import { applyAccent, getInitialAccent, type AccentPreference } from './utils/accent';
+import { filterStartupInventory } from './utils/startupFilter';
 import { applyTheme, getInitialTheme, resolveDarkMode, type ThemePreference } from './utils/theme';
 
 const LAST_REFRESHED_STORAGE_KEY = 'boottime.lastRefreshedAt';
@@ -65,6 +69,7 @@ export function App() {
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [loadProgress, setLoadProgress] = useState<LoadProgressDto | null>(null);
   const [minSpinActive, setMinSpinActive] = useState(true);
   const [lastRefreshedAt, setLastRefreshedAt] = useState<string | null>(() => readLastRefreshedAt());
   const [refreshNonce, setRefreshNonce] = useState(0);
@@ -100,14 +105,20 @@ export function App() {
   const [compareWindow, setCompareWindow] = useState<number | undefined>(undefined);
   const [comparison, setComparison] = useState<BootComparison | null>(null);
 
-  // Startup Manager state
+  // Startup Manager state (always caches full inventory so toggling advanced is 0ms)
   const [includeAdvanced, setIncludeAdvanced] = useState(false);
-  const [inventory, setInventory] = useState<StartupInventory | null>(null);
+  const [fullInventory, setFullInventory] = useState<StartupInventory | null>(null);
+  const [startupScanning, setStartupScanning] = useState(false);
   const [togglingItemId, setTogglingItemId] = useState<string | null>(null);
   const [highlightedItemId, setHighlightedItemId] = useState<string | null>(null);
 
-  // ACL busy flag & Toasts
-  const [aclBusy, setAclBusy] = useState(false);
+  const visibleInventory = useMemo(
+    () => filterStartupInventory(fullInventory, includeAdvanced),
+    [fullInventory, includeAdvanced],
+  );
+
+  // ACL action flag & Toasts
+  const [aclAction, setAclAction] = useState<'grant' | 'revoke' | null>(null);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const toastIdRef = useRef(1);
 
@@ -225,75 +236,123 @@ export function App() {
     };
   }, []);
 
-  const loadCoreData = useCallback(
-    async (isManualRefresh = false) => {
+  const hasOverviewRef = useRef(false);
+
+  const applyDashboardSnapshot = useCallback((snap: DashboardSnapshotDto) => {
+    setOverview(snap.overview);
+    hasOverviewRef.current = true;
+    setBoots(snap.boots);
+    setRanking(snap.ranking);
+    setBaselines(snap.baselines);
+    if (snap.inventory) {
+      setFullInventory(snap.inventory);
+    }
+
+    if (snap.boots.length > 0) {
+      setSelectedBootId((prev) =>
+        prev && snap.boots.some((b) => b.boot_id === prev) ? prev : snap.boots[0].boot_id,
+      );
+      setAfterBootId((prev) =>
+        prev && snap.boots.some((b) => b.boot_id === prev) ? prev : snap.boots[0].boot_id,
+      );
+      setBeforeBootId((prev) => {
+        if (prev && snap.boots.some((b) => b.boot_id === prev)) return prev;
+        return snap.boots[Math.min(snap.boots.length - 1, 8)].boot_id;
+      });
+    }
+    if (snap.baselines.length > 0) {
+      setSelectedBaselineId((prev) =>
+        prev && snap.baselines.some((bl) => bl.id === prev) ? prev : snap.baselines[0].id,
+      );
+    }
+  }, []);
+
+  const loadSettingsData = useCallback(async () => {
+    const [mcpRes, bgRes, updRes, sysRes] = await Promise.allSettled([
+      client.getMcpConfig(),
+      client.getBackgroundSettings(),
+      client.getUpdateSettings(),
+      client.getSystemAppearance(),
+    ]);
+    if (mcpRes.status === 'fulfilled') setMcpConfig(mcpRes.value);
+    if (bgRes.status === 'fulfilled') setBackgroundSettings(bgRes.value);
+    if (updRes.status === 'fulfilled') setUpdateSettings(updRes.value);
+    if (sysRes.status === 'fulfilled' && sysRes.value) setSystemAppearance(sysRes.value);
+  }, [client]);
+
+  const refreshLive = useCallback(
+    async (isManualRefresh = false, showInitProgress = false) => {
       try {
         startVisualSpin();
         if (isManualRefresh) setRefreshing(true);
-        else setLoading(true);
+        else if (showInitProgress || !hasOverviewRef.current) setLoading(true);
+        else setRefreshing(true);
+        setStartupScanning(true);
         setError(null);
 
-        const [ov, bootList, rankList, blList, inv, mcp, bg, upd, sysApp] = await Promise.all([
-          client.getBootOverview(),
-          client.listBoots({ limit: 50 }),
-          client.getSlowdownRanking({ limitBoots: 12, top: 15 }),
-          client.listChangeHistory({ limit: 50 }),
-          client.listStartupItems({ includeAdvanced }),
-          client.getMcpConfig(),
-          client.getBackgroundSettings(),
-          client.getUpdateSettings(),
-          client.getSystemAppearance().catch(() => null),
+        const [snap] = await Promise.all([
+          client.refreshLiveDashboard((progress) => {
+            setLoadProgress(progress);
+          }),
+          loadSettingsData(),
         ]);
 
-        setOverview(ov);
-        setBoots(bootList);
-        setRanking(rankList);
-        setBaselines(blList);
-        setInventory(inv);
-        setMcpConfig(mcp);
-        setBackgroundSettings(bg);
-        setUpdateSettings(upd);
-        if (sysApp) setSystemAppearance(sysApp);
-
-        if (bootList.length > 0) {
-          setSelectedBootId((prev) =>
-            prev && bootList.some((b) => b.boot_id === prev) ? prev : bootList[0].boot_id,
-          );
-          setAfterBootId((prev) =>
-            prev && bootList.some((b) => b.boot_id === prev) ? prev : bootList[0].boot_id,
-          );
-          setBeforeBootId((prev) => {
-            if (prev && bootList.some((b) => b.boot_id === prev)) return prev;
-            return bootList[Math.min(bootList.length - 1, 8)].boot_id;
-          });
-        }
-        if (blList.length > 0) {
-          setSelectedBaselineId((prev) =>
-            prev && blList.some((bl) => bl.id === prev) ? prev : blList[0].id,
-          );
-        }
+        applyDashboardSnapshot(snap);
 
         const nowIso = new Date().toISOString();
         setLastRefreshedAt(nowIso);
         persistLastRefreshedAt(nowIso);
         setRefreshNonce((n) => n + 1);
       } catch (err) {
-        setError(err instanceof Error ? err.message : String(err));
+        const msg = err instanceof Error ? err.message : String(err);
+        if (!hasOverviewRef.current) {
+          setError(msg);
+        } else {
+          pushToast('error', msg);
+        }
       } finally {
         setLoading(false);
         setRefreshing(false);
+        setStartupScanning(false);
       }
     },
-    [client, includeAdvanced, startVisualSpin],
+    [client, applyDashboardSnapshot, loadSettingsData, pushToast, startVisualSpin],
   );
 
   useEffect(() => {
-    void loadCoreData(false);
-  }, [loadCoreData]);
+    let cancelled = false;
 
-  // Automatic update check once on app launch when enabled in Settings
+    const bootstrap = async () => {
+      try {
+        const [cached] = await Promise.all([client.getCachedDashboard(), loadSettingsData()]);
+        if (cancelled) return;
+
+        if (cached.has_cached_data) {
+          applyDashboardSnapshot(cached);
+          setLoading(false);
+          void refreshLive(false, false);
+        } else {
+          setLoading(true);
+          setLoadProgress({ stage: 'opening_db', percent: 8 });
+          await refreshLive(false, true);
+        }
+      } catch {
+        if (cancelled) return;
+        setLoading(true);
+        setLoadProgress({ stage: 'opening_db', percent: 8 });
+        await refreshLive(false, true);
+      }
+    };
+
+    void bootstrap();
+    return () => {
+      cancelled = true;
+    };
+  }, [client, applyDashboardSnapshot, loadSettingsData, refreshLive]);
+
+  // Automatic update check once on app launch when enabled in Settings (deferred until init finishes)
   useEffect(() => {
-    if (!updateSettings || autoCheckedRef.current) return;
+    if (loading || !updateSettings || autoCheckedRef.current) return;
     autoCheckedRef.current = true;
     if (!updateSettings.auto_check_updates) return;
 
@@ -318,7 +377,7 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [client, updateSettings]);
+  }, [client, loading, updateSettings]);
 
   // Load selected boot detail
   useEffect(() => {
@@ -390,18 +449,24 @@ export function App() {
     refreshNonce,
   ]);
 
-  // Reload startup inventory when includeAdvanced toggles
+  // Toggle advanced/system autoruns instantaneously when fullInventory is already cached
   const handleIncludeAdvancedChange = useCallback(
     async (value: boolean) => {
       setIncludeAdvanced(value);
+      if (!value || fullInventory?.include_advanced) {
+        return;
+      }
       try {
-        const nextInv = await client.listStartupItems({ includeAdvanced: value });
-        setInventory(nextInv);
+        setStartupScanning(true);
+        const nextInv = await client.listStartupItems({ includeAdvanced: true });
+        setFullInventory(nextInv);
       } catch (err) {
         pushToast('error', err instanceof Error ? err.message : String(err));
+      } finally {
+        setStartupScanning(false);
       }
     },
-    [client, pushToast],
+    [client, fullInventory, pushToast],
   );
 
   const handleToggleItem = useCallback(
@@ -413,11 +478,11 @@ export function App() {
           enabled,
         });
         const [nextInv, nextBaselines, nextOverview] = await Promise.all([
-          client.listStartupItems({ includeAdvanced }),
+          client.listStartupItems({ includeAdvanced: true }),
           client.listChangeHistory({ limit: 50 }),
           client.getBootOverview(),
         ]);
-        setInventory(nextInv);
+        setFullInventory(nextInv);
         setBaselines(nextBaselines);
         setOverview(nextOverview);
         pushToast(
@@ -435,32 +500,32 @@ export function App() {
         setTogglingItemId(null);
       }
     },
-    [client, includeAdvanced, lang, pushToast],
+    [client, lang, pushToast],
   );
 
   const handleGrantAcl = useCallback(async () => {
     try {
-      setAclBusy(true);
+      setAclAction('grant');
       const nextAcl = await client.grantAcl();
       setOverview((prev) => (prev ? { ...prev, acl: nextAcl } : prev));
       pushToast('success', t(lang, 'aclGrantedToast'));
     } catch (err) {
       pushToast('error', err instanceof Error ? err.message : String(err));
     } finally {
-      setAclBusy(false);
+      setAclAction(null);
     }
   }, [client, lang, pushToast]);
 
   const handleRestoreAcl = useCallback(async () => {
     try {
-      setAclBusy(true);
+      setAclAction('revoke');
       const nextAcl = await client.restoreAcl();
       setOverview((prev) => (prev ? { ...prev, acl: nextAcl } : prev));
       pushToast('info', t(lang, 'aclRestoredToast'));
     } catch (err) {
       pushToast('error', err instanceof Error ? err.message : String(err));
     } finally {
-      setAclBusy(false);
+      setAclAction(null);
     }
   }, [client, lang, pushToast]);
 
@@ -770,7 +835,7 @@ export function App() {
 
   const handleJumpToStartupItem = useCallback(
     async (itemId: string) => {
-      const inCurrent = inventory?.items.some((i) => i.id === itemId);
+      const inCurrent = visibleInventory?.items.some((i) => i.id === itemId);
       if (!inCurrent && !includeAdvanced) {
         await handleIncludeAdvancedChange(true);
       }
@@ -778,7 +843,7 @@ export function App() {
       setActivePage('startup');
       window.setTimeout(() => setHighlightedItemId(null), 4000);
     },
-    [inventory, includeAdvanced, handleIncludeAdvancedChange],
+    [visibleInventory, includeAdvanced, handleIncludeAdvancedChange],
   );
 
   return (
@@ -788,7 +853,7 @@ export function App() {
       lang={lang}
       isDemo={client.isDemo}
       appVersion={updateSettings?.current_version ?? APP_VERSION}
-      onRefresh={() => void loadCoreData(true)}
+      onRefresh={() => void refreshLive(true)}
       refreshing={loading || refreshing}
       refreshSpinning={loading || refreshing || minSpinActive}
       lastRefreshedAt={lastRefreshedAt}
@@ -808,16 +873,14 @@ export function App() {
           onOpenExternalUrl={(url) => void handleOpenExternalUrl(url)}
         />
       ) : loading && !overview ? (
-        <div className="flex min-h-[60vh] items-center justify-center text-[13px] text-[var(--win-ink-2)]">
-          {t(lang, 'loading')}
-        </div>
+        <InitProgressView progress={loadProgress} lang={lang} />
       ) : error && !overview ? (
         <div className="rounded-lg border border-[var(--win-danger-stroke)] bg-[var(--win-danger-bg)] p-5 text-[13px] text-[var(--win-danger)]">
           <div className="font-semibold">{t(lang, 'loadError')}</div>
           <p className="mt-1 text-[12px] opacity-90">{error}</p>
           <button
             type="button"
-            onClick={() => void loadCoreData(false)}
+            onClick={() => void refreshLive(false)}
             className="win-control mt-3 px-3.5 py-1.5 text-[12px] font-medium"
           >
             {t(lang, 'retry')}
@@ -833,7 +896,7 @@ export function App() {
                 baselines={baselines}
                 ranking={ranking}
                 lang={lang}
-                grantingAcl={aclBusy}
+                grantingAcl={aclAction !== null}
                 onGrantAcl={() => void handleGrantAcl()}
                 onJumpToBaselineCompare={handleJumpToBaselineCompare}
                 onJumpToBootDetail={handleJumpToBootDetail}
@@ -865,7 +928,8 @@ export function App() {
             )}
             {activePage === 'startup' && (
               <StartupManagerPage
-                inventory={inventory}
+                inventory={visibleInventory}
+                scanning={startupScanning}
                 includeAdvanced={includeAdvanced}
                 onIncludeAdvancedChange={(v) => void handleIncludeAdvancedChange(v)}
                 togglingItemId={togglingItemId}
@@ -900,7 +964,8 @@ export function App() {
                 accent={accent}
                 onAccentChange={setAccent}
                 systemAppearance={systemAppearance}
-                aclBusy={aclBusy}
+                aclBusy={aclAction !== null}
+                aclAction={aclAction}
                 onGrantAcl={() => void handleGrantAcl()}
                 onRestoreAcl={() => void handleRestoreAcl()}
                 onExportJson={() => void handleExportJson()}

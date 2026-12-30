@@ -12,6 +12,7 @@ import {
   Lock,
   Shield,
   ShieldCheck,
+  ShieldOff,
   Sparkles,
   Wrench,
 } from 'lucide-react';
@@ -60,6 +61,7 @@ interface SettingsAiPageProps {
   onAccentChange?: (accent: AccentPreference) => void;
   systemAppearance?: SystemAppearance | null;
   aclBusy: boolean;
+  aclAction?: 'grant' | 'revoke' | null;
   onGrantAcl: () => void;
   onRestoreAcl: () => void;
   onExportJson: () => void;
@@ -112,6 +114,7 @@ export function SettingsAiPage({
   onAccentChange,
   systemAppearance = null,
   aclBusy,
+  aclAction = null,
   onGrantAcl,
   onRestoreAcl,
   onExportJson,
@@ -355,17 +358,37 @@ export function SettingsAiPage({
               disabled={aclBusy || overview.acl.state === 'granted'}
               className="win-btn-accent px-3.5 py-1.5 text-[12px] font-medium disabled:cursor-not-allowed disabled:opacity-45"
             >
-              {aclBusy ? t(lang, 'aclGranting') : t(lang, 'aclGrantBtn')}
+              {aclAction === 'grant' || (aclBusy && aclAction === null && overview.acl.state !== 'granted')
+                ? t(lang, 'aclGranting')
+                : t(lang, 'aclGrantBtn')}
             </button>
             <button
               type="button"
               onClick={onRestoreAcl}
-              disabled={aclBusy || !overview.acl.backup_exists}
-              className="win-control px-3.5 py-1.5 text-[12px] font-medium disabled:cursor-not-allowed disabled:opacity-45"
+              disabled={
+                aclBusy ||
+                (overview.acl.state !== 'granted' && !overview.acl.backup_exists)
+              }
+              className={`inline-flex items-center gap-1.5 rounded-[5px] border px-3.5 py-1.5 text-[12px] font-medium transition disabled:cursor-not-allowed disabled:opacity-45 ${
+                overview.acl.state === 'granted' || overview.acl.backup_exists
+                  ? 'border-[var(--win-danger-stroke)] bg-[var(--win-danger-bg)] text-[var(--win-danger)] hover:brightness-95'
+                  : 'border-[var(--win-stroke-strong)] bg-[var(--win-card)] text-[var(--win-ink-2)]'
+              }`}
             >
-              {aclBusy ? t(lang, 'aclRestoring') : t(lang, 'aclRestoreBtn')}
+              <ShieldOff className="h-3.5 w-3.5 shrink-0" />
+              <span>
+                {aclAction === 'revoke' ||
+                (aclBusy && aclAction === null && overview.acl.state === 'granted')
+                  ? t(lang, 'aclRestoring')
+                  : t(lang, 'aclRestoreBtn')}
+              </span>
             </button>
           </div>
+          {overview.acl.state === 'granted' && (
+            <p className="mt-2.5 text-[11.5px] leading-relaxed text-[var(--win-ink-2)]">
+              {t(lang, 'aclRevokeHint')}
+            </p>
+          )}
         </section>
       </div>
 

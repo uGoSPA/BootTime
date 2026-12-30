@@ -146,6 +146,74 @@ pub fn sddl_append_read_ace(sddl: &str, sid: &str) -> String {
     }
 }
 
+/// Removes allow-read DACL ACEs (`A` with read rights) matching `sid` (case-insensitive) from
+/// an SDDL string while preserving the Owner/Group prefix, DACL flags, all non-matching/deny/non-read
+/// ACEs, and any `S:` SACL suffix verbatim.
+pub fn sddl_remove_read_ace(sddl: &str, sid: &str) -> String {
+    let target_sid = sid.trim();
+    if target_sid.is_empty() {
+        return sddl.to_string();
+    }
+
+    let Some(d_pos) = find_section_marker(sddl, "D:") else {
+        return sddl.to_string();
+    };
+
+    let prefix = &sddl[..d_pos + 2];
+    let after_d = &sddl[d_pos + 2..];
+    let (dacl, suffix) = match find_section_marker(after_d, "S:") {
+        Some(s_rel) => (&after_d[..s_rel], &after_d[s_rel..]),
+        None => (after_d, ""),
+    };
+
+    // Preserve any DACL flags before the first ACE (e.g. "P", "AI", "AR").
+    let first_ace = dacl.find('(').unwrap_or(dacl.len());
+    let dacl_flags = &dacl[..first_ace];
+
+    let mut rebuilt = String::with_capacity(sddl.len());
+    rebuilt.push_str(prefix);
+    rebuilt.push_str(dacl_flags);
+
+    let mut rest = &dacl[first_ace..];
+    while let Some(open) = rest.find('(') {
+        if open > 0 {
+            rebuilt.push_str(&rest[..open]);
+        }
+        let Some(close_rel) = rest[open..].find(')') else {
+            rebuilt.push_str(&rest[open..]);
+            rest = "";
+            break;
+        };
+        let close = open + close_rel;
+        let ace_body = &rest[open + 1..close];
+        let parts: Vec<&str> = ace_body.split(';').collect();
+        let should_remove = parts.len() == 6
+            && parts[0].trim().eq_ignore_ascii_case("A")
+            && parts[5].trim().eq_ignore_ascii_case(target_sid)
+            && rights_grant_read(parts[2].trim());
+        if !should_remove {
+            rebuilt.push_str(&rest[open..=close]);
+        }
+        rest = &rest[close + 1..];
+    }
+    rebuilt.push_str(rest);
+    rebuilt.push_str(suffix);
+    rebuilt
+}
+
+/// Returns the NSIS command-line arguments for a one-click in-place update.
+///
+/// - GUI launches pass `/P /UPDATE /R`: passive progress bar only (no uninstall prompt or wizard),
+///   auto-close, and automatically relaunch `BootTime.exe` when done.
+/// - CLI launches pass `/S /UPDATE`: completely silent in-place update without popping open the GUI.
+pub fn build_nsis_update_args(launched_from_gui: bool) -> &'static str {
+    if launched_from_gui {
+        "/P /UPDATE /R"
+    } else {
+        "/S /UPDATE"
+    }
+}
+
 /// Returns the default backup file path used to store the original event-log SDDL before granting
 /// read-only access.
 ///

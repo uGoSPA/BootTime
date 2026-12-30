@@ -285,8 +285,19 @@ $__btMain = {
         Write-Host "SHA-256 verified ($actualHash)."
 
         if ($installFull) {
-            Write-Host "Launching BootTime setup installer ($assetName)..."
-            $proc = Start-Process -FilePath $assetPath -Wait -PassThru
+            $existingUninst = if (-not [string]::IsNullOrWhiteSpace($env:LOCALAPPDATA)) {
+                Join-Path $env:LOCALAPPDATA 'BootTime\uninstall.exe'
+            } else {
+                $null
+            }
+            $isUpgrade = ($existingUninst -and (Test-Path -LiteralPath $existingUninst)) -or (Test-Path -LiteralPath 'HKCU:\Software\uGoSPA\BootTime')
+            if ($isUpgrade) {
+                Write-Host "Upgrading existing BootTime installation in place ($assetName)..."
+                $proc = Start-Process -FilePath $assetPath -ArgumentList @('/P', '/UPDATE') -Wait -PassThru
+            } else {
+                Write-Host "Launching BootTime setup installer ($assetName)..."
+                $proc = Start-Process -FilePath $assetPath -Wait -PassThru
+            }
             if ($proc.ExitCode -ne 0) {
                 throw "Installer exited with code $($proc.ExitCode)."
             }

@@ -56,6 +56,11 @@
   ; Gracefully stop any running BootTime / boottime processes before uninstall.
   !insertmacro _BOOTTIME_STOP_PROCESSES
 
+  ; Skip unregistering app identity/startup/notifications and prompts during in-place updates.
+  ${If} $UpdateMode = 1
+    Goto boottime_preuninst_done
+  ${EndIf}
+
   ; Cleanly remove ONLY BootTime's own Windows integration entries (always runs, even silently).
   ; Never re-enable Windows startup items that the user previously disabled.
   IfFileExists "$INSTDIR\BootTime.exe" 0 +2
@@ -89,6 +94,11 @@ boottime_preuninst_done:
 !macroend
 
 !macro NSIS_HOOK_POSTUNINSTALL
+  ; Preserve PATH, HKCU entries, and user data during in-place updates.
+  ${If} $UpdateMode = 1
+    Goto boottime_postuninst_done
+  ${EndIf}
+
   ; Remove $INSTDIR\bin (and legacy $INSTDIR) from User PATH cleanly.
   !insertmacro _BOOTTIME_REMOVE_FROM_PATH
 

@@ -246,4 +246,34 @@ describe('mockClient (all 13 IPC methods)', () => {
     const secondRelaunch = await client.relaunchAsAdmin();
     expect(secondRelaunch).toBe(false);
   });
+
+  it('returns cached dashboard immediately, supports emptyCache, and emits live refresh progress', async () => {
+    const cachedClient = createMockClient();
+    const cached = await cachedClient.getCachedDashboard();
+    expect(cached.from_cache).toBe(true);
+    expect(cached.has_cached_data).toBe(true);
+    expect(cached.boots.length).toBeGreaterThan(0);
+    expect(cached.inventory?.include_advanced).toBe(true);
+
+    const freshClient = createMockClient({ emptyCache: true });
+    const empty = await freshClient.getCachedDashboard();
+    expect(empty.from_cache).toBe(true);
+    expect(empty.has_cached_data).toBe(false);
+    expect(empty.boots).toHaveLength(0);
+    expect(empty.inventory).toBeNull();
+
+    const stages: string[] = [];
+    const live = await cachedClient.refreshLiveDashboard((p) => stages.push(p.stage));
+    expect(live.from_cache).toBe(false);
+    expect(live.has_cached_data).toBe(true);
+    expect(live.inventory?.include_advanced).toBe(true);
+    expect(stages).toEqual([
+      'opening_db',
+      'checking_access',
+      'reading_telemetry',
+      'scanning_startup',
+      'correlating',
+      'ready',
+    ]);
+  });
 });

@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 
 use boottime_core::{
-    AclStatus, BootRecord, ChangeBaseline, CurrentBootInfo, SlowdownItem, StartupAttribution,
-    StartupInventory, ToggleOutcome,
+    AclStatus, BootRecord, ChangeBaseline, CurrentBootInfo, SlowdownItem, SlowdownRankingEntry,
+    StartupAttribution, StartupInventory, ToggleOutcome,
 };
 use boottime_storage::HistoryStats;
 use chrono::{DateTime, Utc};
@@ -54,4 +54,23 @@ pub struct HistoryExportDto {
     pub slowdowns_by_boot: BTreeMap<String, Vec<SlowdownItem>>,
     pub baselines: Vec<ChangeBaseline>,
     pub latest_startup_snapshot: Option<StartupInventory>,
+}
+
+/// Combined dashboard snapshot returned by cache-first load and live parallel refresh.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DashboardSnapshotDto {
+    pub from_cache: bool,
+    pub has_cached_data: bool,
+    pub overview: BootOverviewDto,
+    pub boots: Vec<BootRecord>,
+    pub ranking: Vec<SlowdownRankingEntry>,
+    pub baselines: Vec<ChangeBaseline>,
+    pub inventory: Option<StartupInventory>,
+}
+
+/// Progress event emitted during first-run initialization and live dashboard refresh.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LoadProgressDto {
+    pub stage: String,
+    pub percent: u8,
 }

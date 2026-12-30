@@ -22,7 +22,7 @@ use crate::helpers::{
     bytes_to_hex, can_toggle_capability, classify_win_event_error, decode_startup_approved,
     default_acl_backup_path, encode_startup_approved, extract_sddl_from_wevtutil_gl,
     format_startup_run_command, parse_reg_query_binary_hex, parse_reg_query_dword_value,
-    parse_reg_query_string_value, sddl_append_read_ace, sddl_has_read_ace,
+    parse_reg_query_string_value, sddl_append_read_ace, sddl_has_read_ace, sddl_remove_read_ace,
     split_event_xml_documents, unix_to_filetime,
 };
 use crate::ps_decode::{
@@ -749,6 +749,45 @@ pub fn check_acl_status() -> Result<boottime_core::AclStatus, CoreError> {
     })
 }
 
+fn apply_eventlog_channel_sddl(sddl: &str) -> Result<(), CoreError> {
+    let trimmed = sddl.trim();
+    if trimmed.is_empty()
+        || trimmed
+            .chars()
+            .any(|c| c.is_whitespace() || matches!(c, '"' | '\''))
+    {
+        return Err(CoreError::InvalidField {
+            field: "channelAccess".to_string(),
+            value: sddl.to_string(),
+        });
+    }
+
+    if is_process_elevated() {
+        let ca_arg = format!("/ca:{trimmed}");
+        run_command("wevtutil", &["sl", DIAG_PERF_CHANNEL, &ca_arg], &[])?;
+        return Ok(());
+    }
+
+    // Non-elevated GUI: trigger UAC elevation for `wevtutil.exe sl ...` cleanly.
+    let script = r#"
+$proc = Start-Process -FilePath 'wevtutil.exe' `
+    -ArgumentList @('sl', $env:BOOTTIME_EVENT_CHANNEL, ('/ca:' + $env:BOOTTIME_EVENT_SDDL)) `
+    -Verb RunAs -WindowStyle Hidden -Wait -PassThru
+if ($null -eq $proc -or $proc.ExitCode -ne 0) {
+    $code = if ($null -eq $proc) { -1 } else { $proc.ExitCode }
+    throw "wevtutil exited with code $code"
+}
+"#;
+    run_powershell(
+        script,
+        &[
+            ("BOOTTIME_EVENT_CHANNEL", DIAG_PERF_CHANNEL),
+            ("BOOTTIME_EVENT_SDDL", trimmed),
+        ],
+    )?;
+    Ok(())
+}
+
 pub fn grant_read_only_acl() -> Result<boottime_core::AclStatus, CoreError> {
     let sid = current_user_sid()?;
     let backup_path = default_acl_backup_path();
@@ -783,8 +822,7 @@ pub fn grant_read_only_acl() -> Result<boottime_core::AclStatus, CoreError> {
     }
 
     let updated_sddl = sddl_append_read_ace(&current_sddl, &sid);
-    let ca_arg = format!("/ca:{updated_sddl}");
-    run_command("wevtutil", &["sl", DIAG_PERF_CHANNEL, &ca_arg], &[])?;
+    apply_eventlog_channel_sddl(&updated_sddl)?;
 
     Ok(boottime_core::AclStatus {
         state: boottime_core::AclState::Granted,
@@ -798,43 +836,60 @@ pub fn grant_read_only_acl() -> Result<boottime_core::AclStatus, CoreError> {
 
 pub fn restore_acl_from_backup() -> Result<boottime_core::AclStatus, CoreError> {
     let backup_path = default_acl_backup_path();
-    if !backup_path.exists() {
-        return Err(CoreError::NotFound(format!(
-            "ACL backup file not found at `{}`",
-            backup_path.display()
-        )));
+    if backup_path.exists() {
+        let original_sddl = fs::read_to_string(&backup_path).map_err(|err| {
+            CoreError::Host(format!(
+                "failed to read ACL backup `{}`: {err}",
+                backup_path.display()
+            ))
+        })?;
+        let trimmed = original_sddl.trim();
+        if !trimmed.is_empty() {
+            apply_eventlog_channel_sddl(trimmed)?;
+            let _ = fs::remove_file(&backup_path);
+
+            let sid = current_user_sid().ok();
+            let state = sid
+                .as_deref()
+                .map(|s| {
+                    if sddl_has_read_ace(trimmed, s) {
+                        boottime_core::AclState::Granted
+                    } else {
+                        boottime_core::AclState::NotGranted
+                    }
+                })
+                .unwrap_or(boottime_core::AclState::Unknown);
+
+            return Ok(boottime_core::AclStatus {
+                state,
+                backup_exists: false,
+                message: Some("restored original event-log SDDL from backup".to_string()),
+            });
+        }
     }
-    let original_sddl = fs::read_to_string(&backup_path).map_err(|err| {
-        CoreError::Host(format!(
-            "failed to read ACL backup `{}`: {err}",
-            backup_path.display()
-        ))
+
+    // Fallback when backup file is absent: actively strip current user's read ACE from live SDDL.
+    let sid = current_user_sid()?;
+    let output = run_command("wevtutil", &["gl", DIAG_PERF_CHANNEL], &[])?;
+    let current_sddl = extract_sddl_from_wevtutil_gl(&output).ok_or_else(|| {
+        CoreError::Host("channelAccess SDDL missing from `wevtutil gl` output".to_string())
     })?;
-    let trimmed = original_sddl.trim();
-    if trimmed.is_empty() {
-        return Err(CoreError::Host("ACL backup file is empty".to_string()));
+
+    if !sddl_has_read_ace(&current_sddl, &sid) {
+        return Ok(boottime_core::AclStatus {
+            state: boottime_core::AclState::NotGranted,
+            backup_exists: false,
+            message: Some("read-only event-log access is already revoked".to_string()),
+        });
     }
 
-    let ca_arg = format!("/ca:{trimmed}");
-    run_command("wevtutil", &["sl", DIAG_PERF_CHANNEL, &ca_arg], &[])?;
-    let _ = fs::remove_file(&backup_path);
-
-    let sid = current_user_sid().ok();
-    let state = sid
-        .as_deref()
-        .map(|s| {
-            if sddl_has_read_ace(trimmed, s) {
-                boottime_core::AclState::Granted
-            } else {
-                boottime_core::AclState::NotGranted
-            }
-        })
-        .unwrap_or(boottime_core::AclState::Unknown);
+    let stripped_sddl = sddl_remove_read_ace(&current_sddl, &sid);
+    apply_eventlog_channel_sddl(&stripped_sddl)?;
 
     Ok(boottime_core::AclStatus {
-        state,
+        state: boottime_core::AclState::NotGranted,
         backup_exists: false,
-        message: Some("restored original event-log SDDL from backup".to_string()),
+        message: Some("revoked read-only event-log access for current user".to_string()),
     })
 }
 
@@ -1919,20 +1974,14 @@ try {
             observed_total,
         );
 
+        let params = crate::helpers::build_nsis_update_args(request.launched_from_gui);
         let com_hr =
             unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };
         let op = HSTRING::from("open");
         let file = HSTRING::from(asset_path.as_os_str());
-        let res = unsafe {
-            ShellExecuteW(
-                None,
-                &op,
-                &file,
-                PCWSTR::null(),
-                PCWSTR::null(),
-                SW_SHOWNORMAL,
-            )
-        };
+        let parameters = HSTRING::from(params);
+        let res =
+            unsafe { ShellExecuteW(None, &op, &file, &parameters, PCWSTR::null(), SW_SHOWNORMAL) };
         if com_hr.is_ok() {
             unsafe {
                 CoUninitialize();
@@ -1954,16 +2003,25 @@ try {
             observed_total,
         );
 
+        let message = if request.launched_from_gui {
+            format!(
+                "Verified {} and started one-click in-place update to v{}. BootTime will restart automatically.",
+                request.asset_name, request.release.version
+            )
+        } else {
+            format!(
+                "Verified {} and started silent in-place update to v{}.",
+                request.asset_name, request.release.version
+            )
+        };
+
         return Ok(UpdateApplyOutcome {
             applied_version: request.release.version.clone(),
             edition: request.edition,
             asset_name: request.asset_name.clone(),
             sha256: expected_hash,
             requires_restart: true,
-            message: format!(
-                "Verified {} and launched installer for v{}.",
-                request.asset_name, request.release.version
-            ),
+            message,
         });
     }
 

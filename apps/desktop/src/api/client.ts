@@ -8,12 +8,14 @@ import type {
   BootTimeClient,
   ChangeBaseline,
   CompareBootsArgs,
+  DashboardSnapshotDto,
   GetBootDetailArgs,
   GetSlowdownRankingArgs,
   LaunchTarget,
   ListBootsArgs,
   ListChangeHistoryArgs,
   ListStartupItemsArgs,
+  LoadProgressDto,
   McpConfigDto,
   ReleaseInfo,
   SlowdownRankingEntry,
@@ -52,6 +54,26 @@ function createTauriClient(): BootTimeClient {
 
   return {
     isDemo: false,
+    getCachedDashboard: () => call<DashboardSnapshotDto>('get_cached_dashboard'),
+    refreshLiveDashboard: async (onProgress?: (progress: LoadProgressDto) => void) => {
+      let unlisten: (() => void) | null = null;
+      try {
+        if (onProgress) {
+          const eventMod = await import('@tauri-apps/api/event');
+          unlisten = await eventMod.listen<LoadProgressDto>(
+            'boottime://load-progress',
+            (event) => {
+              onProgress(event.payload);
+            },
+          );
+        }
+        return await call<DashboardSnapshotDto>('refresh_live_dashboard');
+      } finally {
+        if (unlisten) {
+          unlisten();
+        }
+      }
+    },
     getBootOverview: () => call<BootOverviewDto>('get_boot_overview'),
     listBoots: (args?: ListBootsArgs) => call<BootRecord[]>('list_boots', args ? { ...args } : {}),
     getBootDetail: (args?: GetBootDetailArgs) =>

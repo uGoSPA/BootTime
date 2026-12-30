@@ -6,14 +6,17 @@ use boottime_core::{
     correlate_startup_inventory, diff_startup_inventories, rank_slowdowns,
     resolve_boot_startup_default, AclManager, AclState, AclStatus, AppIntegrationHost,
     BackgroundSettings, BootComparison, BootRecord, BootTelemetryHost, ChangeBaseline,
-    ControlCapability, CurrentBootInfo, ReadStatus, SlowdownItem, SlowdownRankingEntry,
-    StartupInventory, StartupInventoryHost,
+    ControlCapability, CurrentBootInfo, ReadStatus, ShellCoreSnapshot, SlowdownItem,
+    SlowdownRankingEntry, StartupInventory, StartupInventoryHost,
 };
 use boottime_storage::HistoryStore;
 use chrono::{DateTime, Duration, Utc};
 use serde_json::json;
 
-use crate::dto::{BootDetailDto, BootOverviewDto, HistoryExportDto, McpConfigDto, ToggleResultDto};
+use crate::dto::{
+    BootDetailDto, BootOverviewDto, DashboardSnapshotDto, HistoryExportDto, LoadProgressDto,
+    McpConfigDto, ToggleResultDto,
+};
 use crate::error::CommandError;
 use crate::post_boot::{build_background_settings, ensure_installed_icon_png, prefer_zh_language};
 
@@ -178,14 +181,303 @@ pub fn list_boots(
     Ok(store.list_boots(limit)?)
 }
 
+/// Pure live telemetry + startup + ACL bundle collected without holding the SQLite mutex.
+pub struct CollectedLiveDashboard {
+    pub current_boot: Option<CurrentBootInfo>,
+    pub boots: Vec<BootRecord>,
+    pub slowdown_status: ReadStatus,
+    pub slowdowns: Vec<SlowdownItem>,
+    pub shell_snapshot: ShellCoreSnapshot,
+    pub acl_status: AclStatus,
+    pub inventory: Option<StartupInventory>,
+}
+
+const DEFAULT_DASHBOARD_BOOTS_LIMIT: usize = 50;
+const DEFAULT_DASHBOARD_RANKING_BOOTS: usize = 12;
+const DEFAULT_DASHBOARD_RANKING_TOP: usize = 15;
+const DEFAULT_DASHBOARD_BASELINES_LIMIT: usize = 50;
+
+fn compute_ranking_from_store(
+    store: &HistoryStore,
+    boots: &[BootRecord],
+    startup_items: &[boottime_core::StartupItem],
+) -> Result<Vec<SlowdownRankingEntry>, CommandError> {
+    let sample_len = boots.len().min(DEFAULT_DASHBOARD_RANKING_BOOTS);
+    let mut all_slowdowns = Vec::new();
+    for boot in boots.iter().take(sample_len) {
+        all_slowdowns.extend(store.get_slowdowns(&boot.boot_id)?);
+    }
+    let mut ranked = rank_slowdowns(&all_slowdowns, sample_len, startup_items);
+    ranked.truncate(DEFAULT_DASHBOARD_RANKING_TOP);
+    Ok(ranked)
+}
+
+fn correlate_inventory_with_latest_boot(
+    inventory: &mut StartupInventory,
+    store: &HistoryStore,
+    latest_boot: Option<&BootRecord>,
+) {
+    let (attributed_commands, slowdowns) = if let Some(latest) = latest_boot {
+        let slow = store.get_slowdowns(&latest.boot_id).unwrap_or_default();
+        let cmds = store
+            .get_attribution(&latest.boot_id)
+            .ok()
+            .flatten()
+            .map(|attr| {
+                let mut all = attr.pre_desktop.commands;
+                all.extend(attr.post_desktop.commands);
+                all
+            })
+            .unwrap_or_default();
+        (cmds, slow)
+    } else {
+        (Vec::new(), Vec::new())
+    };
+    correlate_startup_inventory(inventory, &attributed_commands, &slowdowns);
+}
+
+/// Instant pure-SQLite dashboard snapshot (0 subprocesses, zero blocking Event Log/PowerShell calls).
+pub fn get_cached_dashboard(
+    store: &HistoryStore,
+    db_path: &str,
+) -> Result<DashboardSnapshotDto, CommandError> {
+    let boots = store.list_boots(DEFAULT_DASHBOARD_BOOTS_LIMIT)?;
+    let baselines = store.list_change_baselines(DEFAULT_DASHBOARD_BASELINES_LIMIT)?;
+    let stats = store.stats()?;
+    let inventory = store
+        .get_cached_startup_inventory()?
+        .or_else(|| store.latest_startup_snapshot().ok().flatten());
+    let acl = store.get_cached_acl_status()?.unwrap_or(AclStatus {
+        state: AclState::Unknown,
+        backup_exists: false,
+        message: None,
+    });
+    let latest_boot = boots.first().cloned();
+    let firmware_ms = latest_boot.as_ref().and_then(|b| b.firmware_ms);
+    let startup_items = inventory
+        .as_ref()
+        .map(|inv| inv.items.as_slice())
+        .unwrap_or(&[]);
+    let ranking = compute_ranking_from_store(store, &boots, startup_items)?;
+    let has_cached_data = stats.boot_count > 0 || inventory.is_some();
+
+    Ok(DashboardSnapshotDto {
+        from_cache: true,
+        has_cached_data,
+        overview: BootOverviewDto {
+            current_boot: None,
+            firmware_ms,
+            pending_current_boot: false,
+            acl,
+            stats,
+            latest_boot,
+            db_path: db_path.to_string(),
+        },
+        boots,
+        ranking,
+        baselines,
+        inventory,
+    })
+}
+
+/// Collects live boot telemetry, ACL status, and full (`include_advanced = true`) startup
+/// inventory in parallel **without** holding the SQLite mutex.
+pub fn collect_live_dashboard_with_progress(
+    telemetry: &(dyn BootTelemetryHost + Sync),
+    startup: &(dyn StartupInventoryHost + Sync),
+    acl: &(dyn AclManager + Sync),
+    on_progress: &mut dyn FnMut(LoadProgressDto),
+) -> CollectedLiveDashboard {
+    on_progress(LoadProgressDto {
+        stage: "opening_db".to_string(),
+        percent: 12,
+    });
+
+    let (current_boot, boots, slowdown_status, slowdowns, shell_snapshot, acl_status, inventory) =
+        std::thread::scope(|scope| {
+            let startup_handle = scope.spawn(|| startup.scan_startup_sources(true).ok());
+
+            on_progress(LoadProgressDto {
+                stage: "checking_access".to_string(),
+                percent: 25,
+            });
+            let acl_status = acl.check_acl_status().unwrap_or_else(|err| AclStatus {
+                state: AclState::Unknown,
+                backup_exists: false,
+                message: Some(err.to_string()),
+            });
+            let current_boot = telemetry.current_boot_info().ok();
+
+            on_progress(LoadProgressDto {
+                stage: "reading_telemetry".to_string(),
+                percent: 45,
+            });
+            let mut boots = telemetry
+                .read_boot_events(DEFAULT_DASHBOARD_BOOTS_LIMIT)
+                .items;
+            boots.sort_by_key(|b| std::cmp::Reverse(b.boot_start_utc));
+
+            let (slowdown_status, slowdowns, shell_snapshot) =
+                if let Some(oldest_start) = boots.iter().map(|b| b.boot_start_utc).min() {
+                    let slowdown_read = telemetry.read_slowdown_events(oldest_start);
+                    let shell_snapshot = telemetry.read_shell_core_snapshot(oldest_start);
+                    (slowdown_read.status, slowdown_read.items, shell_snapshot)
+                } else {
+                    (
+                        ReadStatus::Empty,
+                        Vec::new(),
+                        ShellCoreSnapshot::ok(None, Vec::new(), Vec::new()),
+                    )
+                };
+
+            on_progress(LoadProgressDto {
+                stage: "scanning_startup".to_string(),
+                percent: 75,
+            });
+            let inventory = startup_handle.join().ok().flatten();
+            (
+                current_boot,
+                boots,
+                slowdown_status,
+                slowdowns,
+                shell_snapshot,
+                acl_status,
+                inventory,
+            )
+        });
+
+    on_progress(LoadProgressDto {
+        stage: "correlating".to_string(),
+        percent: 90,
+    });
+
+    CollectedLiveDashboard {
+        current_boot,
+        boots,
+        slowdown_status,
+        slowdowns,
+        shell_snapshot,
+        acl_status,
+        inventory,
+    }
+}
+
+/// Persists a [`CollectedLiveDashboard`] into SQLite (without polluting `startup_snapshots`)
+/// and returns the refreshed [`DashboardSnapshotDto`].
+pub fn persist_and_build_live_dashboard(
+    collected: CollectedLiveDashboard,
+    store: &HistoryStore,
+    db_path: &str,
+) -> Result<DashboardSnapshotDto, CommandError> {
+    let CollectedLiveDashboard {
+        current_boot,
+        boots,
+        slowdown_status,
+        slowdowns,
+        shell_snapshot,
+        acl_status,
+        mut inventory,
+    } = collected;
+
+    let pending_current_boot = if boots.is_empty() {
+        let cached_latest = store.list_boots(1)?.into_iter().next();
+        is_current_boot_pending(current_boot.as_ref(), cached_latest.as_ref())
+    } else {
+        for boot in &boots {
+            store.upsert_boot(boot)?;
+        }
+        let pending = is_current_boot_pending(current_boot.as_ref(), boots.first());
+        let user_sid = current_boot
+            .as_ref()
+            .map(|c| c.current_user_sid.as_str())
+            .unwrap_or("");
+        for (i, boot) in boots.iter().enumerate() {
+            if slowdown_status == ReadStatus::Ok || !slowdowns.is_empty() {
+                let matching: Vec<SlowdownItem> = slowdowns
+                    .iter()
+                    .filter(|s| slowdown_matches_boot(s, boot))
+                    .cloned()
+                    .collect();
+                if !matching.is_empty() {
+                    store.upsert_slowdowns(&boot.boot_id, &matching)?;
+                }
+            }
+            let next_boot_utc = if i > 0 {
+                boots[i - 1].boot_start_utc
+            } else if pending {
+                current_boot
+                    .as_ref()
+                    .map(|c| c.last_boot_utc)
+                    .unwrap_or(DateTime::<Utc>::MAX_UTC)
+            } else {
+                DateTime::<Utc>::MAX_UTC
+            };
+            let attribution =
+                resolve_boot_startup_default(boot, next_boot_utc, &shell_snapshot, user_sid);
+            store.upsert_attribution(&boot.boot_id, &attribution)?;
+        }
+        pending
+    };
+
+    let _ = store.set_cached_acl_status(&acl_status);
+
+    let stored_boots = store.list_boots(DEFAULT_DASHBOARD_BOOTS_LIMIT)?;
+    let latest_boot = stored_boots.first().cloned();
+    if let Some(inv) = inventory.as_mut() {
+        correlate_inventory_with_latest_boot(inv, store, latest_boot.as_ref());
+        let _ = store.set_cached_startup_inventory(inv);
+    }
+
+    let baselines = store.list_change_baselines(DEFAULT_DASHBOARD_BASELINES_LIMIT)?;
+    let stats = store.stats()?;
+    let startup_items = inventory
+        .as_ref()
+        .map(|inv| inv.items.as_slice())
+        .unwrap_or(&[]);
+    let ranking = compute_ranking_from_store(store, &stored_boots, startup_items)?;
+    let firmware_ms = current_boot
+        .as_ref()
+        .and_then(|c| c.firmware_ms)
+        .or_else(|| latest_boot.as_ref().and_then(|b| b.firmware_ms));
+
+    Ok(DashboardSnapshotDto {
+        from_cache: false,
+        has_cached_data: true,
+        overview: BootOverviewDto {
+            current_boot,
+            firmware_ms,
+            pending_current_boot,
+            acl: acl_status,
+            stats,
+            latest_boot,
+            db_path: db_path.to_string(),
+        },
+        boots: stored_boots,
+        ranking,
+        baselines,
+        inventory,
+    })
+}
+
 /// IPC handler for `get_boot_detail`.
+///
+/// Reads directly from SQLite when the requested boot record is already archived, falling back to
+/// a telemetry sync only on a cache miss.
 pub fn get_boot_detail(
     telemetry: &dyn BootTelemetryHost,
     store: &HistoryStore,
     boot_id: Option<String>,
 ) -> Result<BootDetailDto, CommandError> {
-    let _ = sync_telemetry_into_store(telemetry, store, DEFAULT_OVERVIEW_SYNC_BOOTS)?;
-    let boot = match boot_id.as_deref().filter(|s| !s.trim().is_empty()) {
+    let trimmed_id = boot_id.as_deref().filter(|s| !s.trim().is_empty());
+    let has_cached = match trimmed_id {
+        Some(id) => store.get_boot(id)?.is_some(),
+        None => !store.list_boots(1)?.is_empty(),
+    };
+    if !has_cached {
+        let _ = sync_telemetry_into_store(telemetry, store, DEFAULT_OVERVIEW_SYNC_BOOTS)?;
+    }
+
+    let boot = match trimmed_id {
         Some(id) => store
             .get_boot(id)?
             .ok_or_else(|| CommandError::NotFound(format!("boot `{id}`")))?,
@@ -206,6 +498,9 @@ pub fn get_boot_detail(
 }
 
 /// IPC handler for `compare_boots`.
+///
+/// Reads directly from SQLite when the requested boot records are already archived, falling back
+/// to a telemetry sync only on a cache miss.
 pub fn compare_boots(
     telemetry: &dyn BootTelemetryHost,
     store: &HistoryStore,
@@ -214,11 +509,20 @@ pub fn compare_boots(
     baseline_id: Option<String>,
     window: Option<usize>,
 ) -> Result<BootComparison, CommandError> {
-    let _ = sync_telemetry_into_store(telemetry, store, DEFAULT_COMPARE_SYNC_BOOTS)?;
-
     let before_opt = before_boot_id.as_deref().filter(|s| !s.trim().is_empty());
     let after_opt = after_boot_id.as_deref().filter(|s| !s.trim().is_empty());
     let baseline_opt = baseline_id.as_deref().filter(|s| !s.trim().is_empty());
+
+    let needs_sync = match (baseline_opt, before_opt, after_opt) {
+        (Some(_), None, None) => store.list_boots(1)?.is_empty(),
+        (None, Some(before_id), Some(after_id)) => {
+            store.get_boot(before_id)?.is_none() || store.get_boot(after_id)?.is_none()
+        }
+        _ => false,
+    };
+    if needs_sync {
+        let _ = sync_telemetry_into_store(telemetry, store, DEFAULT_COMPARE_SYNC_BOOTS)?;
+    }
 
     match (baseline_opt, before_opt, after_opt) {
         (Some(base_id), None, None) => {
@@ -366,6 +670,9 @@ pub fn list_startup_items(
     };
 
     correlate_startup_inventory(&mut inventory, &attributed_commands, &slowdowns);
+    if include_advanced.unwrap_or(false) {
+        let _ = store.set_cached_startup_inventory(&inventory);
+    }
     Ok(inventory)
 }
 
@@ -439,6 +746,9 @@ pub fn toggle_startup_item(
     if let Ok(mut after_inventory) = startup.scan_startup_sources(true) {
         after_inventory.scanned_at_utc = changed_at_utc + Duration::milliseconds(1);
         let _ = store.save_startup_snapshot(&after_inventory);
+        let latest_boot = store.list_boots(1).ok().and_then(|b| b.into_iter().next());
+        correlate_inventory_with_latest_boot(&mut after_inventory, store, latest_boot.as_ref());
+        let _ = store.set_cached_startup_inventory(&after_inventory);
     }
 
     Ok(ToggleResultDto { outcome, baseline })
@@ -459,13 +769,17 @@ pub fn get_acl_status(acl: &dyn AclManager) -> Result<AclStatus, CommandError> {
 }
 
 /// IPC handler for `grant_acl`.
-pub fn grant_acl(acl: &dyn AclManager) -> Result<AclStatus, CommandError> {
-    Ok(acl.grant_read_only_acl()?)
+pub fn grant_acl(acl: &dyn AclManager, store: &HistoryStore) -> Result<AclStatus, CommandError> {
+    let status = acl.grant_read_only_acl()?;
+    let _ = store.set_cached_acl_status(&status);
+    Ok(status)
 }
 
 /// IPC handler for `restore_acl`.
-pub fn restore_acl(acl: &dyn AclManager) -> Result<AclStatus, CommandError> {
-    Ok(acl.restore_acl_from_backup()?)
+pub fn restore_acl(acl: &dyn AclManager, store: &HistoryStore) -> Result<AclStatus, CommandError> {
+    let status = acl.restore_acl_from_backup()?;
+    let _ = store.set_cached_acl_status(&status);
+    Ok(status)
 }
 
 /// IPC handler for `get_mcp_config`.
@@ -1036,9 +1350,21 @@ mod tests {
     #[test]
     fn acl_and_mcp_config_work_offline() {
         let (host, _, _) = make_host();
+        let store = HistoryStore::open_in_memory().unwrap();
         assert_eq!(get_acl_status(&host).unwrap().state, AclState::NotGranted);
-        assert_eq!(grant_acl(&host).unwrap().state, AclState::Granted);
-        assert_eq!(restore_acl(&host).unwrap().state, AclState::NotGranted);
+        assert_eq!(grant_acl(&host, &store).unwrap().state, AclState::Granted);
+        assert_eq!(
+            store.get_cached_acl_status().unwrap().unwrap().state,
+            AclState::Granted
+        );
+        assert_eq!(
+            restore_acl(&host, &store).unwrap().state,
+            AclState::NotGranted
+        );
+        assert_eq!(
+            store.get_cached_acl_status().unwrap().unwrap().state,
+            AclState::NotGranted
+        );
 
         let cfg = get_mcp_config(None).unwrap();
         assert_eq!(cfg.command, "boottime");
@@ -1287,5 +1613,56 @@ mod tests {
         let cancelled_host = InMemoryHost::new().with_relaunch_admin_error("UAC cancelled");
         let err = relaunch_as_admin(&cancelled_host, r"C:\Apps\BootTime.exe").unwrap_err();
         assert!(err.to_string().contains("UAC cancelled"));
+    }
+
+    #[test]
+    fn cached_and_live_dashboard_round_trip_without_polluting_snapshots() {
+        let store = HistoryStore::open_in_memory().unwrap();
+        let empty = get_cached_dashboard(&store, "test.db").unwrap();
+        assert!(empty.from_cache);
+        assert!(!empty.has_cached_data);
+        assert!(empty.boots.is_empty());
+
+        let b1 = sample_boot(8, 22_000, BootType::Cold);
+        let inv = StartupInventory {
+            scanned_at_utc: b1.recorded_at_utc,
+            include_advanced: true,
+            sources: Vec::new(),
+            items: Vec::new(),
+        };
+        let host = InMemoryHost::new()
+            .with_boot_events(BootEventRead::ok(vec![b1.clone()]))
+            .with_inventory(inv);
+
+        let mut stages = Vec::new();
+        let collected = collect_live_dashboard_with_progress(&host, &host, &host, &mut |p| {
+            stages.push(p.stage);
+        });
+        assert_eq!(
+            stages,
+            vec![
+                "opening_db",
+                "checking_access",
+                "reading_telemetry",
+                "scanning_startup",
+                "correlating"
+            ]
+        );
+
+        let live = persist_and_build_live_dashboard(collected, &store, "test.db").unwrap();
+        assert!(!live.from_cache);
+        assert!(live.has_cached_data);
+        assert_eq!(live.boots.len(), 1);
+        assert_eq!(live.overview.stats.snapshot_count, 0);
+        assert!(live.inventory.as_ref().is_some_and(|i| i.include_advanced));
+
+        let cached = get_cached_dashboard(&store, "test.db").unwrap();
+        assert!(cached.from_cache);
+        assert!(cached.has_cached_data);
+        assert_eq!(cached.boots.len(), 1);
+        assert!(cached
+            .inventory
+            .as_ref()
+            .is_some_and(|i| i.include_advanced));
     }
 }
