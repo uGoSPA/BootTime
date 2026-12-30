@@ -17,15 +17,17 @@ permissions:
 jobs:
   build:
     name: Build (${{ matrix.arch }})
-    runs-on: windows-latest
+    runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - target: x86_64-pc-windows-msvc
             arch: x64
+            runner: windows-latest
           - target: aarch64-pc-windows-msvc
             arch: arm64
+            runner: windows-11-arm
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -222,11 +224,29 @@ jobs:
           path: artifacts/*
           if-no-files-found: error
 
+      - name: Resolve release metadata
+        id: relmeta
+        if: github.ref_type == 'tag' || inputs.version != ''
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+        run: |
+          if [ "$REF_TYPE" = "tag" ]; then
+            tag="$REF_NAME"
+          else
+            tag="$INPUT_VERSION"
+          fi
+          ver="${tag#v}"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "name=BootTime $ver" >> "$GITHUB_OUTPUT"
+
       - name: Publish GitHub Release
         if: github.ref_type == 'tag' || inputs.version != ''
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || inputs.version }}
+          tag_name: ${{ steps.relmeta.outputs.tag }}
+          name: ${{ steps.relmeta.outputs.name }}
           generate_release_notes: true
           files: |
             artifacts/*

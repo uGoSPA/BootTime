@@ -3,6 +3,7 @@ import { getBootTimeClient } from './api/client';
 import { Layout, type NavPage } from './components/Layout';
 import { ToastStack, type ToastMessage } from './components/ui/Badges';
 import { detectInitialLang, persistLang, t, type Lang } from './i18n';
+import { AboutPage } from './pages/AboutPage';
 import { OverviewPage } from './pages/OverviewPage';
 import { SettingsAiPage } from './pages/SettingsAiPage';
 import { StartupManagerPage } from './pages/StartupManagerPage';
@@ -85,9 +86,9 @@ export function App() {
     return () => media.removeEventListener?.('change', handler);
   }, [theme]);
 
-  // Argus-style Ctrl+1..4 keyboard navigation
+  // Argus-style Ctrl+1..5 keyboard navigation
   useEffect(() => {
-    const pageOrder: NavPage[] = ['overview', 'waterfall', 'startup', 'settings'];
+    const pageOrder: NavPage[] = ['overview', 'waterfall', 'startup', 'settings', 'about'];
     const onKeyDown = (event: KeyboardEvent) => {
       if (!event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
       const target = event.target as HTMLElement | null;
@@ -373,14 +374,13 @@ export function App() {
       activePage={activePage}
       onNavigate={setActivePage}
       lang={lang}
-      onLangChange={handleLangChange}
-      theme={theme}
-      onThemeChange={setTheme}
       isDemo={client.isDemo}
       onRefresh={() => void loadCoreData(true)}
       refreshing={refreshing}
     >
-      {loading && !overview ? (
+      {activePage === 'about' ? (
+        <AboutPage lang={lang} />
+      ) : loading && !overview ? (
         <div className="flex min-h-[60vh] items-center justify-center text-[13px] text-[var(--win-ink-2)]">
           {t(lang, 'loading')}
         </div>

@@ -52,7 +52,7 @@ BootTime reads Windows' built-in event logs on demand, archives boot history int
 </tr>
 <tr>
 <td width="50%" valign="top"><b>Tiered Startup Manager</b><br>Default view focuses on 5 high-signal sources (<code>Run / RunOnce / Policies</code>, Startup Folders, MSIX <code>StartupTask</code>, non-system Scheduled Tasks, and third-party Auto/Delayed Services). Toggle one switch to inspect system entries and advanced autoruns.</td>
-<td width="50%" valign="top"><b>Desktop GUI + Native CLI</b><br>Dual binaries share one Rust core: <code>BootTime.exe</code> (Fluent WinUI 3 style, Light/Dark/System, <code>en-US</code>/<code>zh-CN</code>, <code>Ctrl+1</code>–<code>4</code>) and <code>boottime.exe</code> (clean pipes and zero console flash).</td>
+<td width="50%" valign="top"><b>Desktop GUI + Native CLI</b><br>Dual binaries share one Rust core: <code>BootTime.exe</code> (Fluent WinUI 3 style, Light/Dark/System, <code>en-US</code>/<code>zh-CN</code>, <code>Ctrl+1</code>–<code>5</code>) and <code>boottime.exe</code> (clean pipes and zero console flash).</td>
 </tr>
 <tr>
 <td width="50%" valign="top"><b>Read-Only AI Access (MCP)</b><br><code>boottime --mcp</code> serves 7 strictly read-only JSON-RPC 2.0 tools over stdio with automatic path/argument redaction (<code>%USERPROFILE%</code>, <code>%LOCALAPPDATA%</code>, <code>&lt;user&gt;</code>, <code>&lt;host&gt;</code>, <code>&lt;args redacted&gt;</code>) and companion <a href="skills/boottime/SKILL.md">Agent Skill</a>.</td>

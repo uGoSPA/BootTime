@@ -2,25 +2,20 @@ import React from 'react';
 import {
   Activity,
   BarChart3,
+  Info,
   Layers,
-  Monitor,
-  Moon,
   RefreshCw,
   Settings2,
-  Sun,
 } from 'lucide-react';
+import logoUrl from '../assets/boottime.svg?inline';
 import { t, type Lang } from '../i18n';
-import type { ThemePreference } from '../utils/theme';
 
-export type NavPage = 'overview' | 'waterfall' | 'startup' | 'settings';
+export type NavPage = 'overview' | 'waterfall' | 'startup' | 'settings' | 'about';
 
 interface LayoutProps {
   activePage: NavPage;
   onNavigate: (page: NavPage) => void;
   lang: Lang;
-  onLangChange: (lang: Lang) => void;
-  theme: ThemePreference;
-  onThemeChange: (theme: ThemePreference) => void;
   isDemo: boolean;
   onRefresh?: () => void;
   refreshing?: boolean;
@@ -31,15 +26,12 @@ export function Layout({
   activePage,
   onNavigate,
   lang,
-  onLangChange,
-  theme,
-  onThemeChange,
   isDemo,
   onRefresh,
   refreshing,
   children,
 }: LayoutProps) {
-  const navItems: Array<{
+  const mainNavItems: Array<{
     id: NavPage;
     label: string;
     shortcut: string;
@@ -48,18 +40,55 @@ export function Layout({
     { id: 'overview', label: t(lang, 'navOverview'), shortcut: 'Ctrl+1', icon: BarChart3 },
     { id: 'waterfall', label: t(lang, 'navWaterfall'), shortcut: 'Ctrl+2', icon: Activity },
     { id: 'startup', label: t(lang, 'navStartup'), shortcut: 'Ctrl+3', icon: Layers },
-    { id: 'settings', label: t(lang, 'navSettings'), shortcut: 'Ctrl+4', icon: Settings2 },
   ];
 
-  const themeOptions: Array<{
-    value: ThemePreference;
-    icon: React.ComponentType<{ className?: string }>;
+  const footerNavItems: Array<{
+    id: NavPage;
     label: string;
+    shortcut: string;
+    icon: React.ComponentType<{ className?: string }>;
   }> = [
-    { value: 'system', icon: Monitor, label: t(lang, 'themeSystem') },
-    { value: 'light', icon: Sun, label: t(lang, 'themeLight') },
-    { value: 'dark', icon: Moon, label: t(lang, 'themeDark') },
+    { id: 'settings', label: t(lang, 'navSettings'), shortcut: 'Ctrl+4', icon: Settings2 },
+    { id: 'about', label: t(lang, 'navAbout'), shortcut: 'Ctrl+5', icon: Info },
   ];
+
+  const renderNavButton = (
+    item: {
+      id: NavPage;
+      label: string;
+      shortcut: string;
+      icon: React.ComponentType<{ className?: string }>;
+    },
+    extraClassName = '',
+  ) => {
+    const Icon = item.icon;
+    const active = activePage === item.id;
+    return (
+      <button
+        key={item.id}
+        type="button"
+        title={`${item.label} (${item.shortcut})`}
+        onClick={() => onNavigate(item.id)}
+        aria-current={active ? 'page' : undefined}
+        className={`win-nav-item flex w-full shrink-0 items-center gap-2.5 px-3 py-[7px] text-left text-[13px] md:w-full ${
+          active ? 'win-nav-active font-medium' : 'font-normal'
+        } ${extraClassName}`}
+      >
+        {active && (
+          <span
+            aria-hidden="true"
+            className="hidden h-4 w-[3px] rounded-full bg-[var(--win-accent)] md:block md:absolute md:left-0.5 md:top-1/2 md:-translate-y-1/2"
+          />
+        )}
+        <Icon
+          className={`h-4 w-4 shrink-0 ${
+            active ? 'text-[var(--win-accent)]' : 'text-[var(--win-ink-2)]'
+          }`}
+        />
+        <span className="truncate">{item.label}</span>
+      </button>
+    );
+  };
 
   return (
     <div className="flex min-h-screen flex-col bg-[var(--win-mica)] text-[var(--win-ink)] md:flex-row">
@@ -68,7 +97,7 @@ export function Layout({
         <div className="flex items-center justify-between px-4 pt-4 pb-3 md:block">
           <div className="flex items-center gap-2.5">
             <img
-              src="/boottime.svg"
+              src={logoUrl}
               alt="BootTime"
               className="h-7 w-7 shrink-0 select-none"
             />
@@ -98,84 +127,31 @@ export function Layout({
           )}
         </div>
 
+        {/* Primary Navigation */}
         <nav className="flex gap-1 overflow-x-auto px-2.5 pb-2.5 md:flex-1 md:flex-col md:overflow-visible md:pb-0">
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const active = activePage === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                title={`${item.label} (${item.shortcut})`}
-                onClick={() => onNavigate(item.id)}
-                aria-current={active ? 'page' : undefined}
-                className={`win-nav-item flex shrink-0 items-center gap-2.5 px-3 py-[7px] text-left text-[13px] ${
-                  active ? 'win-nav-active font-medium' : 'font-normal'
-                }`}
-              >
-                {/* Signature Windows 11 3px active vertical pill indicator */}
-                {active && (
-                  <span
-                    aria-hidden="true"
-                    className="hidden h-4 w-[3px] rounded-full bg-[var(--win-accent)] md:block md:absolute md:left-0.5 md:top-1/2 md:-translate-y-1/2"
-                  />
-                )}
-                <Icon
-                  className={`h-4 w-4 shrink-0 ${
-                    active ? 'text-[var(--win-accent)]' : 'text-[var(--win-ink-2)]'
-                  }`}
-                />
-                <span className="truncate">{item.label}</span>
-              </button>
-            );
-          })}
+          {mainNavItems.map((item) => renderNavButton(item, 'w-auto'))}
+          {/* On narrow screens (< md), expose Settings and About in the horizontal nav */}
+          {footerNavItems.map((item) => renderNavButton(item, 'w-auto md:hidden'))}
         </nav>
 
-        <div className="hidden space-y-2 border-t border-[var(--win-stroke)] p-2.5 md:block">
-          <div className="flex items-center justify-between gap-2">
-            <div className="win-segmented inline-flex">
-              {themeOptions.map((opt) => {
-                const Icon = opt.icon;
-                const selected = theme === opt.value;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => onThemeChange(opt.value)}
-                    title={opt.label}
-                    aria-label={opt.label}
-                    className={`rounded-[4px] p-1.5 transition ${
-                      selected
-                        ? 'win-segmented-active'
-                        : 'text-[var(--win-ink-2)] hover:text-[var(--win-ink)]'
-                    }`}
-                  >
-                    <Icon className="h-3.5 w-3.5" />
-                  </button>
-                );
-              })}
-            </div>
-
-            <button
-              type="button"
-              onClick={() => onLangChange(lang === 'zh-CN' ? 'en-US' : 'zh-CN')}
-              className="win-control px-2.5 py-1 text-[12px] font-medium"
-            >
-              {lang === 'zh-CN' ? 'EN' : '中文'}
-            </button>
-          </div>
-
+        {/* Bottom-left Sidebar Footer: Refresh, Settings, and About ONLY */}
+        <div className="hidden space-y-1 border-t border-[var(--win-stroke)] px-2.5 py-2.5 md:block">
           {onRefresh && (
             <button
               type="button"
               onClick={onRefresh}
               disabled={refreshing}
-              className="win-control flex w-full items-center justify-center gap-1.5 px-3 py-1.5 text-[12px] font-medium disabled:opacity-60"
+              className="win-nav-item flex w-full items-center gap-2.5 px-3 py-[7px] text-left text-[13px] font-normal disabled:opacity-55"
             >
-              <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-              {t(lang, 'refresh')}
+              <RefreshCw
+                className={`h-4 w-4 shrink-0 text-[var(--win-ink-2)] ${
+                  refreshing ? 'animate-spin' : ''
+                }`}
+              />
+              <span className="truncate">{t(lang, 'refresh')}</span>
             </button>
           )}
+          {footerNavItems.map((item) => renderNavButton(item))}
         </div>
       </aside>
 

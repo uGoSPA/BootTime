@@ -52,7 +52,7 @@ BootTime 按需读取 Windows 内置事件日志并归档至本地 SQLite 数据
 </tr>
 <tr>
 <td width="50%" valign="top"><b>分层启动项管理</b><br>默认聚焦 5 大高相关来源（<code>Run / RunOnce / Policies</code>、启动文件夹、MSIX <code>StartupTask</code>、非系统计划任务、第三方自启/延迟启动服务），一键展开系统条目与高级自启点。</td>
-<td width="50%" valign="top"><b>桌面端 + 原生 CLI 双入口</b><br>共享同一套 Rust 核心：<code>BootTime.exe</code>（Windows 11 Fluent 风格、浅/深/跟随系统、中英双语、<code>Ctrl+1</code>–<code>4</code>）与 <code>boottime.exe</code>（管道干净、无黑窗闪烁）。</td>
+<td width="50%" valign="top"><b>桌面端 + 原生 CLI 双入口</b><br>共享同一套 Rust 核心：<code>BootTime.exe</code>（Windows 11 Fluent 风格、浅/深/跟随系统、中英双语、<code>Ctrl+1</code>–<code>5</code>）与 <code>boottime.exe</code>（管道干净、无黑窗闪烁）。</td>
 </tr>
 <tr>
 <td width="50%" valign="top"><b>只读 AI 访问（MCP）</b><br><code>boottime --mcp</code> 通过 stdio 提供 7 个严格只读工具，自动执行路径与参数脱敏（<code>%USERPROFILE%</code>、<code>%LOCALAPPDATA%</code>、<code>&lt;user&gt;</code>、<code>&lt;host&gt;</code>、<code>&lt;args redacted&gt;</code>），附带 <a href="skills/boottime/SKILL.md">Agent Skill</a>。</td>

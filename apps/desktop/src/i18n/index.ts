@@ -315,6 +315,31 @@ const enUS = {
   colChangedAt: 'Timestamp',
   colTransition: 'Change',
   colNote: 'Note',
+
+  // About page
+  navAbout: 'About',
+  aboutTitle: 'About BootTime',
+  aboutSubtitle: 'Windows boot-time analyzer, tiered startup manager, and A/B comparator.',
+  aboutVersionLabel: 'Version',
+  aboutRepoBtn: 'GitHub Repository',
+  aboutReleasesBtn: 'Releases',
+  aboutIssuesBtn: 'Report Issue',
+  aboutTechTitle: 'Architecture & Runtime',
+  aboutEngineLabel: 'Core Engine',
+  aboutEngineValue: 'Rust workspace + WAL-mode SQLite local history',
+  aboutUiLabel: 'Desktop Shell',
+  aboutUiValue: 'Tauri v2 + React 19 (Windows 11 Fluent styling)',
+  aboutCliLabel: 'CLI & MCP',
+  aboutCliValue: 'boottime.exe (--mcp read-only stdio server, 7 tools)',
+  aboutFootprintLabel: 'Background Footprint',
+  aboutFootprintValue: 'Zero resident daemon or tray service',
+  aboutShortcutsTitle: 'Keyboard Shortcuts',
+  aboutSafetyTitle: 'Privacy & Uninstall Guarantee',
+  aboutPrivacyBody:
+    'Boot records, slowdowns, startup snapshots, and Change Baselines stay in a local SQLite database with zero telemetry. MCP automatically redacts user/host paths and command arguments. Uninstalling BootTime NEVER re-enables Windows startup items you previously disabled.',
+  aboutLicenseTitle: 'License',
+  aboutLicenseBody:
+    'MIT + NO CLAUDE License (MITNC-1.0) © 2026 Jiaze Xiao. Custom license excluding Anthropic, PBC and its affiliates from the license grant.',
 };
 
 export type TranslationKeys = keyof typeof enUS;
@@ -630,6 +655,31 @@ const zhCN: Record<TranslationKeys, string> = {
   colChangedAt: '变更时间',
   colTransition: '状态变更',
   colNote: '备注',
+
+  // About page
+  navAbout: '关于',
+  aboutTitle: '关于 BootTime',
+  aboutSubtitle: 'Windows 开机耗时分析、分层启动项管理与优化前后对比工具。',
+  aboutVersionLabel: '版本',
+  aboutRepoBtn: 'GitHub 仓库',
+  aboutReleasesBtn: '版本发布',
+  aboutIssuesBtn: '反馈问题',
+  aboutTechTitle: '架构与运行环境',
+  aboutEngineLabel: '核心引擎',
+  aboutEngineValue: 'Rust 工作区 + WAL 模式本地 SQLite 历史库',
+  aboutUiLabel: '桌面端框架',
+  aboutUiValue: 'Tauri v2 + React 19（Windows 11 Fluent 风格）',
+  aboutCliLabel: 'CLI 与 MCP',
+  aboutCliValue: 'boottime.exe（--mcp 严格只读 stdio 服务，7 个工具）',
+  aboutFootprintLabel: '后台占用',
+  aboutFootprintValue: '零后台常驻进程、零常驻托盘',
+  aboutShortcutsTitle: '快捷键',
+  aboutSafetyTitle: '隐私与卸载承诺',
+  aboutPrivacyBody:
+    '所有开机记录、拖慢项、启动项快照与变更基线均仅保存在本地 SQLite 数据库中，无任何遥测上报；MCP 自动脱敏用户/主机路径与命令行参数。卸载 BootTime 绝不会重新启用你此前主动禁用的 Windows 启动项。',
+  aboutLicenseTitle: '许可证',
+  aboutLicenseBody:
+    'MIT + NO CLAUDE License (MITNC-1.0) © 2026 Jiaze Xiao。自定义协议，明确排除 Anthropic, PBC 及其关联方获取授权。',
 };
 
 export const translations: Record<Lang, Record<TranslationKeys, string>> = {

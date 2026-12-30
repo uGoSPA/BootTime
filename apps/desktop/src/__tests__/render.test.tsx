@@ -1,6 +1,8 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { createMockClient } from '../api/mockClient';
+import { Layout } from '../components/Layout';
+import { AboutPage } from '../pages/AboutPage';
 import { OverviewPage } from '../pages/OverviewPage';
 import { SettingsAiPage } from '../pages/SettingsAiPage';
 import { StartupManagerPage } from '../pages/StartupManagerPage';
@@ -179,5 +181,40 @@ describe('SSR rendering of all 4 core pages', () => {
     for (const tool of mcpConfig.tools) {
       expect(html).toContain(tool);
     }
+  });
+
+  it('renders AboutPage in en-US and zh-CN with version, shortcuts, and MITNC-1.0 license', () => {
+    const enHtml = renderToStaticMarkup(<AboutPage lang="en-US" />);
+    expect(enHtml).toContain('3.2.0');
+    expect(enHtml).toContain('MITNC-1.0');
+    expect(enHtml).toContain('Ctrl+5');
+    expect(enHtml).toContain('https://github.com/uGoSPA/BootTime');
+
+    const zhHtml = renderToStaticMarkup(<AboutPage lang="zh-CN" />);
+    expect(zhHtml).toContain('关于 BootTime');
+    expect(zhHtml).toContain('3.2.0');
+    expect(zhHtml).toContain('MITNC-1.0');
+    expect(zhHtml).toContain('Ctrl+5');
+  });
+
+  it('renders Layout sidebar footer with only Refresh, Settings, and About (no theme/language)', () => {
+    const html = renderToStaticMarkup(
+      <Layout
+        activePage="overview"
+        onNavigate={noop}
+        lang="en-US"
+        isDemo={true}
+        onRefresh={noop}
+      >
+        <div>content</div>
+      </Layout>,
+    );
+
+    expect(html).toContain('Refresh');
+    expect(html).toContain('Settings &amp; AI');
+    expect(html).toContain('About');
+    expect(html).not.toContain('aria-label="Light"');
+    expect(html).not.toContain('aria-label="Dark"');
+    expect(html).not.toContain('>中文<');
   });
 });
