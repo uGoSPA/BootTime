@@ -768,11 +768,12 @@ pub fn check_for_updates(
     ))
 }
 
-/// IPC handler for `apply_update`.
-pub fn apply_update(
+/// IPC handler for `apply_update` streaming real-time progress snapshots to `on_progress`.
+pub fn apply_update_with_progress(
     updater: &dyn boottime_core::UpdateHost,
     exe_path: &Path,
     release: boottime_core::ReleaseInfo,
+    on_progress: &mut dyn FnMut(boottime_core::UpdateProgress),
 ) -> Result<boottime_core::UpdateApplyOutcome, CommandError> {
     let (edition, target_dir) = boottime_core::detect_install_edition_from_paths(exe_path, true);
     let request = boottime_core::build_update_apply_request(
@@ -783,7 +784,7 @@ pub fn apply_update(
         std::process::id(),
         true,
     )?;
-    Ok(updater.apply_update(&request)?)
+    Ok(updater.apply_update_with_progress(&request, on_progress)?)
 }
 
 /// IPC handler for `open_external_url`.
@@ -1197,10 +1198,24 @@ mod tests {
         let off = set_auto_check_updates(&store, "3.4.0", &gui_exe, false).unwrap();
         assert!(!off.auto_check_updates);
 
-        let outcome = apply_update(&host, &gui_exe, release).unwrap();
+        let mut stages = Vec::new();
+        let outcome = apply_update_with_progress(&host, &gui_exe, release, &mut |p| {
+            stages.push(p.stage);
+        })
+        .unwrap();
         assert!(outcome.requires_restart);
         assert_eq!(outcome.applied_version, "3.5.0");
         assert_eq!(host.applied_updates().len(), 1);
+        assert_eq!(
+            stages.first(),
+            Some(&boottime_core::UpdateProgressStage::Preparing)
+        );
+        assert_eq!(
+            stages.last(),
+            Some(&boottime_core::UpdateProgressStage::Completed)
+        );
+        assert!(stages.contains(&boottime_core::UpdateProgressStage::DownloadingAsset));
+        assert!(stages.contains(&boottime_core::UpdateProgressStage::Launching));
 
         assert!(open_external_url(
             &host,

@@ -149,6 +149,29 @@ pub struct UpdateApplyOutcome {
     pub message: String,
 }
 
+/// Ordered stages reported during an in-app update download and install handoff.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UpdateProgressStage {
+    Preparing,
+    DownloadingChecksums,
+    DownloadingAsset,
+    VerifyingChecksum,
+    Extracting,
+    Launching,
+    Completed,
+}
+
+/// Real-time progress snapshot emitted during [`crate::UpdateHost::apply_update_with_progress`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UpdateProgress {
+    pub stage: UpdateProgressStage,
+    pub percent: Option<u8>,
+    pub downloaded_bytes: u64,
+    pub total_bytes: Option<u64>,
+    pub asset_name: String,
+}
+
 /// Trims whitespace and removes a single leading `v` or `V` prefix.
 pub fn normalize_version(raw: &str) -> String {
     let trimmed = raw.trim();
@@ -533,4 +556,276 @@ pub fn is_allowed_external_url(url: &str) -> bool {
         return rest.starts_with('/') || rest.starts_with('?') || rest.starts_with('#');
     }
     false
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum NoteSectionKind {
+    Preamble,
+    Meta,
+    Chinese,
+    English,
+}
+
+#[derive(Debug, Clone)]
+struct NoteSection {
+    kind: NoteSectionKind,
+    heading_line: Option<String>,
+    heading_title: Option<String>,
+    body: String,
+}
+
+fn parse_markdown_heading(line: &str) -> Option<(usize, &str)> {
+    let trimmed = line.trim_start();
+    let level = trimmed.bytes().take_while(|&b| b == b'#').count();
+    if level == 0 || level > 6 {
+        return None;
+    }
+    let rest = &trimmed[level..];
+    if !rest.starts_with(char::is_whitespace) {
+        return None;
+    }
+    Some((level, rest.trim()))
+}
+
+fn is_changelog_footer_line(line: &str) -> bool {
+    let lower = line.trim().to_ascii_lowercase();
+    lower.starts_with("**full changelog**:") || lower.starts_with("full changelog:")
+}
+
+fn strip_changelog_footer(body: &str) -> String {
+    let lines: Vec<&str> = body.lines().collect();
+    let filtered: Vec<&str> = lines
+        .iter()
+        .copied()
+        .filter(|line| !is_changelog_footer_line(line))
+        .collect();
+    let joined = filtered.join("\n").trim().to_string();
+    if !joined.is_empty() {
+        joined
+    } else {
+        body.trim().to_string()
+    }
+}
+
+fn classify_note_heading(title: &str) -> NoteSectionKind {
+    let trimmed = title.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    let is_meta = [
+        "assets",
+        "verification",
+        "checksum",
+        "checksums",
+        "sha256",
+        "downloads",
+        "artifacts",
+        "download",
+        "files",
+    ]
+    .iter()
+    .any(|kw| lower == *kw || lower.starts_with(&format!("{kw} ")))
+        || trimmed.contains("发布产物")
+        || trimmed.contains("校验")
+        || trimmed.contains("下载文件")
+        || trimmed == "产物"
+        || trimmed == "下载";
+    if is_meta {
+        return NoteSectionKind::Meta;
+    }
+
+    let has_cjk = trimmed
+        .chars()
+        .any(|ch| ('\u{4E00}'..='\u{9FFF}').contains(&ch));
+    let is_zh = has_cjk
+        || lower.contains("chinese")
+        || lower.contains("zh-cn")
+        || lower.contains("zh_cn")
+        || lower.contains("(zh)")
+        || lower == "zh";
+    if is_zh {
+        NoteSectionKind::Chinese
+    } else {
+        NoteSectionKind::English
+    }
+}
+
+fn strip_lang_qualifiers(title: &str) -> String {
+    let mut out = title.trim().to_string();
+    for marker in [
+        "(中文)",
+        "（中文）",
+        "(zh)",
+        "(zh-cn)",
+        "(zh_cn)",
+        "（zh）",
+        "(en)",
+        "(en-us)",
+        "(english)",
+        "（英文）",
+    ] {
+        let lower = out.to_ascii_lowercase();
+        let marker_lower = marker.to_ascii_lowercase();
+        if let Some(pos) = lower.find(&marker_lower) {
+            let end = pos + marker.len();
+            if end <= out.len() && out.is_char_boundary(pos) && out.is_char_boundary(end) {
+                out.replace_range(pos..end, "");
+            }
+        }
+    }
+    out.trim().to_string()
+}
+
+fn is_generic_wrapper_heading(title: &str) -> bool {
+    let cleaned = strip_lang_qualifiers(title).to_ascii_lowercase();
+    matches!(
+        cleaned.as_str(),
+        "highlights"
+            | "what's new"
+            | "whats new"
+            | "release notes"
+            | "english"
+            | "chinese"
+            | "中文说明"
+            | "更新说明"
+            | "更新内容"
+            | "更新日志"
+            | "中文"
+            | "说明"
+            | "亮点"
+            | "新特性"
+            | "主要更新"
+    )
+}
+
+fn format_note_sections(sections: &[&NoteSection]) -> String {
+    if sections.len() == 1 {
+        let sec = sections[0];
+        let body = sec.body.trim();
+        let strip_heading = match sec.heading_title.as_deref() {
+            None => true,
+            Some(title) => is_generic_wrapper_heading(title),
+        };
+        if strip_heading {
+            return body.to_string();
+        }
+    }
+
+    sections
+        .iter()
+        .map(|sec| {
+            let body = sec.body.trim();
+            match &sec.heading_line {
+                Some(h) if !body.is_empty() => format!("{h}\n{body}"),
+                Some(h) => h.clone(),
+                None => body.to_string(),
+            }
+        })
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
+/// Filters GitHub Release markdown to display only the selected language (`zh-CN` when `is_zh` is
+/// `true`, otherwise English), omitting boilerplate metadata sections such as `Assets` and
+/// `Verification` and trailing `Full Changelog` links when language-specific notes are present.
+pub fn select_localized_release_notes(markdown: &str, is_zh: bool) -> String {
+    let normalized = markdown.replace("\r\n", "\n");
+    let trimmed = normalized.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+
+    let has_top_level_heading = trimmed
+        .lines()
+        .any(|line| matches!(parse_markdown_heading(line), Some((1 | 2, _))));
+    let max_split_level = if has_top_level_heading { 2 } else { 3 };
+
+    let mut sections: Vec<NoteSection> = Vec::new();
+    let mut cur_kind = NoteSectionKind::Preamble;
+    let mut cur_heading_line: Option<String> = None;
+    let mut cur_heading_title: Option<String> = None;
+    let mut cur_lines: Vec<&str> = Vec::new();
+
+    let flush = |sections: &mut Vec<NoteSection>,
+                 kind: NoteSectionKind,
+                 heading_line: Option<String>,
+                 heading_title: Option<String>,
+                 lines: &mut Vec<&str>| {
+        let raw_body = lines.join("\n");
+        lines.clear();
+        let body = strip_changelog_footer(&raw_body);
+        if !body.is_empty() {
+            sections.push(NoteSection {
+                kind,
+                heading_line,
+                heading_title,
+                body,
+            });
+        }
+    };
+
+    for line in trimmed.lines() {
+        if let Some((level, title)) = parse_markdown_heading(line) {
+            if level <= max_split_level {
+                flush(
+                    &mut sections,
+                    cur_kind,
+                    cur_heading_line.take(),
+                    cur_heading_title.take(),
+                    &mut cur_lines,
+                );
+                cur_kind = classify_note_heading(title);
+                cur_heading_line = Some(line.trim().to_string());
+                cur_heading_title = Some(title.to_string());
+                continue;
+            }
+        }
+        cur_lines.push(line);
+    }
+    flush(
+        &mut sections,
+        cur_kind,
+        cur_heading_line,
+        cur_heading_title,
+        &mut cur_lines,
+    );
+
+    if sections.is_empty() {
+        return String::new();
+    }
+
+    let zh_sections: Vec<&NoteSection> = sections
+        .iter()
+        .filter(|s| s.kind == NoteSectionKind::Chinese)
+        .collect();
+    let en_sections: Vec<&NoteSection> = sections
+        .iter()
+        .filter(|s| s.kind == NoteSectionKind::English)
+        .collect();
+    let preamble: Vec<&NoteSection> = sections
+        .iter()
+        .filter(|s| s.kind == NoteSectionKind::Preamble)
+        .collect();
+    let all_sections: Vec<&NoteSection> = sections.iter().collect();
+
+    let chosen: &[&NoteSection] = if is_zh {
+        if !zh_sections.is_empty() {
+            &zh_sections
+        } else if !en_sections.is_empty() {
+            &en_sections
+        } else if !preamble.is_empty() {
+            &preamble
+        } else {
+            &all_sections
+        }
+    } else if !en_sections.is_empty() {
+        &en_sections
+    } else if !preamble.is_empty() {
+        &preamble
+    } else if !zh_sections.is_empty() {
+        &zh_sections
+    } else {
+        &all_sections
+    };
+
+    format_note_sections(chosen)
 }

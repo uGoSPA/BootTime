@@ -107,6 +107,20 @@ $__btMain = {
         return $uniqueHashes[0]
     }
 
+    function Get-FileSha256Hex {
+        param([Parameter(Mandatory = $true)][string]$LiteralPath)
+
+        $sha = [System.Security.Cryptography.SHA256]::Create()
+        $stream = [System.IO.File]::OpenRead($LiteralPath)
+        try {
+            $bytes = $sha.ComputeHash($stream)
+            return ([System.BitConverter]::ToString($bytes)).Replace('-', '').ToLowerInvariant()
+        } finally {
+            $stream.Close()
+            $sha.Dispose()
+        }
+    }
+
     function Add-UserPathEntry {
         param([Parameter(Mandatory = $true)][string]$Directory)
 
@@ -264,7 +278,7 @@ $__btMain = {
 
         Write-Host "Verifying SHA-256 checksum for $assetName..."
         $expectedHash = Get-ExpectedSha256 -SumsPath $sumsPath -AssetName $assetName
-        $actualHash = (Get-FileHash -LiteralPath $assetPath -Algorithm SHA256).Hash.ToLowerInvariant()
+        $actualHash = Get-FileSha256Hex -LiteralPath $assetPath
         if ($actualHash -ne $expectedHash) {
             throw "Fail-closed: SHA-256 mismatch for '$assetName'. Expected: $expectedHash, Actual: $actualHash"
         }
@@ -285,9 +299,12 @@ $__btMain = {
             $installDir = Join-Path $env:LOCALAPPDATA 'BootTime\bin'
             $extractDir = Join-Path $tempDir 'extracted'
             New-Item -ItemType Directory -Force -Path $installDir | Out-Null
-            New-Item -ItemType Directory -Force -Path $extractDir | Out-Null
+            if (Test-Path -LiteralPath $extractDir) {
+                Remove-Item -LiteralPath $extractDir -Recurse -Force
+            }
 
-            Expand-Archive -LiteralPath $assetPath -DestinationPath $extractDir -Force
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+            [System.IO.Compression.ZipFile]::ExtractToDirectory($assetPath, $extractDir)
 
             $extractedExe = Get-ChildItem -LiteralPath $extractDir -Recurse -Filter 'boottime.exe' | Select-Object -First 1
             if (-not $extractedExe) {

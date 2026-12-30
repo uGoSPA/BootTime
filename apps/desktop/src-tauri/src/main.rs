@@ -371,14 +371,23 @@ async fn apply_update(
     state: State<'_, Arc<AppState>>,
     release: boottime_core::ReleaseInfo,
 ) -> Result<boottime_core::UpdateApplyOutcome, CommandError> {
+    use tauri::Emitter;
+    let emit_handle = app_handle.clone();
     let outcome = run_blocking(&state, move |app| {
-        commands::apply_update(&app.host, Path::new(&app.exe_path), release)
+        commands::apply_update_with_progress(
+            &app.host,
+            Path::new(&app.exe_path),
+            release,
+            &mut |progress| {
+                let _ = emit_handle.emit("boottime://update-progress", &progress);
+            },
+        )
     })
     .await?;
 
     if outcome.requires_restart {
         std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(700));
+            std::thread::sleep(std::time::Duration::from_millis(450));
             app_handle.exit(0);
         });
     }

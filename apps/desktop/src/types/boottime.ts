@@ -384,6 +384,23 @@ export interface UpdateApplyOutcome {
   message: string;
 }
 
+export type UpdateProgressStage =
+  | 'preparing'
+  | 'downloading_checksums'
+  | 'downloading_asset'
+  | 'verifying_checksum'
+  | 'extracting'
+  | 'launching'
+  | 'completed';
+
+export interface UpdateProgress {
+  stage: UpdateProgressStage;
+  percent: number | null;
+  downloaded_bytes: number;
+  total_bytes: number | null;
+  asset_name: string;
+}
+
 export interface SystemAppearance {
   supports_system_accent: boolean;
   windows_build: number | null;
@@ -420,6 +437,9 @@ export interface BootTimeClient {
   setAutoCheckUpdates(enabled: boolean): Promise<UpdateSettings>;
   skipUpdateVersion(version: string | null): Promise<UpdateSettings>;
   checkForUpdates(): Promise<UpdateCheckResult>;
-  applyUpdate(release: ReleaseInfo): Promise<UpdateApplyOutcome>;
+  applyUpdate(
+    release: ReleaseInfo,
+    onProgress?: (progress: UpdateProgress) => void,
+  ): Promise<UpdateApplyOutcome>;
   openExternalUrl(url: string): Promise<void>;
 }

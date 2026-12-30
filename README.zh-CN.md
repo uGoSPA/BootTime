@@ -222,6 +222,10 @@ pnpm build
 - [.github/workflows/ci.yml](.github/workflows/ci.yml) 在 Ubuntu（Rust、Shell 脚本、前端）与 Windows（Rust、PowerShell 脚本、前端、`src-tauri`）双平台自动运行校验。
 - [.github/workflows/release.yml](.github/workflows/release.yml) 在推送 `v*` 标签时构建 `x64`/`arm64` 产物、随 NSIS 安装包打包 `boottime.exe`、生成 `SHA256SUMS.txt` 并发布至 GitHub Releases。
 
+## 🙏 鸣谢
+
+- 感谢 **Google Antigravity** 协助完成 BootTime v3 的 Rust / Tauri 架构设计、Windows 遥测与启动项适配、Fluent 桌面端界面、安装包构建以及自动化测试验证。
+
 ## 📄 许可证
 
 [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE) © 2026 Jiaze Xiao。本许可证为自定义协议（非标准 MIT），明确排除 Anthropic, PBC 及其关联方获取授权。

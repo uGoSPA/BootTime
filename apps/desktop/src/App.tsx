@@ -26,6 +26,7 @@ import type {
   StartupItem,
   SystemAppearance,
   UpdateCheckResult,
+  UpdateProgress,
   UpdateSettings,
 } from './types/boottime';
 import { applyAccent, getInitialAccent, type AccentPreference } from './utils/accent';
@@ -84,6 +85,7 @@ export function App() {
   const [updateModalOpen, setUpdateModalOpen] = useState(false);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [applyingUpdate, setApplyingUpdate] = useState(false);
+  const [updateProgress, setUpdateProgress] = useState<UpdateProgress | null>(null);
   const [updateBusy, setUpdateBusy] = useState(false);
   const autoCheckedRef = useRef(false);
 
@@ -594,7 +596,10 @@ export function App() {
     if (!target) return;
     try {
       setApplyingUpdate(true);
-      const outcome = await client.applyUpdate(target);
+      setUpdateProgress(null);
+      const outcome = await client.applyUpdate(target, (progress) => {
+        setUpdateProgress(progress);
+      });
       if (client.isDemo) {
         pushToast(
           'info',
@@ -604,6 +609,7 @@ export function App() {
           }),
         );
         setUpdateModalOpen(false);
+        setUpdateProgress(null);
       } else {
         pushToast(
           'success',
@@ -614,6 +620,7 @@ export function App() {
         );
       }
     } catch (err) {
+      setUpdateProgress(null);
       pushToast('error', err instanceof Error ? err.message : String(err));
     } finally {
       setApplyingUpdate(false);
@@ -741,6 +748,7 @@ export function App() {
       onNavigate={setActivePage}
       lang={lang}
       isDemo={client.isDemo}
+      appVersion={updateSettings?.current_version ?? APP_VERSION}
       onRefresh={() => void loadCoreData(true)}
       refreshing={loading || refreshing}
       refreshSpinning={loading || refreshing || minSpinActive}
@@ -871,13 +879,18 @@ export function App() {
           assetName={updateCheck.asset_name}
           release={updateCheck.latest}
           applying={applyingUpdate}
+          progress={updateProgress}
           lang={lang}
           onUpdateNow={() => void handleApplyUpdate()}
           onOpenGitHub={() => void handleOpenExternalUrl(updateCheck.latest!.html_url)}
-          onRemindLater={() => setUpdateModalOpen(false)}
+          onRemindLater={() => {
+            setUpdateModalOpen(false);
+            setUpdateProgress(null);
+          }}
           onSkipVersion={(ver) => void handleSkipVersion(ver)}
           onOpenSettings={() => {
             setUpdateModalOpen(false);
+            setUpdateProgress(null);
             setActivePage('settings');
           }}
         />

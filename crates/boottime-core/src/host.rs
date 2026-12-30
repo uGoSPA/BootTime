@@ -58,6 +58,14 @@ pub trait AppIntegrationHost {
 pub trait UpdateHost {
     fn fetch_release(&self, tag: Option<&str>) -> Result<ReleaseInfo, CoreError>;
     fn apply_update(&self, request: &UpdateApplyRequest) -> Result<UpdateApplyOutcome, CoreError>;
+    fn apply_update_with_progress(
+        &self,
+        request: &UpdateApplyRequest,
+        on_progress: &mut dyn FnMut(crate::update::UpdateProgress),
+    ) -> Result<UpdateApplyOutcome, CoreError> {
+        let _ = on_progress;
+        self.apply_update(request)
+    }
     fn open_external_url(&self, url: &str) -> Result<(), CoreError>;
 }
 
@@ -505,6 +513,66 @@ impl UpdateHost for InMemoryHost {
                 request.asset_name, request.release.version
             ),
         })
+    }
+
+    fn apply_update_with_progress(
+        &self,
+        request: &UpdateApplyRequest,
+        on_progress: &mut dyn FnMut(crate::update::UpdateProgress),
+    ) -> Result<UpdateApplyOutcome, CoreError> {
+        use crate::update::{UpdateProgress, UpdateProgressStage};
+        let total = request
+            .release
+            .assets
+            .iter()
+            .find(|a| a.name.eq_ignore_ascii_case(&request.asset_name))
+            .map(|a| a.size)
+            .filter(|&s| s > 0);
+        let emit = |cb: &mut dyn FnMut(UpdateProgress),
+                    stage: UpdateProgressStage,
+                    percent: u8,
+                    downloaded_bytes: u64| {
+            cb(UpdateProgress {
+                stage,
+                percent: Some(percent),
+                downloaded_bytes,
+                total_bytes: total,
+                asset_name: request.asset_name.clone(),
+            });
+        };
+        emit(on_progress, UpdateProgressStage::Preparing, 5, 0);
+        emit(
+            on_progress,
+            UpdateProgressStage::DownloadingChecksums,
+            10,
+            0,
+        );
+        emit(
+            on_progress,
+            UpdateProgressStage::DownloadingAsset,
+            50,
+            total.map(|t| t / 2).unwrap_or(0),
+        );
+        emit(
+            on_progress,
+            UpdateProgressStage::VerifyingChecksum,
+            90,
+            total.unwrap_or(0),
+        );
+        emit(
+            on_progress,
+            UpdateProgressStage::Launching,
+            97,
+            total.unwrap_or(0),
+        );
+        let outcome = self.apply_update(request)?;
+        emit(
+            on_progress,
+            UpdateProgressStage::Completed,
+            100,
+            total.unwrap_or(0),
+        );
+        Ok(outcome)
     }
 
     fn open_external_url(&self, url: &str) -> Result<(), CoreError> {

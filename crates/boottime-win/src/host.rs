@@ -289,6 +289,22 @@ impl boottime_core::UpdateHost for WindowsHost {
         }
     }
 
+    fn apply_update_with_progress(
+        &self,
+        request: &boottime_core::UpdateApplyRequest,
+        on_progress: &mut dyn FnMut(boottime_core::UpdateProgress),
+    ) -> Result<boottime_core::UpdateApplyOutcome, CoreError> {
+        #[cfg(windows)]
+        {
+            crate::windows_impl::apply_update_with_progress(request, on_progress)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (request, on_progress);
+            Err(CoreError::Unsupported(UNSUPPORTED_MSG.to_string()))
+        }
+    }
+
     fn open_external_url(&self, url: &str) -> Result<(), CoreError> {
         if !boottime_core::is_allowed_external_url(url) {
             return Err(CoreError::InvalidField {

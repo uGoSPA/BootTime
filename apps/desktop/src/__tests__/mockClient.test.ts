@@ -205,6 +205,21 @@ describe('mockClient (all 13 IPC methods)', () => {
     expect(outcome.asset_name).toContain('-setup.exe');
   });
 
+  it('emits ordered progress events ending at completed when applying an update', async () => {
+    const client = createMockClient();
+    const check = await client.checkForUpdates();
+    const events: Array<{ stage: string; percent: number | null }> = [];
+    await client.applyUpdate(check.latest!, (p) => {
+      events.push({ stage: p.stage, percent: p.percent });
+    });
+    expect(events.length).toBeGreaterThanOrEqual(5);
+    expect(events[0].stage).toBe('preparing');
+    expect(events[events.length - 1]).toEqual({ stage: 'completed', percent: 100 });
+    expect(events.some((e) => e.stage === 'downloading_asset')).toBe(true);
+    expect(events.some((e) => e.stage === 'verifying_checksum')).toBe(true);
+    expect(events.some((e) => e.stage === 'launching')).toBe(true);
+  });
+
   it('returns Windows 11 system appearance metadata in demo mode', async () => {
     const client = createMockClient();
     const appearance = await client.getSystemAppearance();

@@ -632,6 +632,27 @@ pub fn materialize_icon_png(path: &std::path::Path, bytes: &[u8]) -> Result<(), 
     std::fs::write(path, bytes).map_err(|err| format!("failed to write notification icon: {err}"))
 }
 
+/// Parses a streamed PowerShell download progress line formatted as `"PROGRESS:<downloaded>:<total>"`.
+///
+/// A `<total>` value of `0` indicates unknown total size and returns `None` for total bytes.
+pub fn parse_update_progress_line(line: &str) -> Option<(u64, Option<u64>)> {
+    let rest = line.trim().strip_prefix("PROGRESS:")?;
+    let (dl_raw, total_raw) = rest.split_once(':')?;
+    let downloaded = dl_raw.trim().parse::<u64>().ok()?;
+    let total = total_raw.trim().parse::<u64>().ok()?;
+    Some((downloaded, (total > 0).then_some(total)))
+}
+
+/// Maps downloaded byte ratio (`0.0..=1.0`) smoothly onto the `10..=85` overall percent band.
+pub fn compute_download_stage_percent(downloaded: u64, total: Option<u64>) -> u8 {
+    let Some(total_bytes) = total.filter(|&t| t > 0) else {
+        return 10;
+    };
+    let ratio = (downloaded.min(total_bytes) as f64) / (total_bytes as f64);
+    let pct = 10.0 + (ratio * 75.0).round();
+    pct.clamp(10.0, 85.0) as u8
+}
+
 /// Returns a PowerShell swapper script tailored to the detected [`boottime_core::InstallEdition`].
 ///
 /// All dynamic values (PIDs, paths, flags) are passed exclusively through process environment
@@ -652,7 +673,12 @@ if ($parentPid -gt 0) {
     }
 }
 try {
-    $proc = Start-Process -FilePath $env:BOOTTIME_ASSET_PATH -Wait -PassThru
+    $proc = Start-Process -FilePath $env:BOOTTIME_ASSET_PATH -WindowStyle Normal -Wait -PassThru
+} catch {
+    try {
+        $_ | Out-String | Set-Content -LiteralPath (Join-Path ([System.IO.Path]::GetTempPath()) 'boottime-update-error.log') -Encoding UTF8
+    } catch {}
+    throw
 } finally {
     if ($env:BOOTTIME_TEMP_DIR -and (Test-Path -LiteralPath $env:BOOTTIME_TEMP_DIR)) {
         Remove-Item -LiteralPath $env:BOOTTIME_TEMP_DIR -Recurse -Force -ErrorAction SilentlyContinue
@@ -711,8 +737,13 @@ try {
         Copy-Item -LiteralPath $skillSrc -Destination $skillDst -Recurse -Force
     }
     if ($env:BOOTTIME_RELAUNCH_GUI -eq '1' -and (Test-Path -LiteralPath $targetGui)) {
-        Start-Process -FilePath $targetGui | Out-Null
+        Start-Process -FilePath $targetGui -WindowStyle Normal | Out-Null
     }
+} catch {
+    try {
+        $_ | Out-String | Set-Content -LiteralPath (Join-Path ([System.IO.Path]::GetTempPath()) 'boottime-update-error.log') -Encoding UTF8
+    } catch {}
+    throw
 } finally {
     if ($env:BOOTTIME_TEMP_DIR -and (Test-Path -LiteralPath $env:BOOTTIME_TEMP_DIR)) {
         Remove-Item -LiteralPath $env:BOOTTIME_TEMP_DIR -Recurse -Force -ErrorAction SilentlyContinue
@@ -757,6 +788,11 @@ try {
         }
         Copy-Item -LiteralPath $skillSrc -Destination $skillDst -Recurse -Force
     }
+} catch {
+    try {
+        $_ | Out-String | Set-Content -LiteralPath (Join-Path ([System.IO.Path]::GetTempPath()) 'boottime-update-error.log') -Encoding UTF8
+    } catch {}
+    throw
 } finally {
     if ($env:BOOTTIME_TEMP_DIR -and (Test-Path -LiteralPath $env:BOOTTIME_TEMP_DIR)) {
         Remove-Item -LiteralPath $env:BOOTTIME_TEMP_DIR -Recurse -Force -ErrorAction SilentlyContinue

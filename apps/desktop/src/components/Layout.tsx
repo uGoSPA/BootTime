@@ -8,6 +8,7 @@ import {
   Settings2,
 } from 'lucide-react';
 import logoUrl from '../assets/boottime.svg?inline';
+import { APP_VERSION } from '../data/whatsNew';
 import { t, type Lang } from '../i18n';
 import { formatDateTime, formatRefreshTime } from '../utils/format';
 
@@ -18,6 +19,7 @@ interface LayoutProps {
   onNavigate: (page: NavPage) => void;
   lang: Lang;
   isDemo: boolean;
+  appVersion?: string;
   onRefresh?: () => void;
   refreshing?: boolean;
   refreshSpinning?: boolean;
@@ -31,6 +33,7 @@ export function Layout({
   onNavigate,
   lang,
   isDemo,
+  appVersion = APP_VERSION,
   onRefresh,
   refreshing,
   refreshSpinning,
@@ -131,8 +134,8 @@ export function Layout({
                 <span className="text-[13.5px] font-semibold tracking-tight text-[var(--win-ink)]">
                   {t(lang, 'appTitle')}
                 </span>
-                <span className="rounded-[4px] border border-[var(--win-stroke)] bg-[var(--win-control)] px-1.5 py-0.5 text-[10px] leading-none font-medium text-[var(--win-ink-2)]">
-                  v3
+                <span className="shrink-0 rounded-[4px] border border-[var(--win-stroke)] bg-[var(--win-control)] px-1.5 py-0.5 font-mono text-[10px] leading-none font-medium tabular-nums text-[var(--win-ink-2)]">
+                  v{appVersion}
                 </span>
               </div>
               <p className="hidden truncate text-[11px] text-[var(--win-ink-2)] md:block">

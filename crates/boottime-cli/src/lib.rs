@@ -15,12 +15,12 @@ use boottime_core::{
     build_boot_notification_payload, build_phase_waterfall, build_update_apply_request,
     compare_baseline_window, compare_boots, correlate_startup_inventory,
     detect_install_edition_from_paths, diff_startup_inventories, evaluate_update_check,
-    is_newer_version, rank_slowdowns, select_update_asset_name, AclManager, AclStatus,
-    AppIntegrationHost, BackgroundSettings, BootComparison, BootRecord, BootTelemetryHost,
-    ChangeBaseline, ControlCapability, CurrentBootInfo, InstallEdition, PhaseWaterfallEntry,
-    ReadStatus, SlowdownItem, SlowdownRankingEntry, StartupAttribution, StartupInventory,
-    StartupInventoryHost, StartupItem, StartupRegistrationState, StartupSourceKind, StartupState,
-    ToggleOutcome, UpdateArch, UpdateHost,
+    is_newer_version, rank_slowdowns, select_localized_release_notes, select_update_asset_name,
+    AclManager, AclStatus, AppIntegrationHost, BackgroundSettings, BootComparison, BootRecord,
+    BootTelemetryHost, ChangeBaseline, ControlCapability, CurrentBootInfo, InstallEdition,
+    PhaseWaterfallEntry, ReadStatus, SlowdownItem, SlowdownRankingEntry, StartupAttribution,
+    StartupInventory, StartupInventoryHost, StartupItem, StartupRegistrationState,
+    StartupSourceKind, StartupState, ToggleOutcome, UpdateArch, UpdateHost,
 };
 use boottime_storage::{default_notification_icon_path, HistoryStats, HistoryStore};
 use chrono::{Duration, Utc};
@@ -605,6 +605,8 @@ fn run_update_cmd<W: Write>(
         is_newer_version(current_version, &release.version)
     };
 
+    let localized_notes = select_localized_release_notes(&release.body, is_zh);
+
     if args.check || !needs_apply {
         if as_json {
             write_json(out, &check)?;
@@ -622,8 +624,8 @@ fn run_update_cmd<W: Write>(
                     "\n发现新版本：v{current_version} -> v{}",
                     release.version
                 )?;
-                if !release.body.trim().is_empty() {
-                    writeln!(out, "\n更新内容：\n{}", release.body.trim())?;
+                if !localized_notes.is_empty() {
+                    writeln!(out, "\n更新内容：\n{localized_notes}")?;
                 }
                 writeln!(out, "\n运行 `boottime update` 即可校验并更新。")?;
             } else {
@@ -643,8 +645,8 @@ fn run_update_cmd<W: Write>(
                     "\nUpdate available: v{current_version} -> v{}",
                     release.version
                 )?;
-                if !release.body.trim().is_empty() {
-                    writeln!(out, "\nWhat's New:\n{}", release.body.trim())?;
+                if !localized_notes.is_empty() {
+                    writeln!(out, "\nWhat's New:\n{localized_notes}")?;
                 }
                 writeln!(
                     out,
@@ -665,8 +667,8 @@ fn run_update_cmd<W: Write>(
                 release.version,
                 edition.display_label(true),
             )?;
-            if !release.body.trim().is_empty() {
-                writeln!(out, "\n更新内容：\n{}", release.body.trim())?;
+            if !localized_notes.is_empty() {
+                writeln!(out, "\n更新内容：\n{localized_notes}")?;
             }
             write!(out, "\n继续下载、校验 SHA-256 并更新吗？[y/N] ")?;
         } else {
@@ -676,8 +678,8 @@ fn run_update_cmd<W: Write>(
                 release.version,
                 edition.display_label(false),
             )?;
-            if !release.body.trim().is_empty() {
-                writeln!(out, "\nWhat's New:\n{}", release.body.trim())?;
+            if !localized_notes.is_empty() {
+                writeln!(out, "\nWhat's New:\n{localized_notes}")?;
             }
             write!(
                 out,

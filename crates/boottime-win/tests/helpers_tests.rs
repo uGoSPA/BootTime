@@ -737,3 +737,32 @@ fn windows_11_system_accent_helpers_and_colors_uri() {
         assert!(app.accent_hex.is_none());
     }
 }
+
+#[test]
+fn update_progress_line_and_percent_helpers() {
+    use boottime_win::helpers::{compute_download_stage_percent, parse_update_progress_line};
+
+    assert_eq!(
+        parse_update_progress_line("PROGRESS:512:1024"),
+        Some((512, Some(1024)))
+    );
+    assert_eq!(
+        parse_update_progress_line("  PROGRESS:2048:0 \r\n"),
+        Some((2048, None))
+    );
+    assert_eq!(parse_update_progress_line("SHA256:abcdef"), None);
+    assert_eq!(parse_update_progress_line("PROGRESS:bad:100"), None);
+
+    assert_eq!(compute_download_stage_percent(0, Some(1000)), 10);
+    assert_eq!(compute_download_stage_percent(500, Some(1000)), 48);
+    assert_eq!(compute_download_stage_percent(1000, Some(1000)), 85);
+    assert_eq!(compute_download_stage_percent(1500, Some(1000)), 85);
+    assert_eq!(compute_download_stage_percent(500, None), 10);
+    assert_eq!(compute_download_stage_percent(500, Some(0)), 10);
+
+    let installed = boottime_win::helpers::build_update_swapper_script(
+        boottime_core::InstallEdition::FullInstalled,
+    );
+    assert!(installed.contains("-WindowStyle Normal"));
+    assert!(installed.contains("boottime-update-error.log"));
+}

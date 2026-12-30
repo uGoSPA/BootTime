@@ -42,8 +42,20 @@ struct CurrentBootPayload {
     current_user_sid: String,
 }
 
-fn run_command(program: &str, args: &[&str], envs: &[(&str, &str)]) -> Result<String, CoreError> {
-    let mut cmd = Command::new(program);
+fn new_powershell_command() -> Command {
+    let mut cmd = Command::new("powershell.exe");
+    // When launched from PowerShell 7 (`pwsh`), an inherited `PSModulePath` breaks module
+    // auto-loading inside child Windows PowerShell 5.1 (`powershell.exe`).
+    cmd.env_remove("PSModulePath");
+    cmd
+}
+
+fn run_command_inner(
+    mut cmd: Command,
+    program: &str,
+    args: &[&str],
+    envs: &[(&str, &str)],
+) -> Result<String, CoreError> {
     cmd.args(args).creation_flags(CREATE_NO_WINDOW);
     for (k, v) in envs {
         cmd.env(k, v);
@@ -66,6 +78,10 @@ fn run_command(program: &str, args: &[&str], envs: &[(&str, &str)]) -> Result<St
     Ok(stdout)
 }
 
+fn run_command(program: &str, args: &[&str], envs: &[(&str, &str)]) -> Result<String, CoreError> {
+    run_command_inner(Command::new(program), program, args, envs)
+}
+
 fn run_powershell(script: &str, envs: &[(&str, &str)]) -> Result<String, CoreError> {
     let full = format!(
         "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); \
@@ -73,7 +89,8 @@ fn run_powershell(script: &str, envs: &[(&str, &str)]) -> Result<String, CoreErr
          $ErrorActionPreference = 'Stop'; \
          {script}"
     );
-    run_command(
+    run_command_inner(
+        new_powershell_command(),
         "powershell.exe",
         &[
             "-NoProfile",
@@ -1365,12 +1382,28 @@ pub(crate) fn fetch_release(tag: Option<&str>) -> Result<boottime_core::ReleaseI
 try {
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 } catch {}
-$headers = @{
-    'User-Agent' = 'BootTime-Updater'
-    'Accept'     = 'application/vnd.github+json'
+$req = [System.Net.HttpWebRequest]::Create($env:BOOTTIME_RELEASE_URL)
+$req.UserAgent = 'BootTime-Updater'
+$req.Accept = 'application/vnd.github+json'
+$req.AllowAutoRedirect = $true
+$req.Timeout = 15000
+$req.ReadWriteTimeout = 15000
+$resp = $req.GetResponse()
+try {
+    $stream = $resp.GetResponseStream()
+    try {
+        $reader = New-Object System.IO.StreamReader($stream, [System.Text.Encoding]::UTF8)
+        try {
+            [Console]::Out.Write($reader.ReadToEnd())
+        } finally {
+            $reader.Close()
+        }
+    } finally {
+        $stream.Close()
+    }
+} finally {
+    $resp.Close()
 }
-$resp = Invoke-WebRequest -Uri $env:BOOTTIME_RELEASE_URL -Headers $headers -TimeoutSec 15 -UseBasicParsing
-[Console]::Out.Write($resp.Content)
 "#;
 
     let mut last_err = None;
@@ -1388,12 +1421,86 @@ $resp = Invoke-WebRequest -Uri $env:BOOTTIME_RELEASE_URL -Headers $headers -Time
     Err(last_err.unwrap_or_else(|| CoreError::Host("failed to fetch GitHub release".to_string())))
 }
 
+fn cleanup_stale_update_temp_dirs() {
+    use std::time::{Duration, SystemTime};
+    let Ok(entries) = fs::read_dir(std::env::temp_dir()) else {
+        return;
+    };
+    let cutoff = Duration::from_secs(3600);
+    let now = SystemTime::now();
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name_str) = name.to_str() else {
+            continue;
+        };
+        if !name_str.starts_with("boottime-update-") {
+            continue;
+        }
+        let path = entry.path();
+        if !path.is_dir() {
+            continue;
+        }
+        let stale = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|mtime| now.duration_since(mtime).ok())
+            .is_some_and(|age| age > cutoff);
+        if stale {
+            let _ = fs::remove_dir_all(&path);
+        }
+    }
+}
+
 pub(crate) fn apply_update(
     request: &boottime_core::UpdateApplyRequest,
 ) -> Result<boottime_core::UpdateApplyOutcome, CoreError> {
+    let mut noop = |_p: boottime_core::UpdateProgress| {};
+    apply_update_with_progress(request, &mut noop)
+}
+
+pub(crate) fn apply_update_with_progress(
+    request: &boottime_core::UpdateApplyRequest,
+    on_progress: &mut dyn FnMut(boottime_core::UpdateProgress),
+) -> Result<boottime_core::UpdateApplyOutcome, CoreError> {
+    use std::io::{BufRead, BufReader};
+    use std::process::Stdio;
+
     use boottime_core::{
-        parse_sha256_sums_for_asset, InstallEdition, UpdateApplyOutcome, GITHUB_DOWNLOAD_PREFIX,
+        parse_sha256_sums_for_asset, sha256_file, InstallEdition, UpdateApplyOutcome,
+        UpdateProgress, UpdateProgressStage, GITHUB_DOWNLOAD_PREFIX,
     };
+
+    let known_total_bytes = request
+        .release
+        .assets
+        .iter()
+        .find(|a| a.name.eq_ignore_ascii_case(&request.asset_name))
+        .map(|a| a.size)
+        .filter(|&s| s > 0);
+
+    let emit = |cb: &mut dyn FnMut(UpdateProgress),
+                stage: UpdateProgressStage,
+                percent: Option<u8>,
+                downloaded_bytes: u64,
+                total_bytes: Option<u64>| {
+        cb(UpdateProgress {
+            stage,
+            percent,
+            downloaded_bytes,
+            total_bytes,
+            asset_name: request.asset_name.clone(),
+        });
+    };
+
+    emit(
+        on_progress,
+        UpdateProgressStage::Preparing,
+        Some(3),
+        0,
+        known_total_bytes,
+    );
+    cleanup_stale_update_temp_dirs();
 
     if !request.asset_url.starts_with(GITHUB_DOWNLOAD_PREFIX) {
         return Err(CoreError::InvalidField {
@@ -1422,33 +1529,200 @@ pub(crate) fn apply_update(
 
     let sums_path = temp_dir.join("SHA256SUMS.txt");
     let asset_path = temp_dir.join(&request.asset_name);
+    let sums_str = sums_path.to_string_lossy().into_owned();
+    let asset_str = asset_path.to_string_lossy().into_owned();
 
-    let download_script = r#"
+    emit(
+        on_progress,
+        UpdateProgressStage::DownloadingChecksums,
+        Some(6),
+        0,
+        known_total_bytes,
+    );
+
+    let sums_script = r#"
 try {
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 } catch {}
-$headers = @{ 'User-Agent' = 'BootTime-Updater' }
-Invoke-WebRequest -Uri $env:BOOTTIME_SUMS_URL -Headers $headers -OutFile $env:BOOTTIME_SUMS_PATH -TimeoutSec 30 -UseBasicParsing
-Invoke-WebRequest -Uri $env:BOOTTIME_ASSET_URL -Headers $headers -OutFile $env:BOOTTIME_ASSET_PATH -TimeoutSec 120 -UseBasicParsing
-$hash = (Get-FileHash -LiteralPath $env:BOOTTIME_ASSET_PATH -Algorithm SHA256).Hash.ToLowerInvariant()
-[Console]::Out.Write($hash)
+$req = [System.Net.HttpWebRequest]::Create($env:BOOTTIME_SUMS_URL)
+$req.UserAgent = 'BootTime-Updater'
+$req.AllowAutoRedirect = $true
+$req.Timeout = 30000
+$req.ReadWriteTimeout = 30000
+$resp = $req.GetResponse()
+try {
+    $inStream = $resp.GetResponseStream()
+    try {
+        $outStream = [System.IO.File]::Create($env:BOOTTIME_SUMS_PATH)
+        try {
+            $inStream.CopyTo($outStream)
+        } finally {
+            $outStream.Close()
+        }
+    } finally {
+        $inStream.Close()
+    }
+} finally {
+    $resp.Close()
+}
 "#;
-
-    let sums_str = sums_path.to_string_lossy().into_owned();
-    let asset_str = asset_path.to_string_lossy().into_owned();
-    let actual_hash = match run_powershell(
-        download_script,
+    if let Err(err) = run_powershell(
+        sums_script,
         &[
             ("BOOTTIME_SUMS_URL", request.checksums_url.as_str()),
             ("BOOTTIME_SUMS_PATH", sums_str.as_str()),
-            ("BOOTTIME_ASSET_URL", request.asset_url.as_str()),
-            ("BOOTTIME_ASSET_PATH", asset_str.as_str()),
         ],
     ) {
-        Ok(out) => out.trim().to_ascii_lowercase(),
+        cleanup(&temp_dir);
+        return Err(err);
+    }
+
+    emit(
+        on_progress,
+        UpdateProgressStage::DownloadingAsset,
+        Some(10),
+        0,
+        known_total_bytes,
+    );
+
+    let download_script = r#"
+$ErrorActionPreference = 'Stop'
+try {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+} catch {}
+$req = [System.Net.HttpWebRequest]::Create($env:BOOTTIME_ASSET_URL)
+$req.UserAgent = 'BootTime-Updater'
+$req.AllowAutoRedirect = $true
+$req.Timeout = 120000
+$req.ReadWriteTimeout = 120000
+$resp = $req.GetResponse()
+try {
+    $total = [int64]$resp.ContentLength
+    if ($total -lt 0) { $total = 0 }
+    $inStream = $resp.GetResponseStream()
+    try {
+        $outStream = [System.IO.File]::Create($env:BOOTTIME_ASSET_PATH)
+        try {
+            $buffer = New-Object byte[] 65536
+            [int64]$downloaded = 0
+            $sw = [System.Diagnostics.Stopwatch]::StartNew()
+            [int64]$lastReportMs = -200
+            while (($read = $inStream.Read($buffer, 0, $buffer.Length)) -gt 0) {
+                $outStream.Write($buffer, 0, $read)
+                $downloaded += $read
+                $elapsed = $sw.ElapsedMilliseconds
+                if (($elapsed - $lastReportMs) -ge 120) {
+                    [Console]::Out.WriteLine("PROGRESS:${downloaded}:${total}")
+                    [Console]::Out.Flush()
+                    $lastReportMs = $elapsed
+                }
+            }
+            [Console]::Out.WriteLine("PROGRESS:${downloaded}:${total}")
+            [Console]::Out.Flush()
+        } finally {
+            $outStream.Close()
+        }
+    } finally {
+        $inStream.Close()
+    }
+} finally {
+    $resp.Close()
+}
+"#;
+
+    let mut dl_cmd = new_powershell_command();
+    dl_cmd
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-WindowStyle",
+            "Hidden",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            download_script,
+        ])
+        .creation_flags(CREATE_NO_WINDOW)
+        .env("BOOTTIME_ASSET_URL", request.asset_url.as_str())
+        .env("BOOTTIME_ASSET_PATH", asset_str.as_str())
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+
+    let mut child = match dl_cmd.spawn() {
+        Ok(c) => c,
         Err(err) => {
             cleanup(&temp_dir);
-            return Err(err);
+            return Err(CoreError::Host(format!(
+                "failed to start update download: {err}"
+            )));
+        }
+    };
+
+    let mut last_downloaded: u64 = 0;
+    let mut observed_total: Option<u64> = known_total_bytes;
+
+    if let Some(stdout) = child.stdout.take() {
+        let reader = BufReader::new(stdout);
+        for line in reader.lines().map_while(Result::ok) {
+            let trimmed = line.trim();
+            if let Some((dl, maybe_total)) = crate::helpers::parse_update_progress_line(trimmed) {
+                last_downloaded = dl;
+                let total = maybe_total.or(known_total_bytes);
+                observed_total = total;
+                let pct = crate::helpers::compute_download_stage_percent(dl, total);
+                emit(
+                    on_progress,
+                    UpdateProgressStage::DownloadingAsset,
+                    Some(pct),
+                    dl,
+                    total,
+                );
+            }
+        }
+    }
+
+    let status = match child.wait() {
+        Ok(s) => s,
+        Err(err) => {
+            cleanup(&temp_dir);
+            return Err(CoreError::Host(format!(
+                "failed waiting for update download: {err}"
+            )));
+        }
+    };
+
+    if !status.success() {
+        let mut stderr_msg = String::new();
+        if let Some(mut stderr) = child.stderr.take() {
+            use std::io::Read;
+            let _ = stderr.read_to_string(&mut stderr_msg);
+        }
+        cleanup(&temp_dir);
+        let detail = stderr_msg.trim();
+        return Err(CoreError::Host(if detail.is_empty() {
+            format!("update download failed (exit {status})")
+        } else {
+            format!("update download failed: {detail}")
+        }));
+    }
+
+    emit(
+        on_progress,
+        UpdateProgressStage::VerifyingChecksum,
+        Some(90),
+        last_downloaded,
+        observed_total,
+    );
+
+    let actual_hash = match sha256_file(&asset_path) {
+        Ok(h) => h,
+        Err(err) => {
+            cleanup(&temp_dir);
+            return Err(CoreError::Host(format!(
+                "fail-closed: could not compute SHA-256 for `{}`: {err}",
+                request.asset_name
+            )));
         }
     };
 
@@ -1478,50 +1752,119 @@ $hash = (Get-FileHash -LiteralPath $env:BOOTTIME_ASSET_PATH -Algorithm SHA256).H
         )));
     }
 
-    let extract_dir = temp_dir.join("extracted");
-    if matches!(
-        request.edition,
-        InstallEdition::FullPortable | InstallEdition::CliOnly
-    ) {
-        if let Err(err) = fs::create_dir_all(&extract_dir) {
+    if request.edition == InstallEdition::FullInstalled {
+        use windows::core::{HSTRING, PCWSTR};
+        use windows::Win32::System::Com::{
+            CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
+        };
+        use windows::Win32::UI::Shell::ShellExecuteW;
+        use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+        emit(
+            on_progress,
+            UpdateProgressStage::Launching,
+            Some(97),
+            last_downloaded,
+            observed_total,
+        );
+
+        let com_hr =
+            unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };
+        let op = HSTRING::from("open");
+        let file = HSTRING::from(asset_path.as_os_str());
+        let res = unsafe {
+            ShellExecuteW(
+                None,
+                &op,
+                &file,
+                PCWSTR::null(),
+                PCWSTR::null(),
+                SW_SHOWNORMAL,
+            )
+        };
+        if com_hr.is_ok() {
+            unsafe {
+                CoUninitialize();
+            }
+        }
+        if (res.0 as isize) <= 32 {
             cleanup(&temp_dir);
             return Err(CoreError::Host(format!(
-                "failed to create update extract dir: {err}"
+                "ShellExecuteW failed to launch installer `{}` (code {})",
+                request.asset_name, res.0 as isize
             )));
         }
-        let extract_str = extract_dir.to_string_lossy().into_owned();
-        let extract_script = match request.edition {
-            InstallEdition::FullPortable => {
-                r#"
-Expand-Archive -LiteralPath $env:BOOTTIME_ASSET_PATH -DestinationPath $env:BOOTTIME_EXTRACT_DIR -Force
+
+        emit(
+            on_progress,
+            UpdateProgressStage::Completed,
+            Some(100),
+            last_downloaded,
+            observed_total,
+        );
+
+        return Ok(UpdateApplyOutcome {
+            applied_version: request.release.version.clone(),
+            edition: request.edition,
+            asset_name: request.asset_name.clone(),
+            sha256: expected_hash,
+            requires_restart: true,
+            message: format!(
+                "Verified {} and launched installer for v{}.",
+                request.asset_name, request.release.version
+            ),
+        });
+    }
+
+    let extract_dir = temp_dir.join("extracted");
+    emit(
+        on_progress,
+        UpdateProgressStage::Extracting,
+        Some(94),
+        last_downloaded,
+        observed_total,
+    );
+
+    let extract_str = extract_dir.to_string_lossy().into_owned();
+    let extract_script = match request.edition {
+        InstallEdition::FullPortable => {
+            r#"
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+if (Test-Path -LiteralPath $env:BOOTTIME_EXTRACT_DIR) {
+    Remove-Item -LiteralPath $env:BOOTTIME_EXTRACT_DIR -Recurse -Force
+}
+[System.IO.Compression.ZipFile]::ExtractToDirectory($env:BOOTTIME_ASSET_PATH, $env:BOOTTIME_EXTRACT_DIR)
 $gui = Join-Path $env:BOOTTIME_EXTRACT_DIR 'BootTime.exe'
 $cli = Join-Path $env:BOOTTIME_EXTRACT_DIR 'bin\boottime.exe'
 if (-not (Test-Path -LiteralPath $gui) -or -not (Test-Path -LiteralPath $cli)) {
     throw 'Downloaded portable archive is missing BootTime.exe or bin\boottime.exe.'
 }
 "#
-            }
-            InstallEdition::CliOnly => {
-                r#"
-Expand-Archive -LiteralPath $env:BOOTTIME_ASSET_PATH -DestinationPath $env:BOOTTIME_EXTRACT_DIR -Force
+        }
+        InstallEdition::CliOnly => {
+            r#"
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+if (Test-Path -LiteralPath $env:BOOTTIME_EXTRACT_DIR) {
+    Remove-Item -LiteralPath $env:BOOTTIME_EXTRACT_DIR -Recurse -Force
+}
+[System.IO.Compression.ZipFile]::ExtractToDirectory($env:BOOTTIME_ASSET_PATH, $env:BOOTTIME_EXTRACT_DIR)
 $cli = Get-ChildItem -LiteralPath $env:BOOTTIME_EXTRACT_DIR -Recurse -Filter 'boottime.exe' | Select-Object -First 1
 if (-not $cli) {
     throw 'Downloaded CLI archive is missing boottime.exe.'
 }
 "#
-            }
-            InstallEdition::FullInstalled => "",
-        };
-        if let Err(err) = run_powershell(
-            extract_script,
-            &[
-                ("BOOTTIME_ASSET_PATH", asset_str.as_str()),
-                ("BOOTTIME_EXTRACT_DIR", extract_str.as_str()),
-            ],
-        ) {
-            cleanup(&temp_dir);
-            return Err(err);
         }
+        InstallEdition::FullInstalled => "",
+    };
+    if let Err(err) = run_powershell(
+        extract_script,
+        &[
+            ("BOOTTIME_ASSET_PATH", asset_str.as_str()),
+            ("BOOTTIME_EXTRACT_DIR", extract_str.as_str()),
+        ],
+    ) {
+        cleanup(&temp_dir);
+        return Err(err);
     }
 
     let script_path = temp_dir.join("apply-update.ps1");
@@ -1533,8 +1876,18 @@ if (-not $cli) {
         )));
     }
 
-    const DETACHED_PROCESS: u32 = 0x0000_0008;
-    let mut cmd = Command::new("powershell.exe");
+    emit(
+        on_progress,
+        UpdateProgressStage::Launching,
+        Some(97),
+        last_downloaded,
+        observed_total,
+    );
+
+    // Use CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP (never DETACHED_PROCESS, which Win32
+    // forbids combining with CREATE_NO_WINDOW and breaks powershell.exe execution).
+    const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+    let mut cmd = new_powershell_command();
     cmd.args([
         "-NoProfile",
         "-NonInteractive",
@@ -1545,7 +1898,10 @@ if (-not $cli) {
         "-File",
     ])
     .arg(&script_path)
-    .creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS)
+    .creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP)
+    .stdin(Stdio::null())
+    .stdout(Stdio::null())
+    .stderr(Stdio::null())
     .env("BOOTTIME_PARENT_PID", request.current_pid.to_string())
     .env("BOOTTIME_ASSET_PATH", &asset_path)
     .env("BOOTTIME_EXTRACT_DIR", &extract_dir)
@@ -1563,17 +1919,25 @@ if (-not $cli) {
         )));
     }
 
+    emit(
+        on_progress,
+        UpdateProgressStage::Completed,
+        Some(100),
+        last_downloaded,
+        observed_total,
+    );
+
     let message = match request.edition {
-        InstallEdition::FullInstalled => format!(
-            "Verified {} and launched installer for v{}.",
-            request.asset_name, request.release.version
-        ),
         InstallEdition::FullPortable => format!(
             "Verified {} and scheduled portable in-place update to v{}.",
             request.asset_name, request.release.version
         ),
         InstallEdition::CliOnly => format!(
             "Verified {} and scheduled CLI + MCP update to v{}.",
+            request.asset_name, request.release.version
+        ),
+        InstallEdition::FullInstalled => format!(
+            "Verified {} and launched installer for v{}.",
             request.asset_name, request.release.version
         ),
     };

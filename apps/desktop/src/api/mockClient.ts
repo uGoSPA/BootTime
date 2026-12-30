@@ -664,6 +664,17 @@ export function createMockClient(): BootTimeClient {
       '- Added **Boot Comparison Presets** to compare Cold vs. Cold boots across weekly windows.',
       '- Faster `ScheduledTask` and MSIX `StartupTask` enumeration on machines with 200+ tasks.',
       '- Improved dark-mode contrast for Event 101/106 warning badges and phase delta tooltips.',
+      '',
+      '## 中文说明',
+      '- 新增 **开机对比预设**，可按周维度快速对比冷启动耗时变化。',
+      '- 优化包含 200+ 计划任务的机器上 `ScheduledTask` 与 MSIX `StartupTask` 枚举速度。',
+      '- 改善深色模式下 Event 101/106 警告徽章与阶段差值提示的对比度。',
+      '',
+      '## Assets',
+      '- `BootTime_3.6.0_x64-setup.exe`',
+      '- `SHA256SUMS.txt`',
+      '',
+      '**Full Changelog**: https://github.com/uGoSPA/BootTime/compare/v3.5.1...v3.6.0',
     ].join('\n'),
     html_url: 'https://github.com/uGoSPA/BootTime/releases/tag/v3.6.0',
     published_at: '2026-12-30T15:00:00.000Z',
@@ -717,7 +728,7 @@ export function createMockClient(): BootTimeClient {
   };
 
   let updateState: UpdateSettings = {
-    current_version: '3.5.0',
+    current_version: '3.5.1',
     edition: 'full_installed',
     arch: 'x64',
     auto_check_updates: readStoredBool(AUTO_CHECK_KEY, true),
@@ -760,14 +771,84 @@ export function createMockClient(): BootTimeClient {
     };
   };
 
-  const applyUpdate = async (release: ReleaseInfo): Promise<UpdateApplyOutcome> => ({
-    applied_version: release.version,
-    edition: updateState.edition,
-    asset_name: `BootTime_${release.version}_x64-setup.exe`,
-    sha256: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
-    requires_restart: false,
-    message: `Demo mode: simulated SHA-256 verification and update to v${release.version}.`,
-  });
+  const applyUpdate = async (
+    release: ReleaseInfo,
+    onProgress?: (progress: {
+      stage:
+        | 'preparing'
+        | 'downloading_checksums'
+        | 'downloading_asset'
+        | 'verifying_checksum'
+        | 'extracting'
+        | 'launching'
+        | 'completed';
+      percent: number | null;
+      downloaded_bytes: number;
+      total_bytes: number | null;
+      asset_name: string;
+    }) => void,
+  ): Promise<UpdateApplyOutcome> => {
+    const assetName = `BootTime_${release.version}_x64-setup.exe`;
+    const matched = release.assets.find((a) => a.name === assetName);
+    const total = matched?.size && matched.size > 0 ? matched.size : 9_420_000;
+    if (onProgress) {
+      const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+      const steps: Array<{
+        stage:
+          | 'preparing'
+          | 'downloading_checksums'
+          | 'downloading_asset'
+          | 'verifying_checksum'
+          | 'launching'
+          | 'completed';
+        percent: number;
+        downloaded_bytes: number;
+        delay: number;
+      }> = [
+        { stage: 'preparing', percent: 5, downloaded_bytes: 0, delay: 90 },
+        { stage: 'downloading_checksums', percent: 10, downloaded_bytes: 0, delay: 110 },
+        {
+          stage: 'downloading_asset',
+          percent: 26,
+          downloaded_bytes: Math.round(total * 0.21),
+          delay: 150,
+        },
+        {
+          stage: 'downloading_asset',
+          percent: 54,
+          downloaded_bytes: Math.round(total * 0.59),
+          delay: 150,
+        },
+        {
+          stage: 'downloading_asset',
+          percent: 82,
+          downloaded_bytes: Math.round(total * 0.96),
+          delay: 140,
+        },
+        { stage: 'verifying_checksum', percent: 92, downloaded_bytes: total, delay: 120 },
+        { stage: 'launching', percent: 97, downloaded_bytes: total, delay: 110 },
+        { stage: 'completed', percent: 100, downloaded_bytes: total, delay: 60 },
+      ];
+      for (const s of steps) {
+        onProgress({
+          stage: s.stage,
+          percent: s.percent,
+          downloaded_bytes: s.downloaded_bytes,
+          total_bytes: total,
+          asset_name: assetName,
+        });
+        await wait(s.delay);
+      }
+    }
+    return {
+      applied_version: release.version,
+      edition: updateState.edition,
+      asset_name: assetName,
+      sha256: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+      requires_restart: false,
+      message: `Demo mode: simulated SHA-256 verification and update to v${release.version}.`,
+    };
+  };
 
   const openExternalUrl = async (_url: string): Promise<void> => {
     // Demo mode surfaces confirmation via toast stack.

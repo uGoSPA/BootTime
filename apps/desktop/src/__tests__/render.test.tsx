@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { createMockClient } from '../api/mockClient';
 import { Layout } from '../components/Layout';
 import { UpdateModal } from '../components/UpdateModal';
+import { selectLocalizedReleaseNotes } from '../data/whatsNew';
 import { AboutPage } from '../pages/AboutPage';
 import { OverviewPage } from '../pages/OverviewPage';
 import { SettingsAiPage } from '../pages/SettingsAiPage';
@@ -263,10 +264,13 @@ describe('SSR rendering of all 4 core pages', () => {
         onClearSkippedVersion={noop}
       />,
     );
-    expect(enHtml).toContain('3.5.0');
+    expect(enHtml).toContain('3.5.1');
     expect(enHtml).toContain('Software Updates');
     expect(enHtml).toContain('What&#x27;s New');
     expect(enHtml).toContain('Check for Updates');
+    expect(enHtml).toContain('Boot Comparison Presets');
+    expect(enHtml).not.toContain('开机对比预设');
+    expect(enHtml).not.toContain('## Assets');
     expect(enHtml).toContain('MITNC-1.0');
     expect(enHtml).toContain('Ctrl+5');
     expect(enHtml).toContain('https://github.com/uGoSPA/BootTime');
@@ -282,9 +286,44 @@ describe('SSR rendering of all 4 core pages', () => {
     expect(zhHtml).toContain('关于 BootTime');
     expect(zhHtml).toContain('检查更新');
     expect(zhHtml).toContain('更新内容');
-    expect(zhHtml).toContain('3.5.0');
+    expect(zhHtml).toContain('开机对比预设');
+    expect(zhHtml).not.toContain('Boot Comparison Presets');
+    expect(zhHtml).not.toContain('## Assets');
+    expect(zhHtml).toContain('3.5.1');
     expect(zhHtml).toContain('MITNC-1.0');
     expect(zhHtml).toContain('Ctrl+5');
+  });
+
+  it('filters bilingual GitHub Release notes cleanly across languages', () => {
+    const v341 = [
+      '## Highlights',
+      '- Added refresh timestamp.',
+      '',
+      '## 更新说明（中文）',
+      '- 新增刷新时间小字。',
+      '',
+      '## Verification',
+      '- All 7 assets checksummed.',
+      '',
+      '**Full Changelog**: https://github.com/uGoSPA/BootTime/compare/v3.4.0...v3.4.1',
+    ].join('\n');
+    expect(selectLocalizedReleaseNotes(v341, 'en-US')).toBe('- Added refresh timestamp.');
+    expect(selectLocalizedReleaseNotes(v341, 'zh-CN')).toBe('- 新增刷新时间小字。');
+
+    const v340EnOnly = [
+      '## Highlights',
+      '- Added Software Updates.',
+      '',
+      '## Verification & Checksums',
+      '- SHA256SUMS.txt included.',
+    ].join('\n');
+    expect(selectLocalizedReleaseNotes(v340EnOnly, 'zh-CN')).toBe('- Added Software Updates.');
+    expect(selectLocalizedReleaseNotes(v340EnOnly, 'en-US')).toBe('- Added Software Updates.');
+
+    const v320 = ['### Added', '- About page.', '', '### Fixed', '- Padding.'].join('\n');
+    expect(selectLocalizedReleaseNotes(v320, 'en-US')).toBe(
+      '### Added\n- About page.\n\n### Fixed\n- Padding.',
+    );
   });
 
   it('renders UpdateModal in EN and ZH with parsed What\'s New, SHA-256 note, and skip action', async () => {
@@ -293,7 +332,7 @@ describe('SSR rendering of all 4 core pages', () => {
     const enModal = renderToStaticMarkup(
       <UpdateModal
         open={true}
-        currentVersion="3.5.0"
+        currentVersion="3.5.1"
         edition={check.edition}
         assetName={check.asset_name}
         release={check.latest!}
@@ -309,13 +348,15 @@ describe('SSR rendering of all 4 core pages', () => {
     expect(enModal).toContain('New Version Available');
     expect(enModal).toContain('3.6.0');
     expect(enModal).toContain('Boot Comparison Presets');
+    expect(enModal).not.toContain('开机对比预设');
+    expect(enModal).not.toContain('## Assets');
     expect(enModal).toContain('Don&#x27;t remind me for this version');
     expect(enModal).toContain('SHA256SUMS.txt');
 
     const zhModal = renderToStaticMarkup(
       <UpdateModal
         open={true}
-        currentVersion="3.5.0"
+        currentVersion="3.5.1"
         edition={check.edition}
         assetName={check.asset_name}
         release={check.latest!}
@@ -329,9 +370,41 @@ describe('SSR rendering of all 4 core pages', () => {
       />,
     );
     expect(zhModal).toContain('发现新版本');
+    expect(zhModal).toContain('开机对比预设');
+    expect(zhModal).not.toContain('Boot Comparison Presets');
+    expect(zhModal).not.toContain('## Assets');
     expect(zhModal).toContain('不再提示此版本');
     expect(zhModal).toContain('稍后提醒');
     expect(zhModal).toContain('立即更新');
+    expect(zhModal).toContain('overscroll-contain');
+
+    const progressModal = renderToStaticMarkup(
+      <UpdateModal
+        open={true}
+        currentVersion="3.5.1"
+        edition={check.edition}
+        assetName={check.asset_name}
+        release={check.latest!}
+        applying={true}
+        progress={{
+          stage: 'downloading_asset',
+          percent: 54,
+          downloaded_bytes: 5_100_000,
+          total_bytes: 9_420_000,
+          asset_name: 'BootTime_3.6.0_x64-setup.exe',
+        }}
+        lang="zh-CN"
+        onUpdateNow={noop}
+        onOpenGitHub={noop}
+        onRemindLater={noop}
+        onSkipVersion={noop}
+        onOpenSettings={noop}
+      />,
+    );
+    expect(progressModal).toContain('role="progressbar"');
+    expect(progressModal).toContain('54%');
+    expect(progressModal).toContain('4.9 MB / 9.0 MB');
+    expect(progressModal).toContain('正在下载安装包…');
   });
 
   it('renders SettingsAiPage transparent auto-check updates toggle', async () => {
@@ -414,6 +487,8 @@ describe('SSR rendering of all 4 core pages', () => {
     );
     expect(idleHtml).toContain('上次 ');
     expect(idleHtml).not.toContain('animate-spin');
+    expect(idleHtml).toContain('v3.5.1');
+    expect(idleHtml).not.toContain('>v3<');
   });
 
   it('renders 8 accent color options and gates Windows 11 sync strictly on supports_system_accent', async () => {

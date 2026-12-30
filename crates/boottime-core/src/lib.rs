@@ -8,6 +8,7 @@ pub mod host;
 pub mod model;
 pub mod notification;
 pub mod privacy;
+pub mod sha256;
 pub mod startup;
 pub mod update;
 pub mod xml;
@@ -29,6 +30,7 @@ pub use notification::{
     build_boot_notification_payload, format_toast_xml, parse_boottime_launch_uri,
 };
 pub use privacy::{redact_command_args, sanitize_path, PrivacyContext};
+pub use sha256::{sha256_bytes, sha256_file, sha256_reader, Sha256};
 pub use startup::{
     correlate_startup_inventory, executable_basename, extract_executable_path,
     find_linked_startup_item_id, normalize_executable_key, normalize_startup_items,
@@ -38,8 +40,9 @@ pub use update::{
     build_update_apply_request, detect_install_edition_from_paths, evaluate_update_check,
     is_allowed_external_url, is_newer_version, normalize_version, parse_github_release_json,
     parse_semver, parse_sha256_sums_for_asset, resolve_gui_exe_from_cli_path,
-    select_update_asset_name, InstallEdition, ReleaseAsset, ReleaseInfo, UpdateApplyOutcome,
-    UpdateApplyRequest, UpdateArch, UpdateCheckResult, UpdateSettings, GITHUB_DOWNLOAD_PREFIX,
+    select_localized_release_notes, select_update_asset_name, InstallEdition, ReleaseAsset,
+    ReleaseInfo, UpdateApplyOutcome, UpdateApplyRequest, UpdateArch, UpdateCheckResult,
+    UpdateProgress, UpdateProgressStage, UpdateSettings, GITHUB_DOWNLOAD_PREFIX,
     GITHUB_RELEASES_API_LATEST, GITHUB_RELEASES_URL, GITHUB_REPO, GITHUB_REPO_URL,
 };
 pub use xml::{

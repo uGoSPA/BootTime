@@ -222,6 +222,10 @@ pnpm build
 - [.github/workflows/ci.yml](.github/workflows/ci.yml) verifies Ubuntu (Rust, shell scripts, frontend) and Windows (Rust, PowerShell scripts, frontend, `src-tauri`).
 - [.github/workflows/release.yml](.github/workflows/release.yml) builds `x64`/`arm64` CLI binaries, bundles `boottime.exe` into the NSIS installer, generates `SHA256SUMS.txt`, and publishes tagged `v*` releases.
 
+## 🙏 Acknowledgments
+
+- Built in collaboration with **Google Antigravity**, which assisted with the Rust/Tauri v3 architecture, Windows telemetry &amp; startup inventory adapters, Fluent desktop UI, installer packaging, and automated verification.
+
 ## 📄 License
 
 [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE) © 2026 Jiaze Xiao. This is a custom license, not the standard MIT License; it excludes Anthropic, PBC and its affiliates from the license grant and reserves rights against their use of this project.

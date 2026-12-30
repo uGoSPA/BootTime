@@ -1241,3 +1241,120 @@ fn update_semver_release_json_sha256_edition_and_url_allowlist() {
     assert!(host.open_external_url("https://evil.example").is_err());
     assert_eq!(host.opened_external_urls().len(), 1);
 }
+
+#[test]
+fn sha256_nist_vectors_and_file_helper() {
+    use boottime_core::{sha256_bytes, sha256_file};
+
+    assert_eq!(
+        sha256_bytes(b""),
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    );
+    assert_eq!(
+        sha256_bytes(b"abc"),
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    );
+    assert_eq!(
+        sha256_bytes(b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"),
+        "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
+    );
+    let million_a = vec![b'a'; 1_000_000];
+    assert_eq!(
+        sha256_bytes(&million_a),
+        "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0"
+    );
+
+    let tmp_path = std::env::temp_dir().join(format!(
+        "boottime-sha256-test-{}-{}.bin",
+        std::process::id(),
+        Utc::now().timestamp_nanos_opt().unwrap_or(0)
+    ));
+    std::fs::write(&tmp_path, b"abc").unwrap();
+    let file_hash = sha256_file(&tmp_path).expect("sha256_file");
+    let _ = std::fs::remove_file(&tmp_path);
+    assert_eq!(
+        file_hash,
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    );
+}
+
+#[test]
+fn select_localized_release_notes_filters_languages_and_meta() {
+    use boottime_core::select_localized_release_notes;
+
+    let v350 = "\
+## Highlights\n\
+- Added 8 palettes.\n\
+\n\
+## 中文说明\n\
+- 新增 8 套主题色系。\n\
+\n\
+## Assets\n\
+- BootTime_3.5.0_x64-setup.exe\n\
+\n\
+**Full Changelog**: https://github.com/uGoSPA/BootTime/compare/v3.4.1...v3.5.0";
+    assert_eq!(
+        select_localized_release_notes(v350, false),
+        "- Added 8 palettes."
+    );
+    assert_eq!(
+        select_localized_release_notes(v350, true),
+        "- 新增 8 套主题色系。"
+    );
+
+    let v341 = "\
+## Highlights\n\
+- Added refresh timestamp.\n\
+\n\
+## 更新说明（中文）\n\
+- 新增刷新时间小字。\n\
+\n\
+## Verification\n\
+- All 7 assets checksummed.";
+    assert_eq!(
+        select_localized_release_notes(v341, false),
+        "- Added refresh timestamp."
+    );
+    assert_eq!(
+        select_localized_release_notes(v341, true),
+        "- 新增刷新时间小字。"
+    );
+
+    // English-only release falls back cleanly to English in ZH mode while stripping Verification.
+    let v340 = "\
+## Highlights\n\
+- Added Software Updates.\n\
+\n\
+## Verification & Checksums\n\
+- SHA256SUMS.txt included.";
+    assert_eq!(
+        select_localized_release_notes(v340, true),
+        "- Added Software Updates."
+    );
+    assert_eq!(
+        select_localized_release_notes(v340, false),
+        "- Added Software Updates."
+    );
+
+    // Level-3 headings preserved when no level 1-2 headings exist.
+    let v320 = "\
+### Changed\n\
+- Streamlined footer.\n\
+\n\
+### Added\n\
+- Added About page.\n\
+\n\
+### Fixed\n\
+- Fixed spacing.";
+    assert_eq!(
+        select_localized_release_notes(v320, false),
+        "### Changed\n- Streamlined footer.\n\n### Added\n- Added About page.\n\n### Fixed\n- Fixed spacing."
+    );
+
+    // Plain bullets & empty input.
+    assert_eq!(
+        select_localized_release_notes("- Simple bullet", true),
+        "- Simple bullet"
+    );
+    assert_eq!(select_localized_release_notes("   \r\n  ", false), "");
+}

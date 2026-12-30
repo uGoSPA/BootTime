@@ -748,7 +748,7 @@ fn cli_update_subcommand_checks_and_applies_by_edition() {
         tag_name: "v9.9.0".to_string(),
         version: "9.9.0".to_string(),
         name: "BootTime 9.9.0".to_string(),
-        body: "## Highlights\n- Edition-aware CLI update".to_string(),
+        body: "## Highlights\n- Edition-aware CLI update\n\n## 中文说明\n- 支持识别安装版本的 CLI 更新\n\n## Assets\n- BootTime_9.9.0_x64-setup.exe".to_string(),
         html_url: "https://github.com/uGoSPA/BootTime/releases/tag/v9.9.0".to_string(),
         published_at: Some("2026-12-30T08:00:00Z".to_string()),
         prerelease: false,
@@ -805,6 +805,17 @@ fn cli_update_subcommand_checks_and_applies_by_edition() {
         use_color: false,
         lang_override: Some(Lang::En),
     };
+
+    // Human-readable --check shows only the selected language and omits Assets.
+    let check_en = run_args(&["boottime", "update", "--check"], &ctx);
+    assert!(check_en.contains("Edition-aware CLI update"));
+    assert!(!check_en.contains("支持识别安装版本的 CLI 更新"));
+    assert!(!check_en.contains("## Assets"));
+
+    let check_zh = run_args(&["boottime", "--lang", "zh", "update", "--check"], &ctx);
+    assert!(check_zh.contains("支持识别安装版本的 CLI 更新"));
+    assert!(!check_zh.contains("Edition-aware CLI update"));
+    assert!(!check_zh.contains("## Assets"));
 
     // --check defaults to cli_only in test runner binary location
     let check_json = run_args(&["boottime", "update", "--check", "--json"], &ctx);

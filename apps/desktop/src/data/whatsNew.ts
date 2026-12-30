@@ -6,7 +6,27 @@ export interface WhatsNewRelease {
   highlights: Record<Lang, string[]>;
 }
 
+export const APP_VERSION = '3.5.1';
+
 export const WHATS_NEW_RELEASES: WhatsNewRelease[] = [
+  {
+    version: '3.5.1',
+    date: '2026-12-30',
+    highlights: {
+      'en-US': [
+        'Fixed Windows in-app and CLI updates: switched NSIS installer launch to native `ShellExecuteW` (with STA COM init), removed PowerShell 7 `PSModulePath` inheritance, added zero-dependency Rust FIPS 180-4 SHA-256 verification, and switched HTTP/ZIP helpers to pure `.NET` APIs (eliminating `Get-FileHash` / `Expand-Archive` errors).',
+        'Added a live download progress bar (`%` and bytes) in the Update modal and fixed background page scroll bleed via `createPortal` + non-passive wheel/touch guards.',
+        'Fixed the NSIS setup executable icon with a canonical DIB/BMP `icon.ico` and explicit `installerIcon` / `uninstallerIcon` settings.',
+        'Filtered Release Notes / What\'s New in both Desktop and CLI to display only the active language, and showed the full version badge next to the top-left sidebar icon.',
+      ],
+      'zh-CN': [
+        '修复桌面端与 CLI 自动更新：NSIS 安装包改为原生 `ShellExecuteW` 启动（含 STA COM 初始化），清除 PowerShell 7 继承的 `PSModulePath`，新增纯 Rust FIPS 180-4 SHA-256 校验并改用纯 `.NET` HTTP/解压 API（彻底解决 `Get-FileHash` / `Expand-Archive` 报错）。',
+        '更新弹窗新增实时下载进度条（百分比与已下载字节数），并通过 `createPortal` + 非 passive 滚轮/触摸边界拦截修复背景页滚动穿透。',
+        '重新生成标准 DIB/BMP `icon.ico` 并配置 `installerIcon` / `uninstallerIcon`，修复 NSIS 安装包缺失 BootTime 图标的问题。',
+        '桌面端与 CLI 的更新说明 / What\'s New 改为仅显示当前选定语言，并在左上角图标旁显示完整版本号。',
+      ],
+    },
+  },
   {
     version: '3.5.0',
     date: '2026-12-30',
@@ -183,4 +203,205 @@ export function parseInlineMarkdown(text: string): InlineSegment[] {
     segments.push({ kind: 'text', text: text.slice(lastIndex) });
   }
   return segments;
+}
+
+type NoteSectionKind = 'preamble' | 'meta' | 'zh' | 'en';
+
+interface NoteSection {
+  kind: NoteSectionKind;
+  headingLine: string | null;
+  headingTitle: string | null;
+  body: string;
+}
+
+const META_KEYWORDS = [
+  'assets',
+  'verification',
+  'checksum',
+  'checksums',
+  'sha256',
+  'downloads',
+  'artifacts',
+  'download',
+  'files',
+];
+
+const LANG_QUALIFIERS = [
+  '(中文)',
+  '（中文）',
+  '(zh)',
+  '(zh-cn)',
+  '(zh_cn)',
+  '（zh）',
+  '(en)',
+  '(en-us)',
+  '(english)',
+  '（英文）',
+];
+
+const GENERIC_WRAPPER_HEADINGS = new Set([
+  'highlights',
+  "what's new",
+  'whats new',
+  'release notes',
+  'english',
+  'chinese',
+  '中文说明',
+  '更新说明',
+  '更新内容',
+  '更新日志',
+  '中文',
+  '说明',
+  '亮点',
+  '新特性',
+  '主要更新',
+]);
+
+function parseMarkdownHeading(line: string): { level: number; title: string } | null {
+  const match = line.trimStart().match(/^(#{1,6})\s+(.*)$/);
+  if (!match) return null;
+  return { level: match[1].length, title: match[2].trim() };
+}
+
+function stripChangelogFooter(body: string): string {
+  const filtered = body
+    .split('\n')
+    .filter((line) => {
+      const lower = line.trim().toLowerCase();
+      return !lower.startsWith('**full changelog**:') && !lower.startsWith('full changelog:');
+    })
+    .join('\n')
+    .trim();
+  return filtered.length > 0 ? filtered : body.trim();
+}
+
+function classifyNoteHeading(title: string): NoteSectionKind {
+  const trimmed = title.trim();
+  const lower = trimmed.toLowerCase();
+  const isMeta =
+    META_KEYWORDS.some((kw) => lower === kw || lower.startsWith(`${kw} `)) ||
+    trimmed.includes('发布产物') ||
+    trimmed.includes('校验') ||
+    trimmed.includes('下载文件') ||
+    trimmed === '产物' ||
+    trimmed === '下载';
+  if (isMeta) return 'meta';
+
+  const hasCjk = /[\u4E00-\u9FFF]/.test(trimmed);
+  const isZh =
+    hasCjk ||
+    lower.includes('chinese') ||
+    lower.includes('zh-cn') ||
+    lower.includes('zh_cn') ||
+    lower.includes('(zh)') ||
+    lower === 'zh';
+  return isZh ? 'zh' : 'en';
+}
+
+function stripLangQualifiers(title: string): string {
+  let out = title.trim();
+  for (const marker of LANG_QUALIFIERS) {
+    const idx = out.toLowerCase().indexOf(marker.toLowerCase());
+    if (idx !== -1) {
+      out = out.slice(0, idx) + out.slice(idx + marker.length);
+    }
+  }
+  return out.trim();
+}
+
+function isGenericWrapperHeading(title: string): boolean {
+  return GENERIC_WRAPPER_HEADINGS.has(stripLangQualifiers(title).toLowerCase());
+}
+
+/**
+ * Filters GitHub Release markdown to display only the active UI language (`zh-CN` or `en-US`),
+ * stripping boilerplate `Assets` / `Verification` sections and `Full Changelog` footers when
+ * language-specific notes are present.
+ */
+export function selectLocalizedReleaseNotes(markdown: string, lang: Lang): string {
+  const trimmed = markdown.replace(/\r\n/g, '\n').trim();
+  if (!trimmed) return '';
+
+  const lines = trimmed.split('\n');
+  const hasTopLevelHeading = lines.some((line) => {
+    const heading = parseMarkdownHeading(line);
+    return heading !== null && heading.level <= 2;
+  });
+  const maxSplitLevel = hasTopLevelHeading ? 2 : 3;
+
+  const sections: NoteSection[] = [];
+  let curKind: NoteSectionKind = 'preamble';
+  let curHeadingLine: string | null = null;
+  let curHeadingTitle: string | null = null;
+  let curLines: string[] = [];
+
+  const flush = () => {
+    const rawBody = curLines.join('\n');
+    curLines = [];
+    const body = stripChangelogFooter(rawBody);
+    if (body.length > 0) {
+      sections.push({
+        kind: curKind,
+        headingLine: curHeadingLine,
+        headingTitle: curHeadingTitle,
+        body,
+      });
+    }
+    curHeadingLine = null;
+    curHeadingTitle = null;
+  };
+
+  for (const line of lines) {
+    const heading = parseMarkdownHeading(line);
+    if (heading && heading.level <= maxSplitLevel) {
+      flush();
+      curKind = classifyNoteHeading(heading.title);
+      curHeadingLine = line.trim();
+      curHeadingTitle = heading.title;
+      continue;
+    }
+    curLines.push(line);
+  }
+  flush();
+
+  if (sections.length === 0) return '';
+
+  const zhSections = sections.filter((s) => s.kind === 'zh');
+  const enSections = sections.filter((s) => s.kind === 'en');
+  const preamble = sections.filter((s) => s.kind === 'preamble');
+
+  const isZh = lang === 'zh-CN';
+  const chosen = isZh
+    ? zhSections.length > 0
+      ? zhSections
+      : enSections.length > 0
+        ? enSections
+        : preamble.length > 0
+          ? preamble
+          : sections
+    : enSections.length > 0
+      ? enSections
+      : preamble.length > 0
+        ? preamble
+        : zhSections.length > 0
+          ? zhSections
+          : sections;
+
+  if (chosen.length === 1) {
+    const sec = chosen[0];
+    if (sec.headingTitle === null || isGenericWrapperHeading(sec.headingTitle)) {
+      return sec.body.trim();
+    }
+  }
+
+  return chosen
+    .map((sec) => {
+      const body = sec.body.trim();
+      if (sec.headingLine) {
+        return body ? `${sec.headingLine}\n${body}` : sec.headingLine;
+      }
+      return body;
+    })
+    .filter(Boolean)
+    .join('\n\n');
 }

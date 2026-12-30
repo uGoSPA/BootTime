@@ -16,12 +16,16 @@ import {
 } from 'lucide-react';
 import logoUrl from '../assets/boottime.svg?inline';
 import { editionLabel, ReleaseNotesView } from '../components/UpdateModal';
-import { WHATS_NEW_RELEASES } from '../data/whatsNew';
+import {
+  APP_VERSION,
+  selectLocalizedReleaseNotes,
+  WHATS_NEW_RELEASES,
+} from '../data/whatsNew';
 import { t, type Lang, type TranslationKeys } from '../i18n';
 import type { UpdateCheckResult, UpdateSettings } from '../types/boottime';
 import { formatDateTime } from '../utils/format';
 
-export const APP_VERSION = '3.5.0';
+export { APP_VERSION };
 
 const REPO_URL = 'https://github.com/uGoSPA/BootTime';
 const RELEASES_URL = `${REPO_URL}/releases`;
@@ -329,11 +333,14 @@ export function AboutPage({
                   </span>
                 )}
               </div>
-              {incomingRelease.body.trim() ? (
-                <ReleaseNotesView body={incomingRelease.body} />
-              ) : (
-                <p className="text-[12px] text-[var(--win-ink-2)]">{t(lang, 'updateNoNotes')}</p>
-              )}
+              {(() => {
+                const localized = selectLocalizedReleaseNotes(incomingRelease.body, lang);
+                return localized ? (
+                  <ReleaseNotesView body={localized} />
+                ) : (
+                  <p className="text-[12px] text-[var(--win-ink-2)]">{t(lang, 'updateNoNotes')}</p>
+                );
+              })()}
             </div>
           ) : (
             <div>

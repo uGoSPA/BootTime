@@ -23,6 +23,7 @@ import type {
   ToggleStartupItemArgs,
   UpdateApplyOutcome,
   UpdateCheckResult,
+  UpdateProgress,
   UpdateSettings,
 } from '../types/boottime';
 import { createMockClient } from './mockClient';
@@ -88,7 +89,28 @@ function createTauriClient(): BootTimeClient {
     skipUpdateVersion: (version: string | null) =>
       call<UpdateSettings>('skip_update_version', { version }),
     checkForUpdates: () => call<UpdateCheckResult>('check_for_updates'),
-    applyUpdate: (release: ReleaseInfo) => call<UpdateApplyOutcome>('apply_update', { release }),
+    applyUpdate: async (
+      release: ReleaseInfo,
+      onProgress?: (progress: UpdateProgress) => void,
+    ) => {
+      let unlisten: (() => void) | null = null;
+      try {
+        if (onProgress) {
+          const eventMod = await import('@tauri-apps/api/event');
+          unlisten = await eventMod.listen<UpdateProgress>(
+            'boottime://update-progress',
+            (event) => {
+              onProgress(event.payload);
+            },
+          );
+        }
+        return await call<UpdateApplyOutcome>('apply_update', { release });
+      } finally {
+        if (unlisten) {
+          unlisten();
+        }
+      }
+    },
     openExternalUrl: (url: string) => call<void>('open_external_url', { url }),
   };
 }
