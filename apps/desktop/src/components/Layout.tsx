@@ -39,44 +39,49 @@ export function Layout({
   refreshing,
   children,
 }: LayoutProps) {
-  const navItems: Array<{ id: NavPage; label: string; icon: React.ComponentType<{ className?: string }> }> = [
-    { id: 'overview', label: t(lang, 'navOverview'), icon: BarChart3 },
-    { id: 'waterfall', label: t(lang, 'navWaterfall'), icon: Activity },
-    { id: 'startup', label: t(lang, 'navStartup'), icon: Layers },
-    { id: 'settings', label: t(lang, 'navSettings'), icon: Settings2 },
+  const navItems: Array<{
+    id: NavPage;
+    label: string;
+    shortcut: string;
+    icon: React.ComponentType<{ className?: string }>;
+  }> = [
+    { id: 'overview', label: t(lang, 'navOverview'), shortcut: 'Ctrl+1', icon: BarChart3 },
+    { id: 'waterfall', label: t(lang, 'navWaterfall'), shortcut: 'Ctrl+2', icon: Activity },
+    { id: 'startup', label: t(lang, 'navStartup'), shortcut: 'Ctrl+3', icon: Layers },
+    { id: 'settings', label: t(lang, 'navSettings'), shortcut: 'Ctrl+4', icon: Settings2 },
   ];
 
-  const themeOptions: Array<{ value: ThemePreference; icon: React.ComponentType<{ className?: string }>; label: string }> = [
+  const themeOptions: Array<{
+    value: ThemePreference;
+    icon: React.ComponentType<{ className?: string }>;
+    label: string;
+  }> = [
     { value: 'system', icon: Monitor, label: t(lang, 'themeSystem') },
     { value: 'light', icon: Sun, label: t(lang, 'themeLight') },
     { value: 'dark', icon: Moon, label: t(lang, 'themeDark') },
   ];
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#f4f6f9] text-slate-900 md:flex-row dark:bg-[#0b1120] dark:text-slate-100">
-      {/* Sidebar */}
-      <aside className="flex w-full shrink-0 flex-col border-b border-slate-200/80 bg-white/90 backdrop-blur md:sticky md:top-0 md:h-screen md:w-60 md:border-r md:border-b-0 dark:border-slate-800/90 dark:bg-slate-900/85">
-        <div className="flex items-center justify-between px-4 py-4 md:block">
+    <div className="flex min-h-screen flex-col bg-[var(--win-mica)] text-[var(--win-ink)] md:flex-row">
+      {/* Windows 11 NavigationView Rail */}
+      <aside className="flex w-full shrink-0 flex-col bg-[var(--win-mica)] md:sticky md:top-0 md:h-screen md:w-[228px]">
+        <div className="flex items-center justify-between px-4 pt-4 pb-3 md:block">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-teal-500 to-cyan-600 text-white shadow-sm">
-              <svg viewBox="0 0 24 24" className="h-4.5 w-4.5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M12 2v4" />
-                <path d="M16.2 7.8l2.8-2.8" />
-                <path d="M18 12h4" />
-                <circle cx="12" cy="14" r="7" />
-                <path d="M12 14l2.5-2.5" />
-              </svg>
-            </div>
-            <div>
+            <img
+              src="/boottime.svg"
+              alt="BootTime"
+              className="h-7 w-7 shrink-0 select-none"
+            />
+            <div className="min-w-0">
               <div className="flex items-center gap-1.5">
-                <span className="text-sm font-semibold tracking-tight text-slate-900 dark:text-white">
+                <span className="text-[13.5px] font-semibold tracking-tight text-[var(--win-ink)]">
                   {t(lang, 'appTitle')}
                 </span>
-                <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                <span className="rounded-[4px] border border-[var(--win-stroke)] bg-[var(--win-control)] px-1.5 py-0.5 text-[10px] leading-none font-medium text-[var(--win-ink-2)]">
                   v3
                 </span>
               </div>
-              <p className="hidden text-[11px] text-slate-500 md:block dark:text-slate-400">
+              <p className="hidden truncate text-[11px] text-[var(--win-ink-2)] md:block">
                 {t(lang, 'appSubtitle')}
               </p>
             </div>
@@ -85,15 +90,15 @@ export function Layout({
           {isDemo && (
             <span
               title={t(lang, 'demoModeHint')}
-              className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800 md:mt-3 dark:border-amber-800/70 dark:bg-amber-950/50 dark:text-amber-300"
+              className="inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--win-warning-stroke)] bg-[var(--win-warning-bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--win-warning)] md:mt-3"
             >
-              <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+              <span className="h-1.5 w-1.5 rounded-full bg-[var(--win-warning)]" />
               {t(lang, 'demoMode')}
             </span>
           )}
         </div>
 
-        <nav className="flex gap-1 overflow-x-auto px-3 pb-3 md:flex-1 md:flex-col md:overflow-visible md:pb-0">
+        <nav className="flex gap-1 overflow-x-auto px-2.5 pb-2.5 md:flex-1 md:flex-col md:overflow-visible md:pb-0">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = activePage === item.id;
@@ -101,16 +106,23 @@ export function Layout({
               <button
                 key={item.id}
                 type="button"
+                title={`${item.label} (${item.shortcut})`}
                 onClick={() => onNavigate(item.id)}
-                className={`group flex shrink-0 items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium transition ${
-                  active
-                    ? 'bg-teal-50 text-teal-700 shadow-xs ring-1 ring-inset ring-teal-500/20 dark:bg-teal-950/50 dark:text-teal-300 dark:ring-teal-400/25'
-                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/70 dark:hover:text-slate-100'
+                aria-current={active ? 'page' : undefined}
+                className={`win-nav-item flex shrink-0 items-center gap-2.5 px-3 py-[7px] text-left text-[13px] ${
+                  active ? 'win-nav-active font-medium' : 'font-normal'
                 }`}
               >
+                {/* Signature Windows 11 3px active vertical pill indicator */}
+                {active && (
+                  <span
+                    aria-hidden="true"
+                    className="hidden h-4 w-[3px] rounded-full bg-[var(--win-accent)] md:block md:absolute md:left-0.5 md:top-1/2 md:-translate-y-1/2"
+                  />
+                )}
                 <Icon
                   className={`h-4 w-4 shrink-0 ${
-                    active ? 'text-teal-600 dark:text-teal-400' : 'text-slate-400 group-hover:text-slate-600 dark:text-slate-500 dark:group-hover:text-slate-300'
+                    active ? 'text-[var(--win-accent)]' : 'text-[var(--win-ink-2)]'
                   }`}
                 />
                 <span className="truncate">{item.label}</span>
@@ -119,9 +131,9 @@ export function Layout({
           })}
         </nav>
 
-        <div className="hidden space-y-2.5 border-t border-slate-200/80 p-3 md:block dark:border-slate-800/90">
+        <div className="hidden space-y-2 border-t border-[var(--win-stroke)] p-2.5 md:block">
           <div className="flex items-center justify-between gap-2">
-            <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 dark:border-slate-700 dark:bg-slate-800/80">
+            <div className="win-segmented inline-flex">
               {themeOptions.map((opt) => {
                 const Icon = opt.icon;
                 const selected = theme === opt.value;
@@ -132,10 +144,10 @@ export function Layout({
                     onClick={() => onThemeChange(opt.value)}
                     title={opt.label}
                     aria-label={opt.label}
-                    className={`rounded-md p-1.5 transition ${
+                    className={`rounded-[4px] p-1.5 transition ${
                       selected
-                        ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white'
-                        : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100'
+                        ? 'win-segmented-active'
+                        : 'text-[var(--win-ink-2)] hover:text-[var(--win-ink)]'
                     }`}
                   >
                     <Icon className="h-3.5 w-3.5" />
@@ -147,7 +159,7 @@ export function Layout({
             <button
               type="button"
               onClick={() => onLangChange(lang === 'zh-CN' ? 'en-US' : 'zh-CN')}
-              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+              className="win-control px-2.5 py-1 text-[12px] font-medium"
             >
               {lang === 'zh-CN' ? 'EN' : '中文'}
             </button>
@@ -158,7 +170,7 @@ export function Layout({
               type="button"
               onClick={onRefresh}
               disabled={refreshing}
-              className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+              className="win-control flex w-full items-center justify-center gap-1.5 px-3 py-1.5 text-[12px] font-medium disabled:opacity-60"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
               {t(lang, 'refresh')}
@@ -167,9 +179,9 @@ export function Layout({
         </div>
       </aside>
 
-      {/* Main Content */}
-      <main className="min-w-0 flex-1 px-4 py-6 sm:px-6 lg:px-8">
-        <div className="mx-auto max-w-6xl space-y-6">{children}</div>
+      {/* Windows 11 Layered Page Surface */}
+      <main className="min-w-0 flex-1 border-t border-[var(--win-stroke)] bg-[var(--win-surface)] px-5 py-6 sm:px-7 lg:px-8 md:mt-2 md:rounded-tl-lg md:border-l">
+        <div className="mx-auto max-w-[1160px] space-y-5">{children}</div>
       </main>
     </div>
   );

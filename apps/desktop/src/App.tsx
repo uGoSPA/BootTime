@@ -85,6 +85,31 @@ export function App() {
     return () => media.removeEventListener?.('change', handler);
   }, [theme]);
 
+  // Argus-style Ctrl+1..4 keyboard navigation
+  useEffect(() => {
+    const pageOrder: NavPage[] = ['overview', 'waterfall', 'startup', 'settings'];
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      const idx = Number(event.key) - 1;
+      if (idx >= 0 && idx < pageOrder.length) {
+        event.preventDefault();
+        setActivePage(pageOrder[idx]);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   const handleLangChange = useCallback((next: Lang) => {
     setLang(next);
     persistLang(next);
@@ -356,17 +381,17 @@ export function App() {
       refreshing={refreshing}
     >
       {loading && !overview ? (
-        <div className="flex min-h-[60vh] items-center justify-center text-sm text-slate-500 dark:text-slate-400">
+        <div className="flex min-h-[60vh] items-center justify-center text-[13px] text-[var(--win-ink-2)]">
           {t(lang, 'loading')}
         </div>
       ) : error && !overview ? (
-        <div className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-sm text-rose-900 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-100">
+        <div className="rounded-lg border border-[var(--win-danger-stroke)] bg-[var(--win-danger-bg)] p-5 text-[13px] text-[var(--win-danger)]">
           <div className="font-semibold">{t(lang, 'loadError')}</div>
-          <p className="mt-1 text-xs opacity-85">{error}</p>
+          <p className="mt-1 text-[12px] opacity-90">{error}</p>
           <button
             type="button"
             onClick={() => void loadCoreData(false)}
-            className="mt-3 rounded-lg bg-rose-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-rose-700"
+            className="win-control mt-3 px-3.5 py-1.5 text-[12px] font-medium"
           >
             {t(lang, 'retry')}
           </button>

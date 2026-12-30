@@ -1,20 +1,26 @@
-﻿# BootTime Windows Installer (CLI + MCP by default, or full GUI setup with -Full).
+﻿# BootTime Windows Installer (Full desktop GUI + CLI + MCP by default, or CLI-only with -CliOnly).
 #
-# One-liner (CLI + MCP, zero UAC):
+# Full desktop installer (default, verified via SHA256SUMS.txt):
 #   irm https://raw.githubusercontent.com/uGoSPA/BootTime/main/scripts/install.ps1 | iex
 #
-# Pin version or install full desktop GUI via environment variables:
+# CLI + MCP only (zero UAC):
+#   irm https://raw.githubusercontent.com/uGoSPA/BootTime/main/scripts/cli.ps1 | iex
+#
+# Pin version or select CLI-only mode via environment variables:
 #   $env:BOOTTIME_VERSION = 'v3.0.0'
-#   $env:BOOTTIME_INSTALL_FULL = '1'
+#   $env:BOOTTIME_CLI_ONLY = '1'
 #   irm https://raw.githubusercontent.com/uGoSPA/BootTime/main/scripts/install.ps1 | iex
 #
 # Direct invocation:
-#   .\install.ps1 [-Version <tag>] [-Full]
+#   .\install.ps1 [-Version <tag>] [-CliOnly] [-Full]
 
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $false)]
     [string]$Version,
+
+    [Parameter(Mandatory = $false)]
+    [switch]$CliOnly,
 
     [Parameter(Mandatory = $false)]
     [switch]$Full
@@ -183,7 +189,11 @@ $resolvedVersion = if (-not [string]::IsNullOrWhiteSpace($Version)) {
     ''
 }
 
-$installFull = $Full.IsPresent -or (Test-TruthyEnvValue -Value $env:BOOTTIME_INSTALL_FULL)
+# Full desktop installer is the default mode; -Full / BOOTTIME_INSTALL_FULL remain accepted aliases.
+$explicitFull = $Full.IsPresent -or (Test-TruthyEnvValue -Value $env:BOOTTIME_INSTALL_FULL)
+$requestCliOnly = $CliOnly.IsPresent -or (Test-TruthyEnvValue -Value $env:BOOTTIME_CLI_ONLY)
+$installFull = if ($requestCliOnly -and -not $explicitFull) { $false } else { $true }
+
 $arch = Get-BootTimeArch
 $headers = @{
     'User-Agent' = 'BootTime-Installer'
@@ -308,7 +318,7 @@ try {
         Write-Host '  boottime --version      Verify installation (restart terminal if not found)'
         Write-Host '  boottime setup-acl      Optional: grant read-only Event Log access for non-elevated reads'
         Write-Host '  boottime --mcp          Run read-only stdio MCP server for AI agents'
-        Write-Host '  Re-run with -Full (or $env:BOOTTIME_INSTALL_FULL=1) to install the desktop GUI.'
+        Write-Host '  Run install.ps1 without -CliOnly to install the full desktop GUI.'
     }
 } finally {
     if (Test-Path -LiteralPath $tempDir) {

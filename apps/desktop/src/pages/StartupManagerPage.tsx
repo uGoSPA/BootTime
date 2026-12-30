@@ -84,20 +84,20 @@ export function StartupManagerPage({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {/* Header */}
-      <header className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">
+      <header className="flex flex-wrap items-start justify-between gap-4 lg:flex-nowrap">
+        <div className="min-w-0">
+          <h1 className="text-[24px] leading-tight font-semibold tracking-tight text-[var(--win-ink)]">
             {t(lang, 'startupTitle')}
           </h1>
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+          <p className="mt-1 text-[13px] text-[var(--win-ink-2)]">
             {t(lang, 'startupSubtitle')}
           </p>
         </div>
 
-        {/* Prominent Advanced Autoruns Toggle */}
-        <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 shadow-xs transition hover:border-violet-300 dark:border-slate-700 dark:bg-slate-900 dark:hover:border-violet-700">
+        {/* Advanced Autoruns Toggle */}
+        <label className="win-card flex shrink-0 cursor-pointer items-center gap-3 px-3.5 py-2.5 transition hover:border-[var(--win-stroke-strong)]">
           <input
             type="checkbox"
             checked={includeAdvanced}
@@ -105,24 +105,22 @@ export function StartupManagerPage({
               onIncludeAdvancedChange(e.target.checked);
               setSourceFilter('all');
             }}
-            className="h-4 w-4 rounded border-slate-300 text-violet-600 focus:ring-violet-500"
+            className="h-4 w-4 rounded-[3px] accent-[var(--win-accent)]"
           />
           <div>
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-white">
-              <SlidersHorizontal className="h-3.5 w-3.5 text-violet-500" />
+            <div className="flex items-center gap-1.5 text-[12.5px] font-medium text-[var(--win-ink)]">
+              <SlidersHorizontal className="h-3.5 w-3.5 text-[var(--win-accent)]" />
               {t(lang, 'showAdvanced')}
             </div>
-            <div className="text-[11px] text-slate-500 dark:text-slate-400">
-              {t(lang, 'showAdvancedHint')}
-            </div>
+            <div className="text-[11px] text-[var(--win-ink-2)]">{t(lang, 'showAdvancedHint')}</div>
           </div>
         </label>
       </header>
 
       {/* Source Coverage Strip */}
       {availableSources.length > 0 && (
-        <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900/75">
-          <div className="mb-2.5 text-xs font-semibold text-slate-600 dark:text-slate-400">
+        <section className="win-card p-3.5">
+          <div className="mb-2 text-[11.5px] font-medium text-[var(--win-ink-2)]">
             {t(lang, 'coverageTitle')}
           </div>
           <div className="flex flex-wrap gap-2">
@@ -130,14 +128,12 @@ export function StartupManagerPage({
               <div
                 key={src.source_id}
                 title={src.error_message ?? undefined}
-                className="inline-flex items-center gap-2 rounded-lg border border-slate-200/80 bg-slate-50/70 px-2.5 py-1 text-xs dark:border-slate-700 dark:bg-slate-800/50"
+                className="win-card-subtle inline-flex items-center gap-2 px-2.5 py-1 text-[11.5px]"
               >
-                <span className="font-medium text-slate-700 dark:text-slate-200">
+                <span className="font-medium text-[var(--win-ink)]">
                   {t(lang, `src_${src.source_kind}` as TranslationKeys)}
                 </span>
-                <span className="tabular-nums text-slate-400 dark:text-slate-500">
-                  {src.items.length}
-                </span>
+                <span className="tabular-nums text-[var(--win-ink-3)]">{src.items.length}</span>
                 <CoverageBadge status={src.status} lang={lang} />
               </div>
             ))}
@@ -146,20 +142,20 @@ export function StartupManagerPage({
       )}
 
       {/* Search & Filters */}
-      <section className="space-y-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900/75">
-        <div className="flex flex-wrap items-center gap-3">
+      <section className="win-card space-y-3 p-3.5">
+        <div className="flex flex-wrap items-center gap-2.5">
           <div className="relative min-w-[240px] flex-1">
-            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-[var(--win-ink-3)]" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder={t(lang, 'searchPlaceholder')}
-              className="w-full rounded-lg border border-slate-200 bg-slate-50 py-2 pr-3 pl-9 text-xs text-slate-900 outline-none transition focus:border-teal-500 focus:bg-white focus:ring-2 focus:ring-teal-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:focus:bg-slate-900"
+              className="win-input w-full py-1.5 pr-3 pl-8 text-[12.5px]"
             />
           </div>
 
-          <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs dark:border-slate-700 dark:bg-slate-800">
+          <div className="win-segmented inline-flex text-[12px]">
             {(
               [
                 ['all', t(lang, 'filterAllStates')],
@@ -171,10 +167,10 @@ export function StartupManagerPage({
                 key={val}
                 type="button"
                 onClick={() => setStateFilter(val)}
-                className={`rounded-md px-2.5 py-1 font-medium transition ${
+                className={`rounded-[4px] px-2.5 py-1 font-medium transition ${
                   stateFilter === val
-                    ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white'
-                    : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100'
+                    ? 'win-segmented-active'
+                    : 'text-[var(--win-ink-2)] hover:text-[var(--win-ink)]'
                 }`}
               >
                 {label}
@@ -185,10 +181,10 @@ export function StartupManagerPage({
           <button
             type="button"
             onClick={() => setSlowdownOnly((v) => !v)}
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
+            className={`inline-flex items-center gap-1.5 rounded-[5px] border px-3 py-1.5 text-[12px] font-medium transition ${
               slowdownOnly
-                ? 'border-rose-300 bg-rose-50 text-rose-700 dark:border-rose-700 dark:bg-rose-950/50 dark:text-rose-300'
-                : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                ? 'border-[var(--win-danger-stroke)] bg-[var(--win-danger-bg)] text-[var(--win-danger)]'
+                : 'win-control text-[var(--win-ink-2)]'
             }`}
           >
             <Clock className="h-3.5 w-3.5" />
@@ -201,10 +197,10 @@ export function StartupManagerPage({
           <button
             type="button"
             onClick={() => setSourceFilter('all')}
-            className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
+            className={`rounded-[4px] border px-2.5 py-1 text-[11px] font-medium transition ${
               sourceFilter === 'all'
-                ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
-                : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
+                ? 'border-transparent bg-[var(--win-accent)] text-[var(--win-on-accent)]'
+                : 'border-[var(--win-stroke)] bg-[var(--win-layer-subtle)] text-[var(--win-ink-2)] hover:bg-[var(--win-hover)]'
             }`}
           >
             {t(lang, 'filterAllSources')} ({items.length})
@@ -214,10 +210,10 @@ export function StartupManagerPage({
               key={src.source_kind}
               type="button"
               onClick={() => setSourceFilter(src.source_kind)}
-              className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
+              className={`rounded-[4px] border px-2.5 py-1 text-[11px] font-medium transition ${
                 sourceFilter === src.source_kind
-                  ? 'bg-teal-600 text-white'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
+                  ? 'border-transparent bg-[var(--win-accent)] text-[var(--win-on-accent)]'
+                  : 'border-[var(--win-stroke)] bg-[var(--win-layer-subtle)] text-[var(--win-ink-2)] hover:bg-[var(--win-hover)]'
               }`}
             >
               {t(lang, `src_${src.source_kind}` as TranslationKeys)} ({src.items.length})
@@ -227,48 +223,51 @@ export function StartupManagerPage({
       </section>
 
       {/* Startup Table */}
-      <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900/75">
+      <section className="win-card overflow-hidden">
         {filteredItems.length === 0 ? (
-          <div className="px-6 py-12 text-center text-sm text-slate-500 dark:text-slate-400">
+          <div className="px-6 py-12 text-center text-[13px] text-[var(--win-ink-2)]">
             {t(lang, 'noStartupMatches')}
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[920px] text-left text-xs">
-              <thead className="border-b border-slate-100 bg-slate-50/80 font-medium text-slate-500 dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-400">
+            <table className="w-full text-left text-[12px]">
+              <thead className="win-table-head text-[11px] font-medium">
                 <tr>
-                  <th className="whitespace-nowrap px-4 py-3">{t(lang, 'colName')}</th>
-                  <th className="whitespace-nowrap px-3 py-3">{t(lang, 'colPublisher')}</th>
-                  <th className="whitespace-nowrap px-3 py-3">{t(lang, 'colSource')}</th>
-                  <th className="whitespace-nowrap px-3 py-3">{t(lang, 'colTriggers')}</th>
-                  <th className="whitespace-nowrap px-3 py-3">{t(lang, 'colObserved')}</th>
-                  <th className="whitespace-nowrap px-3 py-3">{t(lang, 'colPath')}</th>
-                  <th className="whitespace-nowrap px-4 py-3 text-right">{t(lang, 'colControl')}</th>
+                  <th className="whitespace-nowrap px-3 py-2.5">{t(lang, 'colName')}</th>
+                  <th className="whitespace-nowrap px-2.5 py-2.5">{t(lang, 'colPublisher')}</th>
+                  <th className="whitespace-nowrap px-2.5 py-2.5">{t(lang, 'colSource')}</th>
+                  <th className="whitespace-nowrap px-2.5 py-2.5">{t(lang, 'colTriggers')}</th>
+                  <th className="whitespace-nowrap px-2.5 py-2.5">{t(lang, 'colObserved')}</th>
+                  <th className="hidden whitespace-nowrap px-2.5 py-2.5 xl:table-cell">{t(lang, 'colPath')}</th>
+                  <th className="whitespace-nowrap px-3 py-2.5 text-right">
+                    {t(lang, 'colControl')}
+                  </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+              <tbody className="divide-y divide-[var(--win-stroke)]">
                 {filteredItems.map((item) => {
                   const locked = isLocked(item);
                   const isBusy = togglingItemId === item.id;
                   const isHighlighted = highlightedItemId === item.id;
+                  const enabled = item.state === 'enabled';
                   const tooltip = getDisabledTooltip(item);
 
                   return (
                     <tr
                       key={item.id}
-                      className={`transition ${
+                      className={`relative transition ${
                         isHighlighted
-                          ? 'bg-teal-50/70 dark:bg-teal-950/35'
-                          : 'hover:bg-slate-50/70 dark:hover:bg-slate-800/40'
+                          ? 'bg-[var(--win-accent-subtle)] shadow-[inset_3px_0_0_var(--win-accent)]'
+                          : 'win-row-hover'
                       }`}
                     >
-                      <td className="px-4 py-3">
-                        <div className="flex items-center gap-1.5 font-semibold text-slate-900 dark:text-slate-100">
-                          <span>{item.name}</span>
+                      <td className="px-3 py-2.5">
+                        <div className="flex flex-wrap items-center gap-1.5 font-medium text-[var(--win-ink)]">
+                          <span className="truncate max-w-[180px]" title={item.name}>{item.name}</span>
                           {item.exists === false && (
                             <span
                               title={t(lang, 'missingTargetBadge')}
-                              className="inline-flex items-center gap-0.5 rounded bg-rose-50 px-1.5 py-0.5 text-[10px] font-medium text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"
+                              className="inline-flex shrink-0 items-center gap-0.5 rounded-[4px] border border-[var(--win-danger-stroke)] bg-[var(--win-danger-bg)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--win-danger)]"
                             >
                               <AlertCircle className="h-3 w-3" />
                               {t(lang, 'missingTargetBadge')}
@@ -276,26 +275,26 @@ export function StartupManagerPage({
                           )}
                         </div>
                         {item.description && (
-                          <div className="mt-0.5 max-w-xs truncate text-[11px] text-slate-500 dark:text-slate-400">
+                          <div className="mt-0.5 max-w-[200px] truncate text-[11px] text-[var(--win-ink-2)]" title={item.description}>
                             {item.description}
                           </div>
                         )}
                       </td>
 
-                      <td className="px-3 py-3 text-slate-600 dark:text-slate-300">
-                        <div>{item.publisher ?? '—'}</div>
-                        <div className="text-[10px] text-slate-400 dark:text-slate-500">
+                      <td className="max-w-[130px] px-2.5 py-2.5 text-[var(--win-ink-2)]">
+                        <div className="truncate" title={item.publisher ?? undefined}>{item.publisher ?? '—'}</div>
+                        <div className="truncate text-[10.5px] text-[var(--win-ink-3)]">
                           {item.scope === 'machine'
                             ? t(lang, 'scopeMachine')
                             : t(lang, 'scopeCurrentUser')}
                         </div>
                       </td>
 
-                      <td className="px-3 py-3">
+                      <td className="px-2.5 py-2.5">
                         <SourceBadge kind={item.source_kind} lang={lang} />
                       </td>
 
-                      <td className="px-3 py-3">
+                      <td className="px-2.5 py-2.5">
                         <div className="flex flex-wrap gap-1">
                           {item.triggers.map((trig) => (
                             <TriggerChip key={trig} trigger={trig} lang={lang} />
@@ -303,58 +302,59 @@ export function StartupManagerPage({
                         </div>
                       </td>
 
-                      <td className="px-3 py-3 tabular-nums">
+                      <td className="px-2.5 py-2.5 tabular-nums">
                         {item.observed_delay_ms !== null || item.observed_launch_ms !== null ? (
                           <div className="space-y-0.5">
                             {item.observed_delay_ms !== null && (
-                              <span className="inline-flex items-center whitespace-nowrap rounded bg-rose-50 px-1.5 py-0.5 text-[11px] font-semibold text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
-                                {t(lang, 'observedDelayLabel')} {formatDuration(item.observed_delay_ms)}
+                              <span className="inline-flex items-center whitespace-nowrap rounded-[4px] border border-[var(--win-danger-stroke)] bg-[var(--win-danger-bg)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--win-danger)]">
+                                {t(lang, 'observedDelayLabel')}{' '}
+                                {formatDuration(item.observed_delay_ms)}
                               </span>
                             )}
                             {item.observed_launch_ms !== null && (
-                              <div className="whitespace-nowrap text-[11px] text-slate-500 dark:text-slate-400">
-                                {t(lang, 'observedLaunchLabel')} {formatDuration(item.observed_launch_ms)}
+                              <div className="whitespace-nowrap text-[11px] text-[var(--win-ink-2)]">
+                                {t(lang, 'observedLaunchLabel')}{' '}
+                                {formatDuration(item.observed_launch_ms)}
                               </div>
                             )}
                           </div>
                         ) : (
-                          <span className="text-slate-400">—</span>
+                          <span className="text-[var(--win-ink-3)]">—</span>
                         )}
                       </td>
 
-                      <td className="max-w-[210px] px-3 py-3">
+                      <td className="hidden max-w-[160px] px-2.5 py-2.5 xl:table-cell">
                         <code
                           title={item.executable_path ?? item.command}
-                          className="block truncate font-mono text-[11px] text-slate-500 dark:text-slate-400"
+                          className="block truncate font-mono text-[11px] text-[var(--win-ink-2)]"
                         >
                           {item.executable_path ?? item.command}
                         </code>
                       </td>
 
-                      <td className="px-4 py-3 text-right">
+                      <td className="px-3 py-2.5 text-right">
                         <div className="inline-flex items-center justify-end gap-2">
                           <CapabilityIcon capability={item.control_capability} lang={lang} />
+                          {/* Authentic Windows 11 WinUI 3 ToggleSwitch */}
                           <button
                             type="button"
                             role="switch"
-                            aria-checked={item.state === 'enabled'}
+                            aria-checked={enabled}
                             aria-label={item.name}
                             disabled={locked || isBusy}
                             title={tooltip}
-                            onClick={() => onToggleItem(item, item.state !== 'enabled')}
-                            className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border-2 border-transparent transition focus:outline-none focus:ring-2 focus:ring-teal-500/40 ${
-                              item.state === 'enabled'
-                                ? 'bg-teal-600'
-                                : 'bg-slate-300 dark:bg-slate-600'
-                            } ${
-                              locked || isBusy
-                                ? 'cursor-not-allowed opacity-45'
-                                : 'cursor-pointer'
-                            }`}
+                            onClick={() => onToggleItem(item, !enabled)}
+                            className={`relative inline-flex h-5 w-10 shrink-0 items-center rounded-full border transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--win-accent)] ${
+                              enabled
+                                ? 'border-[var(--win-accent)] bg-[var(--win-accent)]'
+                                : 'border-[var(--win-ink-2)]/70 bg-transparent hover:bg-[var(--win-hover)]'
+                            } ${locked || isBusy ? 'cursor-not-allowed opacity-40' : 'cursor-pointer'}`}
                           >
                             <span
-                              className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow transition ${
-                                item.state === 'enabled' ? 'translate-x-4' : 'translate-x-0'
+                              className={`pointer-events-none inline-block h-3 w-3 rounded-full transition-transform ${
+                                enabled
+                                  ? 'translate-x-[22px] bg-[var(--win-on-accent)]'
+                                  : 'translate-x-[3px] bg-[var(--win-ink-2)]'
                               }`}
                             />
                           </button>
@@ -372,8 +372,8 @@ export function StartupManagerPage({
         )}
 
         {/* Elevation hint footer */}
-        <div className="flex items-center gap-2 border-t border-slate-100 bg-slate-50/60 px-4 py-2.5 text-[11px] text-slate-500 dark:border-slate-800 dark:bg-slate-800/30 dark:text-slate-400">
-          <Shield className="h-3.5 w-3.5 text-amber-500" />
+        <div className="flex items-center gap-2 border-t border-[var(--win-stroke)] bg-[var(--win-layer-subtle)] px-4 py-2 text-[11px] text-[var(--win-ink-2)]">
+          <Shield className="h-3.5 w-3.5 text-[var(--win-warning)]" />
           <span>{t(lang, 'capElevationTooltip')}</span>
         </div>
       </section>

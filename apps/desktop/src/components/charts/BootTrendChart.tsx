@@ -31,7 +31,7 @@ export function BootTrendChart({
 
   if (ordered.length === 0) {
     return (
-      <div className="flex h-56 items-center justify-center rounded-xl border border-dashed border-slate-200 text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">
+      <div className="flex h-56 items-center justify-center rounded-md border border-dashed border-[var(--win-stroke-strong)] text-[13px] text-[var(--win-ink-2)]">
         {t(lang, 'trendNoData')}
       </div>
     );
@@ -54,7 +54,7 @@ export function BootTrendChart({
   const yTicks = [0, 0.25, 0.5, 0.75, 1].map((r) => Math.round(yMax * r));
 
   const slotW = plotW / ordered.length;
-  const barW = Math.min(36, Math.max(14, slotW * 0.58));
+  const barW = Math.min(34, Math.max(14, slotW * 0.56));
 
   const baselineMarkers = useMemo(() => {
     const firstMs = new Date(ordered[0].boot_start_utc).getTime();
@@ -64,7 +64,6 @@ export function BootTrendChart({
     for (const bl of baselines) {
       const blMs = new Date(bl.changed_at_utc).getTime();
       if (blMs < firstMs || blMs > lastMs + 86_400_000) continue;
-      // Place vertical divider right before the first boot after changed_at_utc
       const afterIdx = ordered.findIndex((b) => new Date(b.boot_start_utc).getTime() >= blMs);
       let x: number;
       if (afterIdx === -1) {
@@ -83,29 +82,29 @@ export function BootTrendChart({
 
   return (
     <div className="relative w-full">
-      <div className="mb-3 flex flex-wrap items-center gap-4 text-xs text-slate-600 dark:text-slate-400">
+      <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11.5px] text-[var(--win-ink-2)]">
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-sm bg-teal-500" />
+          <span className="h-2.5 w-2.5 rounded-[2px] bg-[var(--win-chart-main)]" />
           {t(lang, 'trendMainPath')}
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-sm bg-sky-400 dark:bg-sky-500/80" />
+          <span className="h-2.5 w-2.5 rounded-[2px] bg-[var(--win-chart-post)] opacity-75" />
           {t(lang, 'trendPostBoot')}
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-full bg-sky-600" />
+          <span className="h-2 w-2 rounded-full bg-[var(--win-accent)]" />
           {t(lang, 'bootCold')}
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-full bg-teal-500" />
+          <span className="h-2 w-2 rounded-full bg-[var(--win-chart-post)]" />
           {t(lang, 'bootFastStartup')}
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-full bg-rose-500" />
+          <span className="h-2 w-2 rounded-full bg-[var(--win-chart-degraded)]" />
           {t(lang, 'trendDegraded')}
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="inline-block h-3 w-0.5 border-l-2 border-dashed border-amber-500" />
+          <span className="inline-block h-3 w-0.5 border-l-2 border-dashed border-[var(--win-chart-baseline)]" />
           {t(lang, 'trendBaselineMarker')}
         </span>
       </div>
@@ -126,7 +125,7 @@ export function BootTrendChart({
                 x2={width - padRight}
                 y1={y}
                 y2={y}
-                className="stroke-slate-200 dark:stroke-slate-800"
+                stroke="var(--win-chart-grid)"
                 strokeDasharray={val === 0 ? undefined : '3 3'}
                 strokeWidth="1"
               />
@@ -134,7 +133,8 @@ export function BootTrendChart({
                 x={padLeft - 8}
                 y={y + 4}
                 textAnchor="end"
-                className="fill-slate-400 text-[10px] tabular-nums dark:fill-slate-500"
+                fill="var(--win-ink-3)"
+                className="text-[10px] tabular-nums"
               >
                 {`${Math.round(val / 1000)}s`}
               </text>
@@ -153,10 +153,10 @@ export function BootTrendChart({
           const isHovered = hoveredIdx === idx;
           const typeColor =
             boot.boot_type === 'cold'
-              ? '#0284c7'
+              ? 'var(--win-accent)'
               : boot.boot_type === 'fast_startup'
-                ? '#14b8a6'
-                : '#94a3b8';
+                ? 'var(--win-chart-post)'
+                : 'var(--win-ink-3)';
 
           return (
             <g
@@ -169,15 +169,14 @@ export function BootTrendChart({
               onMouseLeave={() => setHoveredIdx(null)}
               onClick={() => onSelectBoot?.(boot.boot_id)}
             >
-              {/* Hover highlight column */}
               {isHovered && (
                 <rect
                   x={padLeft + idx * slotW + 2}
                   y={padTop}
                   width={Math.max(0, slotW - 4)}
                   height={plotH}
-                  rx="6"
-                  className="fill-slate-200/45 dark:fill-slate-800/60"
+                  rx="4"
+                  fill="var(--win-hover)"
                 />
               )}
 
@@ -188,9 +187,7 @@ export function BootTrendChart({
                 width={barW}
                 height={Math.max(1, mainH)}
                 rx="2"
-                className={`transition-opacity ${
-                  isHovered ? 'fill-teal-600 dark:fill-teal-400' : 'fill-teal-500'
-                }`}
+                fill={isHovered ? 'var(--win-chart-main-hover)' : 'var(--win-chart-main)'}
               />
 
               {/* PostBoot top segment */}
@@ -199,10 +196,9 @@ export function BootTrendChart({
                 y={postY}
                 width={barW}
                 height={Math.max(1, postH)}
-                rx="3"
-                className={`transition-opacity ${
-                  isHovered ? 'fill-sky-500 dark:fill-sky-400' : 'fill-sky-400/90 dark:fill-sky-500/80'
-                }`}
+                rx="2"
+                fill={isHovered ? 'var(--win-chart-post-hover)' : 'var(--win-chart-post)'}
+                fillOpacity={isHovered ? '0.88' : '0.68'}
               />
 
               {/* Degraded outline dot */}
@@ -211,17 +207,18 @@ export function BootTrendChart({
                   cx={cx}
                   cy={postY - 6}
                   r="3"
-                  className="fill-rose-500"
+                  fill="var(--win-chart-degraded)"
                 />
               )}
 
               {/* X-axis Boot Type indicator dot + date label */}
-              <circle cx={cx} cy={padTop + plotH + 14} r="3.5" fill={typeColor} />
+              <circle cx={cx} cy={padTop + plotH + 14} r="3" fill={typeColor} />
               <text
                 x={cx}
                 y={padTop + plotH + 30}
                 textAnchor="middle"
-                className="fill-slate-500 text-[10px] tabular-nums dark:fill-slate-400"
+                fill="var(--win-ink-2)"
+                className="text-[10px] tabular-nums"
               >
                 {formatDayLabel(boot.boot_start_utc)}
               </text>
@@ -248,7 +245,6 @@ export function BootTrendChart({
               onMouseLeave={() => setHoveredBaseline(null)}
               onClick={() => onSelectBaseline(baseline.id)}
             >
-              {/* Wider invisible hit target */}
               <line
                 x1={x}
                 x2={x}
@@ -262,8 +258,8 @@ export function BootTrendChart({
                 x2={x}
                 y1={padTop - 10}
                 y2={padTop + plotH}
-                stroke="#f59e0b"
-                strokeWidth="2"
+                stroke="var(--win-chart-baseline)"
+                strokeWidth="1.5"
                 strokeDasharray="4 3"
               />
               <g transform={`translate(${x}, ${padTop - 18})`}>
@@ -272,14 +268,15 @@ export function BootTrendChart({
                   y="-11"
                   width={pillW}
                   height="18"
-                  rx="9"
-                  className="fill-amber-500 transition hover:fill-amber-600"
+                  rx="4"
+                  fill="var(--win-chart-baseline)"
                 />
                 <text
                   x="0"
                   y="1.5"
                   textAnchor="middle"
-                  className="fill-white text-[9.5px] font-semibold"
+                  fill="#ffffff"
+                  className="text-[9.5px] font-semibold"
                 >
                   {label}
                 </text>
@@ -289,14 +286,14 @@ export function BootTrendChart({
         })}
       </svg>
 
-      {/* Interactive Tooltip */}
+      {/* WinUI 3 Flyout Tooltip */}
       {hoveredBoot && (
-        <div className="pointer-events-none absolute top-2 right-2 z-10 w-60 rounded-xl border border-slate-200 bg-white/95 p-3 text-xs shadow-lg backdrop-blur dark:border-slate-700 dark:bg-slate-900/95">
+        <div className="pointer-events-none absolute top-2 right-2 z-10 w-60 rounded-lg border border-[var(--win-stroke-strong)] bg-[var(--win-flyout)] p-3 text-[12px] shadow-md backdrop-blur">
           <div className="mb-1.5 flex items-center justify-between gap-2">
-            <span className="font-semibold text-slate-900 dark:text-white">
+            <span className="font-semibold text-[var(--win-ink)]">
               {formatDateTime(hoveredBoot.boot_start_utc, lang)}
             </span>
-            <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+            <span className="rounded-[4px] border border-[var(--win-stroke)] bg-[var(--win-layer-subtle)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--win-ink-2)]">
               {hoveredBoot.boot_type === 'cold'
                 ? t(lang, 'bootCold')
                 : hoveredBoot.boot_type === 'fast_startup'
@@ -304,10 +301,10 @@ export function BootTrendChart({
                   : t(lang, 'bootUnknown')}
             </span>
           </div>
-          <div className="space-y-1 tabular-nums text-slate-600 dark:text-slate-300">
+          <div className="space-y-1 tabular-nums text-[var(--win-ink-2)]">
             <div className="flex justify-between">
               <span>{t(lang, 'trendTooltipTotal')}</span>
-              <span className="font-semibold text-slate-900 dark:text-white">
+              <span className="font-semibold text-[var(--win-ink)]">
                 {formatSeconds(hoveredBoot.phases.total_ms, lang)}
               </span>
             </div>
@@ -332,22 +329,22 @@ export function BootTrendChart({
       )}
 
       {hoveredBaseline && (
-        <div className="pointer-events-none absolute top-2 right-2 z-10 w-64 rounded-xl border border-amber-200 bg-amber-50/95 p-3 text-xs shadow-lg backdrop-blur dark:border-amber-800 dark:bg-amber-950/95">
+        <div className="pointer-events-none absolute top-2 right-2 z-10 w-64 rounded-lg border border-[var(--win-warning-stroke)] bg-[var(--win-flyout)] p-3 text-[12px] shadow-md backdrop-blur">
           <div className="mb-1 flex items-center justify-between">
-            <span className="font-semibold text-amber-900 dark:text-amber-100">
+            <span className="font-semibold text-[var(--win-warning)]">
               {t(lang, 'trendBaselineMarker')}
             </span>
-            <span className="text-[10px] text-amber-700 dark:text-amber-300">
+            <span className="text-[10.5px] text-[var(--win-ink-2)]">
               {formatDayLabel(hoveredBaseline.changed_at_utc)}
             </span>
           </div>
-          <div className="font-medium text-slate-900 dark:text-white">
+          <div className="font-medium text-[var(--win-ink)]">
             {hoveredBaseline.startup_item_name}
           </div>
-          <div className="mt-0.5 text-slate-600 dark:text-slate-300">
+          <div className="mt-0.5 text-[var(--win-ink-2)]">
             {hoveredBaseline.previous_state} → {hoveredBaseline.new_state}
           </div>
-          <div className="mt-1.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+          <div className="mt-1.5 text-[11px] font-medium text-[var(--win-accent)]">
             {t(lang, 'trendBaselineClickHint')}
           </div>
         </div>

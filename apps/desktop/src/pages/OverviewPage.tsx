@@ -60,26 +60,26 @@ export function OverviewPage({
   const latestBoot = overview.latest_boot;
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
+    <div className="space-y-5">
+      {/* Page Header */}
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">
+          <h1 className="text-[24px] leading-tight font-semibold tracking-tight text-[var(--win-ink)]">
             {t(lang, 'overviewTitle')}
           </h1>
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+          <p className="mt-1 text-[13px] text-[var(--win-ink-2)]">
             {t(lang, 'overviewSubtitle')}
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 pt-0.5">
           {overview.pending_current_boot ? (
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-medium text-amber-800 dark:border-amber-800/70 dark:bg-amber-950/60 dark:text-amber-300">
+            <span className="inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--win-warning-stroke)] bg-[var(--win-warning-bg)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--win-warning)]">
               <Clock className="h-3.5 w-3.5" />
               {t(lang, 'pendingBadge')}
             </span>
           ) : (
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/60 dark:text-emerald-300">
+            <span className="inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--win-success-stroke)] bg-[var(--win-success-bg)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--win-success)]">
               {t(lang, 'recordedBadge')}
             </span>
           )}
@@ -87,21 +87,19 @@ export function OverviewPage({
         </div>
       </header>
 
-      {/* Missing Event Log ACL Banner */}
+      {/* WinUI 3 InfoBar: Missing Event Log ACL */}
       {overview.acl.state === 'not_granted' && (
         <section
           role="alert"
-          className="flex flex-col gap-3 rounded-2xl border border-amber-300/80 bg-amber-50/90 p-4 shadow-xs sm:flex-row sm:items-center sm:justify-between dark:border-amber-700/70 dark:bg-amber-950/40"
+          className="flex flex-col gap-3 rounded-lg border border-[var(--win-warning-stroke)] bg-[var(--win-warning-bg)] px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
         >
           <div className="flex items-start gap-3">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-700 dark:bg-amber-900/60 dark:text-amber-300">
-              <ShieldAlert className="h-5 w-5" />
-            </div>
-            <div>
-              <h2 className="text-sm font-semibold text-amber-950 dark:text-amber-100">
+            <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[var(--win-warning)]" />
+            <div className="min-w-0">
+              <h2 className="text-[13px] font-semibold text-[var(--win-ink)]">
                 {t(lang, 'aclBannerTitle')}
               </h2>
-              <p className="mt-0.5 text-xs leading-relaxed text-amber-800/90 dark:text-amber-200/85">
+              <p className="mt-0.5 text-[12px] leading-relaxed text-[var(--win-ink-2)]">
                 {t(lang, 'aclBannerBody')}
               </p>
             </div>
@@ -110,23 +108,23 @@ export function OverviewPage({
             type="button"
             onClick={onGrantAcl}
             disabled={grantingAcl}
-            className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-amber-600 px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-amber-700 disabled:opacity-60"
+            className="win-btn-accent inline-flex shrink-0 items-center justify-center gap-1.5 px-3.5 py-1.5 text-[12px] font-medium disabled:opacity-60"
           >
             {grantingAcl ? t(lang, 'aclGranting') : t(lang, 'aclGrantBtn')}
           </button>
         </section>
       )}
 
-      {/* Pending current boot note */}
+      {/* Pending current boot InfoBar */}
       {overview.pending_current_boot && (
-        <div className="flex items-center gap-2.5 rounded-xl border border-slate-200/80 bg-white/80 px-4 py-2.5 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-300">
-          <AlertTriangle className="h-4 w-4 shrink-0 text-amber-500" />
+        <div className="flex items-center gap-2.5 rounded-lg border border-[var(--win-stroke)] bg-[var(--win-card)] px-3.5 py-2.5 text-[12px] text-[var(--win-ink-2)]">
+          <AlertTriangle className="h-4 w-4 shrink-0 text-[var(--win-warning)]" />
           <span>{t(lang, 'pendingBanner')}</span>
         </div>
       )}
 
       {/* Summary KPI Cards */}
-      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+      <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
         <KpiCard
           icon={Clock}
           label={t(lang, 'kpiCurrentBoot')}
@@ -143,7 +141,6 @@ export function OverviewPage({
           label={t(lang, 'kpiFirmware')}
           value={formatSeconds(overview.firmware_ms ?? latestBoot?.firmware_ms, lang)}
           hint={t(lang, 'kpiFirmwareHint')}
-          accent="indigo"
         />
         <KpiCard
           icon={Timer}
@@ -154,36 +151,34 @@ export function OverviewPage({
               ? `${formatDuration(latestBoot.phases.main_path_ms)} + ${formatDuration(latestBoot.phases.post_boot_ms)}`
               : t(lang, 'kpiTotalLatestHint')
           }
-          accent="teal"
+          accentValue
         />
         <KpiCard
           icon={Layers}
           label={t(lang, 'kpiStartupApps')}
           value={latestBoot ? String(latestBoot.startup_apps_count) : '—'}
           hint={t(lang, 'kpiStartupAppsHint')}
-          accent="sky"
         />
         <KpiCard
           icon={Database}
           label={t(lang, 'kpiHistoryCoverage')}
           value={String(overview.stats.boot_count)}
           hint={`${t(lang, 'kpiHistoryBoots')} · ${overview.stats.baseline_count} ${t(lang, 'kpiHistoryBaselines')}`}
-          accent="amber"
         />
       </section>
 
       {/* Boot Trend Stacked Bar Chart */}
-      <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900/75">
+      <section className="win-card p-5">
         <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+            <h2 className="text-[15px] font-semibold text-[var(--win-ink)]">
               {t(lang, 'trendTitle')}
             </h2>
-            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+            <p className="mt-0.5 text-[12px] text-[var(--win-ink-2)]">
               {t(lang, 'trendSubtitle')}
             </p>
           </div>
-          <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs dark:border-slate-700 dark:bg-slate-800">
+          <div className="win-segmented inline-flex text-[12px]">
             {(
               [
                 ['7', t(lang, 'trendWindow7')],
@@ -195,10 +190,10 @@ export function OverviewPage({
                 key={key}
                 type="button"
                 onClick={() => setTrendWindow(key)}
-                className={`rounded-md px-2.5 py-1 font-medium transition ${
+                className={`rounded-[4px] px-2.5 py-1 font-medium transition ${
                   trendWindow === key
-                    ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white'
-                    : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100'
+                    ? 'win-segmented-active'
+                    : 'text-[var(--win-ink-2)] hover:text-[var(--win-ink)]'
                 }`}
               >
                 {label}
@@ -216,15 +211,13 @@ export function OverviewPage({
         />
 
         {/* Quick Baseline Chips */}
-        <div className="mt-5 border-t border-slate-100 pt-4 dark:border-slate-800">
-          <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300">
-            <GitCompareArrows className="h-3.5 w-3.5 text-amber-500" />
+        <div className="mt-4 border-t border-[var(--win-stroke)] pt-3.5">
+          <div className="mb-2 flex items-center gap-1.5 text-[12px] font-medium text-[var(--win-ink-2)]">
+            <GitCompareArrows className="h-3.5 w-3.5 text-[var(--win-warning)]" />
             {t(lang, 'baselinesTitle')}
           </div>
           {baselines.length === 0 ? (
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              {t(lang, 'baselinesEmpty')}
-            </p>
+            <p className="text-[12px] text-[var(--win-ink-2)]">{t(lang, 'baselinesEmpty')}</p>
           ) : (
             <div className="flex flex-wrap gap-2">
               {baselines.slice(0, 6).map((bl) => (
@@ -232,15 +225,16 @@ export function OverviewPage({
                   key={bl.id}
                   type="button"
                   onClick={() => onJumpToBaselineCompare(bl.id)}
-                  className="group inline-flex items-center gap-2 rounded-lg border border-amber-200/80 bg-amber-50/70 px-3 py-1.5 text-xs text-amber-900 transition hover:border-amber-300 hover:bg-amber-100/80 dark:border-amber-800/60 dark:bg-amber-950/35 dark:text-amber-200 dark:hover:bg-amber-900/40"
+                  className="win-control group inline-flex items-center gap-2 px-2.5 py-1 text-[12px]"
                 >
-                  <span className="font-semibold">{bl.startup_item_name}</span>
-                  <span className="text-amber-700/80 dark:text-amber-300/80">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[var(--win-warning)]" />
+                  <span className="font-medium text-[var(--win-ink)]">{bl.startup_item_name}</span>
+                  <span className="text-[var(--win-ink-2)]">
                     {bl.new_state === 'disabled'
                       ? t(lang, 'baselineActionDisabled')
                       : t(lang, 'baselineActionEnabled')}
                   </span>
-                  <span className="inline-flex items-center gap-0.5 font-medium text-amber-800 group-hover:underline dark:text-amber-300">
+                  <span className="inline-flex items-center gap-0.5 font-medium text-[var(--win-accent)] group-hover:underline">
                     {t(lang, 'baselineCompareBtn')}
                     <ArrowRight className="h-3 w-3" />
                   </span>
@@ -252,70 +246,77 @@ export function OverviewPage({
       </section>
 
       {/* Top Slowdown Ranking Table */}
-      <section className="rounded-2xl border border-slate-200/80 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900/75">
-        <div className="border-b border-slate-100 px-5 py-4 dark:border-slate-800">
-          <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+      <section className="win-card overflow-hidden">
+        <div className="border-b border-[var(--win-stroke)] px-5 py-3.5">
+          <h2 className="text-[15px] font-semibold text-[var(--win-ink)]">
             {t(lang, 'rankingTitle')}
           </h2>
-          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+          <p className="mt-0.5 text-[12px] text-[var(--win-ink-2)]">
             {t(lang, 'rankingSubtitle')}
           </p>
         </div>
 
         {ranking.length === 0 ? (
-          <div className="px-5 py-8 text-center text-sm text-slate-500 dark:text-slate-400">
+          <div className="px-5 py-8 text-center text-[13px] text-[var(--win-ink-2)]">
             {t(lang, 'noRankingData')}
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="bg-slate-50/80 text-xs font-medium text-slate-500 dark:bg-slate-800/50 dark:text-slate-400">
+            <table className="w-full text-left text-[12.5px]">
+              <thead className="win-table-head text-[11.5px] font-medium">
                 <tr>
-                  <th className="px-5 py-2.5">{t(lang, 'colItem')}</th>
-                  <th className="px-4 py-2.5">{t(lang, 'colKind')}</th>
-                  <th className="px-4 py-2.5 text-right">{t(lang, 'colOccurrences')}</th>
-                  <th className="px-4 py-2.5 text-right">{t(lang, 'colAvgDelay')}</th>
-                  <th className="px-4 py-2.5 text-right">{t(lang, 'colMaxDelay')}</th>
-                  <th className="px-4 py-2.5 text-right">{t(lang, 'colAvgTotal')}</th>
-                  <th className="px-5 py-2.5 text-right">{t(lang, 'colLinked')}</th>
+                  <th className="whitespace-nowrap px-5 py-2.5">{t(lang, 'colItem')}</th>
+                  <th className="whitespace-nowrap px-4 py-2.5">{t(lang, 'colKind')}</th>
+                  <th className="whitespace-nowrap px-4 py-2.5 text-right">
+                    {t(lang, 'colOccurrences')}
+                  </th>
+                  <th className="whitespace-nowrap px-4 py-2.5 text-right">
+                    {t(lang, 'colAvgDelay')}
+                  </th>
+                  <th className="whitespace-nowrap px-4 py-2.5 text-right">
+                    {t(lang, 'colMaxDelay')}
+                  </th>
+                  <th className="whitespace-nowrap px-4 py-2.5 text-right">
+                    {t(lang, 'colAvgTotal')}
+                  </th>
+                  <th className="whitespace-nowrap px-5 py-2.5 text-right">
+                    {t(lang, 'colLinked')}
+                  </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+              <tbody className="divide-y divide-[var(--win-stroke)]">
                 {ranking.map((entry) => (
-                  <tr
-                    key={entry.key}
-                    className="transition hover:bg-slate-50/70 dark:hover:bg-slate-800/40"
-                  >
-                    <td className="px-5 py-3 font-medium text-slate-900 dark:text-slate-100">
+                  <tr key={entry.key} className="win-row-hover transition">
+                    <td className="px-5 py-2.5 font-medium text-[var(--win-ink)]">
                       {entry.display_name}
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="px-4 py-2.5">
                       <SlowdownKindBadge kind={entry.kind} lang={lang} />
                     </td>
-                    <td className="px-4 py-3 text-right tabular-nums text-slate-600 dark:text-slate-300">
+                    <td className="px-4 py-2.5 text-right tabular-nums text-[var(--win-ink-2)]">
                       {entry.occurrences}/{entry.total_boots_sampled}
                     </td>
-                    <td className="px-4 py-3 text-right font-semibold tabular-nums text-rose-600 dark:text-rose-400">
+                    <td className="px-4 py-2.5 text-right font-semibold tabular-nums text-[var(--win-danger)]">
                       {formatDuration(entry.avg_degradation_ms)}
                     </td>
-                    <td className="px-4 py-3 text-right tabular-nums text-slate-600 dark:text-slate-300">
+                    <td className="px-4 py-2.5 text-right tabular-nums text-[var(--win-ink-2)]">
                       {formatDuration(entry.max_degradation_ms)}
                     </td>
-                    <td className="px-4 py-3 text-right tabular-nums text-slate-600 dark:text-slate-300">
+                    <td className="px-4 py-2.5 text-right tabular-nums text-[var(--win-ink-2)]">
                       {formatDuration(entry.avg_total_ms)}
                     </td>
-                    <td className="px-5 py-3 text-right">
+                    <td className="px-5 py-2.5 text-right">
                       {entry.linked_startup_item_id ? (
                         <button
                           type="button"
                           onClick={() => onJumpToStartupItem(entry.linked_startup_item_id!)}
-                          className="inline-flex items-center gap-1 rounded-full border border-teal-200 bg-teal-50 px-2.5 py-0.5 text-xs font-medium text-teal-700 transition hover:bg-teal-100 dark:border-teal-800/60 dark:bg-teal-950/50 dark:text-teal-300 dark:hover:bg-teal-900/60"
+                          className="inline-flex items-center gap-1 whitespace-nowrap rounded-[4px] border border-[var(--win-accent-stroke)] bg-[var(--win-accent-subtle)] px-2 py-0.5 text-[11.5px] font-medium text-[var(--win-accent)] transition hover:opacity-85"
                         >
                           {t(lang, 'linkedBadge')}
                           <ArrowRight className="h-3 w-3" />
                         </button>
                       ) : (
-                        <span className="text-xs text-slate-400">—</span>
+                        <span className="text-[12px] text-[var(--win-ink-3)]">—</span>
                       )}
                     </td>
                   </tr>
@@ -334,47 +335,32 @@ function KpiCard({
   label,
   value,
   hint,
-  accent = 'slate',
+  accentValue,
   compactValue,
 }: {
   icon: React.ComponentType<{ className?: string }>;
   label: string;
   value: string;
   hint: string;
-  accent?: 'slate' | 'teal' | 'indigo' | 'sky' | 'amber';
+  accentValue?: boolean;
   compactValue?: boolean;
 }) {
-  const iconColors: Record<string, string> = {
-    slate: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300',
-    teal: 'bg-teal-50 text-teal-600 dark:bg-teal-950/60 dark:text-teal-400',
-    indigo: 'bg-indigo-50 text-indigo-600 dark:bg-indigo-950/60 dark:text-indigo-400',
-    sky: 'bg-sky-50 text-sky-600 dark:bg-sky-950/60 dark:text-sky-400',
-    amber: 'bg-amber-50 text-amber-600 dark:bg-amber-950/60 dark:text-amber-400',
-  };
-
   return (
-    <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900/75">
+    <div className="win-card p-3.5">
       <div className="flex items-center justify-between gap-2">
-        <span
-          title={label}
-          className="truncate text-xs font-medium text-slate-500 dark:text-slate-400"
-        >
+        <span title={label} className="truncate text-[11.5px] font-medium text-[var(--win-ink-2)]">
           {label}
         </span>
-        <span
-          className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${iconColors[accent]}`}
-        >
-          <Icon className="h-3.5 w-3.5" />
-        </span>
+        <Icon className="h-3.5 w-3.5 shrink-0 text-[var(--win-ink-3)]" />
       </div>
       <div
-        className={`mt-2.5 font-semibold tracking-tight tabular-nums text-slate-900 dark:text-white ${
-          compactValue ? 'text-base leading-snug' : 'text-2xl'
-        }`}
+        className={`mt-2 font-semibold tracking-tight tabular-nums ${
+          accentValue ? 'text-[var(--win-accent)]' : 'text-[var(--win-ink)]'
+        } ${compactValue ? 'text-[15px] leading-snug' : 'text-[22px] leading-tight'}`}
       >
         {value}
       </div>
-      <p title={hint} className="mt-1 truncate text-[11px] text-slate-400 dark:text-slate-500">
+      <p title={hint} className="mt-1 truncate text-[11px] text-[var(--win-ink-3)]">
         {hint}
       </p>
     </div>

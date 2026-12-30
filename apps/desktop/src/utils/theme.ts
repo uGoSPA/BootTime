@@ -28,6 +28,7 @@ export function applyTheme(pref: ThemePreference): void {
   if (typeof document === 'undefined') return;
   const isDark = resolveDarkMode(pref);
   document.documentElement.classList.toggle('dark', isDark);
+  document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
   try {
     window.localStorage.setItem(STORAGE_KEY, pref);
   } catch {

@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="t">
+  <title id="t">BootTime</title>
+  <defs>
+    <!-- Anodized graphite tile matching Windows 11 / Argus utility icons -->
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2f343d"/>
+      <stop offset="1" stop-color="#181b20"/>
+    </linearGradient>
+
+    <!-- Row 1: Firmware / Pre-OS (cool metallic silver-slate) -->
+    <linearGradient id="barFirmware" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#aeb8c5"/>
+      <stop offset="1" stop-color="#7c8796"/>
+    </linearGradient>
+
+    <!-- Row 2: OS Main Path (Windows 11 Fluent Blue) -->
+    <linearGradient id="barMain" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#1a8ef0"/>
+      <stop offset="1" stop-color="#0067c0"/>
+    </linearGradient>
+
+    <!-- Row 3: Post-Boot / Ready (luminous Windows 11 Accent Cyan) -->
+    <linearGradient id="barPost" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#60cdff"/>
+      <stop offset="1" stop-color="#28a8ea"/>
+    </linearGradient>
+
+    <!-- Subtle top highlight bevel on bars -->
+    <linearGradient id="barBevel" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.32"/>
+      <stop offset="0.45" stop-color="#ffffff" stop-opacity="0.06"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0.12"/>
+    </linearGradient>
+
+    <filter id="barShadow" x="-12%" y="-25%" width="124%" height="170%">
+      <feDropShadow dx="0" dy="2.5" stdDeviation="3" flood-color="#000000" flood-opacity="0.36"/>
+    </filter>
+  </defs>
+
+  <!-- Outer superellipse squircle -->
+  <path d="M157.6 12c30.24 0 45.36 0 56.92 5.89a54 54 0 0 1 23.6 23.6c5.89 11.55 5.89 26.67 5.89 56.92L244 157.6c0 30.24 0 45.36 -5.89 56.92a54 54 0 0 1 -23.6 23.6c-11.55 5.89 -26.67 5.89 -56.92 5.89L98.4 244c-30.24 0 -45.36 0 -56.92 -5.89a54 54 0 0 1 -23.6 -23.6c-5.89 -11.55 -5.89 -26.67 -5.89 -56.92L12 98.4c0 -30.24 0 -45.36 5.89 -56.92a54 54 0 0 1 23.6 -23.6c11.55 -5.89 26.67 -5.89 56.92 -5.89Z" fill="url(#tile)"/>
+
+  <!-- Crisp inner rim for contrast on both light and dark taskbars -->
+  <path d="M158.5 13.5c29.4 0 44.1 0 55.33 5.72a52.5 52.5 0 0 1 22.94 22.94c5.72 11.23 5.72 25.93 5.72 55.33L242.5 158.5c0 29.4 0 44.1 -5.72 55.33a52.5 52.5 0 0 1 -22.94 22.94c-11.23 5.72 -25.93 5.72 -55.33 5.72L97.5 242.5c-29.4 0 -44.1 0 -55.33 -5.72a52.5 52.5 0 0 1 -22.94 -22.94c-5.72 -11.23 -5.72 -25.93 -5.72 -55.33L13.5 97.5c0 -29.4 0 -44.1 5.72 -55.33a52.5 52.5 0 0 1 22.94 -22.94c11.23 -5.72 25.93 -5.72 55.33 -5.72Z" fill="none" stroke="#ffffff" stroke-opacity="0.13" stroke-width="3"/>
+
+  <!-- Subtle recessed vertical timeline guides -->
+  <g stroke="#ffffff" stroke-opacity="0.07" stroke-width="2">
+    <line x1="82" y1="54" x2="82" y2="206"/>
+    <line x1="130" y1="54" x2="130" y2="206"/>
+  </g>
+
+  <!-- Subtle top-left telemetry accent dot + muted window indicators -->
+  <circle cx="51" cy="44" r="5.5" fill="#60cdff"/>
+  <circle cx="71" cy="44" r="5" fill="#cfd1d5" fill-opacity="0.45"/>
+  <circle cx="91" cy="44" r="5" fill="#cfd1d5" fill-opacity="0.28"/>
+
+  <!-- Desktop-ready milestone line (aligned to end of OS Main Path bar) -->
+  <line x1="178" y1="56" x2="178" y2="206" stroke="#60cdff" stroke-opacity="0.52" stroke-width="2.5" stroke-dasharray="6 5" stroke-linecap="round"/>
+  <path d="M178 40 L185.5 47.5 L178 55 L170.5 47.5 Z" fill="#60cdff"/>
+
+  <!-- Three stepped Boot Phase Waterfall bars -->
+  <g filter="url(#barShadow)">
+    <!-- Row 1: Firmware / Pre-OS -->
+    <rect x="44" y="72" width="68" height="28" rx="7" fill="url(#barFirmware)"/>
+    <rect x="44.75" y="72.75" width="66.5" height="26.5" rx="6.25" fill="none" stroke="url(#barBevel)" stroke-width="1.5"/>
+
+    <!-- Row 2: OS Main Path (ends right on the desktop-ready milestone) -->
+    <rect x="82" y="118" width="96" height="28" rx="7" fill="url(#barMain)"/>
+    <rect x="82.75" y="118.75" width="94.5" height="26.5" rx="6.25" fill="none" stroke="url(#barBevel)" stroke-width="1.5"/>
+
+    <!-- Row 3: Post-Boot / Ready -->
+    <rect x="134" y="164" width="78" height="28" rx="7" fill="url(#barPost)"/>
+    <rect x="134.75" y="164.75" width="76.5" height="26.5" rx="6.25" fill="none" stroke="url(#barBevel)" stroke-width="1.5"/>
+  </g>
+</svg>

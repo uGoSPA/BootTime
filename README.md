@@ -1,135 +1,155 @@
-# BootTime
+<div align="center">
+  <img src="assets/brand/boottime.svg" width="84" alt="BootTime logo">
+  <h1>BootTime</h1>
+  <p><b>Windows boot-time analyzer, tiered startup manager, and A/B comparator.</b><br>
+  Built with Rust, Tauri, and SQLite — no background daemon required.</p>
 
-[中文说明](README.zh-CN.md)
+  <p><b>English</b> · <a href="README.zh-CN.md">简体中文</a></p>
 
-**BootTime v3** is a Windows boot-latency analyzer, tiered startup manager, and before/after comparison tool powered by a shared Rust core, a native `boottime` CLI, a standalone read-only stdio MCP server, and a Tauri v2 desktop app. It reads Windows' built-in event logs and archives boot history on demand in a local SQLite database — **no background daemon or resident tray service required**.
+  <p>
+    <a href="https://github.com/uGoSPA/BootTime/releases"><img src="https://img.shields.io/github/v/release/uGoSPA/BootTime?include_prereleases&sort=semver&label=release&color=0067C0" alt="Latest release"></a>
+    <a href="https://github.com/uGoSPA/BootTime/actions/workflows/ci.yml"><img src="https://github.com/uGoSPA/BootTime/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
+    <img src="https://img.shields.io/badge/platform-Windows%2010%20%2F%2011%20(x64%20%C2%B7%20ARM64)-0078D4" alt="Windows 10 and 11">
+    <a href="LICENSE"><img src="https://img.shields.io/badge/license-MITNC--1.0-A42E2B" alt="MITNC-1.0 License"></a>
+  </p>
 
-## Highlights
+  <p>
+    <a href="#-features">Features</a> ·
+    <a href="#-why-boottime">Compare</a> ·
+    <a href="#-install">Install</a> ·
+    <a href="#-cli--ai-access-mcp">CLI &amp; MCP</a> ·
+    <a href="#-uninstall">Uninstall</a> ·
+    <a href="#-build-from-source">Build</a>
+  </p>
+</div>
 
-- **Full boot phase waterfall** — breaks down BIOS/UEFI POST plus every Windows Event 100 phase (Kernel, Driver, Devices, Prefetch, SMSS, Winlogon, Explorer, Shell startup, User logon wait, and Post-boot), distinguishing **Cold Boot** from **Fast Startup**.
-- **Tiered startup inventory & safe toggling** — default view covers the 5 high-signal sources (`Registry Run / RunOnce / Policies\Explorer\Run`, Startup Folders, MSIX `StartupTask`, non-system Scheduled Tasks, and third-party Auto/Delayed Windows Services) with an expandable toggle for system tasks/services and advanced autoruns (`Winlogon`, `AppInit_DLLs`, `BootExecute`, `IFEO`, `BHO`, Print Monitors, `ShellExecuteHooks`, `Drivers32`, etc.).
-- **A/B boot comparison & Change Baselines** — every enable/disable toggle records a **Change Baseline** and startup snapshot automatically, letting you compare phase deltas and inventory diffs across any two boots or before/after windows.
-- **Desktop GUI + Native CLI** — dual binary design (`BootTime.exe` desktop GUI + `boottime.exe` console CLI/MCP) keeps terminal pipes, stdio MCP, and GUI startup clean with zero console flash.
-- **Standalone read-only MCP & Agent Skill** — `boottime --mcp` exposes 7 read-only JSON-RPC 2.0 tools over stdio with Argus-style path redaction (`%USERPROFILE%`, `%LOCALAPPDATA%`, `<user>`, `<host>`) and redacted command arguments, paired with [skills/boottime/SKILL.md](skills/boottime/SKILL.md).
-- **Zero-residue reversible design** — one-time reversible read-only Event Log ACL (`setup-acl` / `--restore`), optional data purge on uninstall, and an explicit safety guarantee that **uninstalling never re-enables startup items you disabled**.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshot-dark.png">
+  <img src="docs/images/screenshot-light.png" alt="BootTime v3 Overview &amp; Trends showing BIOS POST time, boot phase waterfall trend with Change Baseline markers, and recurring slowdown ranking">
+</picture>
 
-## Contents
+<br>
 
-- [Installation](#installation)
-- [Uninstall](#uninstall)
-- [Event Log Read-Only Access](#event-log-read-only-access)
-- [Desktop App](#desktop-app)
-- [CLI Usage](#cli-usage)
-- [MCP Server & Agent Skill](#mcp-server--agent-skill)
-- [Development & Architecture](#development--architecture)
-- [Release & CI Pipeline](#release--ci-pipeline)
-- [Legacy PowerShell v2](#legacy-powershell-v2)
-- [License](#license)
+BootTime reads Windows' built-in event logs on demand, archives boot history into a local SQLite database, and pairs a native Windows 11 Fluent desktop app (`BootTime.exe`) with a lightweight console CLI and standalone read-only MCP server (`boottime.exe`).
 
-## Installation
+## ⚡ Why BootTime
 
-Every tagged release on [GitHub Releases](https://github.com/uGoSPA/BootTime/releases) ships `SHA256SUMS.txt` alongside three options for Windows `x64` and `arm64`:
-
-| Option | Artifact / Method | Notes |
+| Capability | BootTime v3 | Task Manager Startup / Generic Tools |
 | --- | --- | --- |
-| **Desktop Installer (NSIS)** | `BootTime_<ver>_<arch>-setup.exe` | Installs `BootTime.exe` + bundled `boottime.exe`, adds `PATH`, Start Menu shortcut, and Windows Apps uninstall entry |
-| **Portable Archive** | `BootTime_<ver>_<arch>-portable.zip` | Unzip and run (`BootTime.exe`, `boottime.exe`, and `SKILL.md`) with zero registry changes |
-| **One-line CLI / MCP install** | `scripts/install.ps1` / `scripts/install.sh` | Zero-UAC install of `boottime.exe` into `%LOCALAPPDATA%\BootTime\bin` + idempotent User `PATH` update; pass `-Full` / `--full` for the desktop installer |
+| Full Event 100 phase waterfall | BIOS/UEFI POST + Kernel, Driver, Devices, Prefetch, SMSS, Winlogon, Explorer, Shell, Post-boot | Not available |
+| Cold Boot vs. Fast Startup | Detected and warned automatically before comparing boots | Not distinguished |
+| Startup inventory coverage | 5 high-signal default sources + expandable system tasks, services &amp; advanced autoruns | Partial (`Run` keys / folders only or noisy flat lists) |
+| Optimization verification | Automatic **Change Baseline** snapshots &amp; A/B phase delta comparison | Manual guesswork |
+| Background footprint | Zero resident daemon or tray service | Often requires background helpers |
+| Automation &amp; AI | Native CLI (`--json`) + standalone read-only stdio MCP (7 tools) + Agent Skill | GUI only |
 
-### One-line install (PowerShell)
+## ✨ Features
+
+<table>
+<tr>
+<td width="50%" valign="top"><b>Boot Phase Waterfall</b><br>Inspect every phase from firmware handoff to desktop-ready and post-boot completion, separating pre-desktop bottlenecks from post-desktop startup activity and flagging Event 101/106 non-startup noise.</td>
+<td width="50%" valign="top"><b>A/B Comparison &amp; Change Baselines</b><br>Every startup toggle automatically captures a <b>Change Baseline</b> and inventory snapshot. After rebooting, compare phase deltas and startup diffs across any two boots or before/after windows.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><b>Tiered Startup Manager</b><br>Default view focuses on 5 high-signal sources (<code>Run / RunOnce / Policies</code>, Startup Folders, MSIX <code>StartupTask</code>, non-system Scheduled Tasks, and third-party Auto/Delayed Services). Toggle one switch to inspect system entries and advanced autoruns.</td>
+<td width="50%" valign="top"><b>Desktop GUI + Native CLI</b><br>Dual binaries share one Rust core: <code>BootTime.exe</code> (Fluent WinUI 3 style, Light/Dark/System, <code>en-US</code>/<code>zh-CN</code>, <code>Ctrl+1</code>–<code>4</code>) and <code>boottime.exe</code> (clean pipes and zero console flash).</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><b>Read-Only AI Access (MCP)</b><br><code>boottime --mcp</code> serves 7 strictly read-only JSON-RPC 2.0 tools over stdio with automatic path/argument redaction (<code>%USERPROFILE%</code>, <code>%LOCALAPPDATA%</code>, <code>&lt;user&gt;</code>, <code>&lt;host&gt;</code>, <code>&lt;args redacted&gt;</code>) and companion <a href="skills/boottime/SKILL.md">Agent Skill</a>.</td>
+<td width="50%" valign="top"><b>Reversible &amp; Zero-Residue</b><br>One-time reversible read-only Event Log ACL (<code>setup-acl</code> / <code>--restore</code>), optional data purge on uninstall, and an explicit guarantee that uninstalling <b>never re-enables</b> startup items you disabled.</td>
+</tr>
+</table>
+
+## 📦 Install
+
+Download installers directly from [GitHub Releases](https://github.com/uGoSPA/BootTime/releases) (every release includes `SHA256SUMS.txt` for both `x64` and `arm64`):
+
+| Option | Artifact | Notes |
+| --- | --- | --- |
+| **Desktop Installer (NSIS)** | `BootTime_<ver>_<arch>-setup.exe` | Full `BootTime.exe` + bundled `boottime.exe`, `PATH`, Start Menu, and Apps uninstall entry |
+| **Portable Archive** | `BootTime_<ver>_<arch>-portable.zip` | Unzip and run (`BootTime.exe`, `boottime.exe`, `SKILL.md`) with zero registry writes |
+| **CLI + MCP Archive** | `BootTime_<ver>_<arch>-cli.zip` | Lightweight `boottime.exe` + `SKILL.md` for terminals and AI agents |
+
+### Full version (Desktop GUI + CLI + MCP)
+
+PowerShell:
 
 ```powershell
-# CLI + MCP only (default, no UAC)
-irm https://raw.githubusercontent.com/uGoSPA/BootTime/main/scripts/install.ps1 | iex
-
-# Full desktop installer (verified via SHA256SUMS.txt)
-$env:BOOTTIME_INSTALL_FULL = '1'
 irm https://raw.githubusercontent.com/uGoSPA/BootTime/main/scripts/install.ps1 | iex
 ```
 
-### One-line install (Git Bash / MSYS2)
+Git Bash / MSYS2:
 
 ```sh
-# CLI + MCP only (default, no UAC)
 curl -fsSL https://raw.githubusercontent.com/uGoSPA/BootTime/main/scripts/install.sh | sh
-
-# Full desktop installer
-curl -fsSL https://raw.githubusercontent.com/uGoSPA/BootTime/main/scripts/install.sh | sh -s -- --full
 ```
 
-Both scripts strictly verify `SHA256SUMS.txt` before extracting or launching any downloaded binary. Pin a specific tag with `$env:BOOTTIME_VERSION = 'v3.0.0'` (PowerShell) or `BOOTTIME_VERSION=v3.0.0` / `--version v3.0.0` (sh).
+### CLI + MCP only (zero UAC)
 
-## Uninstall
-
-BootTime is designed to leave zero leftover processes, `PATH` entries, or files:
-
-- **NSIS installer**: uninstall from Windows **Settings → Apps → Installed apps**. The uninstaller stops running `BootTime.exe` / `boottime.exe`, removes the install folder, shortcuts, and `PATH` entry, and interactively asks whether to:
-  1. Delete local settings, logs, and SQLite history (`%APPDATA%\BootTime`, `%LOCALAPPDATA%\BootTime`).
-  2. Restore the original `Diagnostics-Performance/Operational` ACL if BootTime granted read-only access (runs `boottime.exe setup-acl --restore` before deleting data).
-- **One-line / script install**:
+PowerShell:
 
 ```powershell
-# PowerShell (add -Purge to restore ACL backup and delete local data)
+irm https://raw.githubusercontent.com/uGoSPA/BootTime/main/scripts/cli.ps1 | iex
+```
+
+Git Bash / MSYS2:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/uGoSPA/BootTime/main/scripts/cli.sh | sh
+```
+
+Every install script strictly verifies `SHA256SUMS.txt` before extracting or running any binary. Set `$env:BOOTTIME_VERSION = 'v3.0.0'` (PowerShell) or `BOOTTIME_VERSION=v3.0.0` (sh) to pin a specific tag.
+
+## 🧹 Uninstall
+
+- **NSIS installer**: open **Settings → Apps → Installed apps → BootTime → Uninstall**. The uninstaller stops running processes, removes binaries, shortcuts, and `PATH` entries, and asks whether to delete local data and restore the Event Log ACL backup.
+- **Script install**:
+
+PowerShell:
+
+```powershell
 irm https://raw.githubusercontent.com/uGoSPA/BootTime/main/scripts/uninstall.ps1 | iex
 ```
 
+Git Bash / MSYS2:
+
 ```sh
-# Git Bash / MSYS2 (add --purge to restore ACL backup and delete local data)
-curl -fsSL https://raw.githubusercontent.com/uGoSPA/BootTime/main/scripts/uninstall.sh | sh -s -- --purge
+curl -fsSL https://raw.githubusercontent.com/uGoSPA/BootTime/main/scripts/uninstall.sh | sh
 ```
 
-> **Safety guarantee:** Uninstalling BootTime **never** re-enables Windows startup items that you previously disabled.
+To also restore the Event Log ACL backup and delete `%APPDATA%\BootTime` and `%LOCALAPPDATA%\BootTime`, set `$env:BOOTTIME_PURGE = '1'` (PowerShell) or `BOOTTIME_PURGE=1` (sh) before running the uninstall command.
 
-## Event Log Read-Only Access
+> [!NOTE]
+> Uninstalling BootTime **never** re-enables Windows startup items that you previously disabled.
 
-Windows restricts `Microsoft-Windows-Diagnostics-Performance/Operational` to administrators by default. Without read permission, startup inventory management still works, while boot timing analysis prompts you to grant reversible read-only access (`0x1`) once:
+## 🔐 Event Log Access &amp; Privacy
 
-```powershell
-# Check current ACL status
-boottime setup-acl --status
+Windows restricts `Microsoft-Windows-Diagnostics-Performance/Operational` to administrators by default. Startup management works without elevated rights; granting read-only access (`0x1`) once lets the desktop app, CLI, and MCP read boot timings normally:
 
-# Grant reversible read-only access (requires UAC once; backs up original SDDL)
-boottime setup-acl
+| Command | Action |
+| --- | --- |
+| `boottime setup-acl --status` | Check current Event Log read ACL and backup status |
+| `boottime setup-acl` | Grant reversible read-only access (`0x1`) and back up the original SDDL |
+| `boottime setup-acl --restore` | Restore the original Windows default ACL from backup |
 
-# Restore original Windows default ACL from backup
-boottime setup-acl --restore
-```
+All boot records, slowdowns, startup snapshots, and Change Baselines stay in a local SQLite database. BootTime has no usage telemetry, analytics, or automatic crash reporting. When queried over MCP, paths replace user and host identifiers with `%USERPROFILE%`, `%LOCALAPPDATA%`, `%APPDATA%`, `<user>`, and `<host>`, and command-line arguments are replaced with `<args redacted>`.
 
-The desktop app provides the same one-click **Grant Read-Only Access** banner and **Restore Default ACL** control under **Settings & AI Access**.
+## ⌨️ CLI &amp; AI Access (MCP)
 
-## Desktop App
+Global flags `--json`, `--lang en|zh`, and `--db <path>` apply to every command.
 
-Launch `BootTime.exe` (or run `boottime ui` from a terminal). It has 4 focused pages with bilingual (`en-US` / `zh-CN`) and Light / Dark / System theme support:
-
-1. **Overview & Trends** — current boot anchor, BIOS/UEFI POST time, latest total boot, pending-record indicator, interactive stacked trend chart with clickable **Change Baseline** markers, and cross-boot recurring slowdown ranking.
-2. **Waterfall & Compare** — full Event 100 phase waterfall with **Cold Boot** / **Fast Startup** badge, Event 101/106 non-startup caveats, and Shell-Core Run-Key launch timeline; **A/B Compare** mode supports comparing any two boots or a **Change Baseline** before/after window with diverging phase delta bars and startup inventory diffs.
-3. **Startup Manager** — clean 5-source default view plus a **Show system & advanced autoruns** switch, source coverage status, search/filters, safety capability indicators (`elevation_required`, `read_only`, `system_protected`, `policy_managed`), and reversible toggles that automatically record a **Change Baseline**.
-4. **Settings & AI Access** — language/theme preferences, ACL grant/restore controls, SQLite history stats & JSON export, uninstall safety notice, and an Argus-style **AI Access (MCP)** panel with one-click copy buttons for the `mcpServers` JSON config and AI setup prompt.
-
-## CLI Usage
-
-`boottime` preserves the original quick flags and adds structured subcommands (`--json`, `--lang en|zh`, and `--db <path>` work globally):
-
-```powershell
-boottime                                # Latest boot summary
-boottime -c 5 -a 10                     # Last 5 boots + average of last 10
-boottime -v                             # Include Shell-Core launches & slowdowns
-boottime phases                         # Full phase waterfall for latest boot
-boottime phases --boot <boot-id> --json # Machine-readable phase breakdown
-boottime startup                        # Default 5-source startup inventory
-boottime startup --all                  # Include system & advanced autoruns
-boottime disable <item-id> --note "test" # Safely disable & record Change Baseline
-boottime enable <item-id>               # Re-enable & record Change Baseline
-boottime compare --before <id1> --after <id2>
-boottime compare --baseline <baseline-id> --window 3
-boottime history --limit 20             # List recorded Change Baselines
-boottime setup-acl --status             # Check Event Log ACL status
-boottime ui                             # Open sibling BootTime.exe GUI
-```
-
-## MCP Server & Agent Skill
-
-`boottime --mcp` runs a **standalone, strictly read-only** JSON-RPC 2.0 MCP server over stdio (zero background daemon required):
+| Command | Purpose |
+| --- | --- |
+| `boottime` / `-c 5 -a 10` / `-v` | Latest boot summary, recent N boots with average, or verbose Shell-Core &amp; slowdowns |
+| `boottime phases [--boot <id>]` | Full Event 100 phase waterfall |
+| `boottime startup [--all]` | Default 5-source startup inventory (add `--all` for system &amp; advanced autoruns) |
+| `boottime disable <id> [--note "..."]` | Safely disable an item and record a Change Baseline |
+| `boottime enable <id>` | Re-enable an item and record a Change Baseline |
+| `boottime compare --before <id1> --after <id2>` | Phase delta and startup diff between two boots |
+| `boottime compare --baseline <id> --window 3` | Before/after window comparison around a Change Baseline |
+| `boottime history [--limit 20]` | List recorded Change Baselines |
+| `boottime ui` | Launch sibling `BootTime.exe` desktop GUI |
+| `boottime --mcp` | Start the standalone read-only stdio JSON-RPC 2.0 MCP server |
 
 ```json
 {
@@ -142,53 +162,54 @@ boottime ui                             # Open sibling BootTime.exe GUI
 }
 ```
 
-### Exposed Read-Only Tools (7)
-
-| Tool | Purpose |
+| Read-only MCP Tool | Purpose |
 | --- | --- |
-| `get_boot_overview` | Current boot info, firmware time, latest boot summary, history stats, and ACL status |
-| `list_boots` | Recent boot records with `boot_type`, phase totals, degradation flag, and startup app counts |
-| `get_boot_detail` | Full phase breakdown, slowdown items, and Shell-Core Run-Key launch attribution |
-| `compare_boots` | Phase deltas and startup inventory diffs between two boots or around a Change Baseline |
-| `get_slowdown_ranking` | Cross-boot ranking of recurring slowdown items with linked startup items |
+| `get_boot_overview` | Current boot anchor, firmware POST time, latest summary, history stats, and ACL status |
+| `list_boots` | Recent boots with `boot_type`, phase totals, degradation flag, and startup app counts |
+| `get_boot_detail` | Full phase breakdown, slowdowns, and Shell-Core Run-Key launch attribution |
+| `compare_boots` | Phase deltas and startup diffs between two boots or around a Change Baseline |
+| `get_slowdown_ranking` | Cross-boot ranking of recurring slowdown items with linked startup entries |
 | `list_startup_items` | Tiered startup inventory with state, triggers, publisher, and safety capability |
 | `list_change_history` | Recorded Change Baselines from GUI/CLI toggles |
 
-**Privacy defaults:** paths replace user and host identifiers with `%USERPROFILE%`, `%LOCALAPPDATA%`, `%APPDATA%`, `<user>`, and `<host>`, and command-line arguments are omitted (`<args redacted>`).
+Pair `boottime --mcp` with [skills/boottime/SKILL.md](skills/boottime/SKILL.md) so AI agents follow BootTime's diagnostic workflow (ACL check → `boot_type` check → pre/post-desktop attribution → risk-tiered advice → post-reboot verification).
 
-**Agent Skill:** install or reference [skills/boottime/SKILL.md](skills/boottime/SKILL.md) to give coding agents BootTime's diagnostic workflow (ACL check → `boot_type` check → pre-desktop vs post-desktop attribution & Event 101 caveat → risk-tiered recommendations → post-reboot `compare_boots` verification).
+## 💻 System Requirements
 
-## Development & Architecture
+- **OS**: Windows 10 22H2 or Windows 11 (`x64` / `arm64`)
+- **Desktop runtime**: Microsoft Edge WebView2 Runtime (preinstalled on Windows 11)
+- **CLI / MCP**: Zero external runtime dependencies
 
-```text
-BootTime/
-├── Cargo.toml                         Rust workspace root
-├── crates/
-│   ├── boottime-core/                 OS-agnostic models, XML parser, attribution, diagnostics, privacy, host traits
-│   ├── boottime-storage/              WAL-mode SQLite archival history store & migrations
-│   ├── boottime-win/                  Cross-platform helpers + Windows EventLog / startup / ACL backend
-│   └── boottime-cli/                  Native `boottime` CLI + standalone stdio `--mcp` server
-├── apps/desktop/                      React 19 + TypeScript + Vite 6 + Tailwind v4 + Vitest UI
-│   └── src-tauri/                     Tauri v2 Windows shell (independent Cargo workspace)
-├── packaging/nsis/installer-hooks.nsh NSIS process stop, PATH, ACL restore & purge hooks
-├── scripts/                           One-line install/uninstall scripts (ps1 + sh)
-├── skills/boottime/SKILL.md           Companion Agent Skill for `boottime --mcp`
-├── GLOSSARY.md & docs/adr/            Domain glossary & Architecture Decision Records
-└── src/BootTime/, tests/, build.ps1   Legacy PowerShell v2 module (preserved for reference)
-```
+## 📚 Architecture &amp; Docs
 
-### Local checks
+| Path | Description |
+| --- | --- |
+| `crates/boottime-core/` | OS-agnostic models, XML parser, attribution, A/B comparison, privacy sanitizer &amp; host traits |
+| `crates/boottime-storage/` | WAL-mode SQLite archival history store and versioned migrations |
+| `crates/boottime-win/` | Cross-platform helpers plus Windows Event Log, startup inventory &amp; ACL backend |
+| `crates/boottime-cli/` | Native `boottime` CLI and standalone read-only stdio `--mcp` server |
+| `apps/desktop/` | React 19 + TypeScript + Vite 6 + Tailwind v4 UI (`src-tauri/` holds the Tauri v2 shell) |
+| `packaging/nsis/installer-hooks.nsh` | NSIS process stop, `PATH`, ACL restore, and optional data purge hooks |
+| `scripts/` | Install/uninstall scripts (`install.{ps1,sh}`, `cli.{ps1,sh}`, `uninstall.{ps1,sh}`) |
+| [GLOSSARY.md](GLOSSARY.md) &amp; [docs/adr/](docs/adr/) | Domain terminology and Architecture Decision Records |
+
+The original PowerShell 7 module remains intact under `src/BootTime/`, `tests/`, and `build.ps1` as legacy reference while v3 is built on Rust and Tauri.
+
+## 🔧 Build from Source
+
+Requires Rust stable, Node.js 22+, and `pnpm` (plus Visual Studio C++ Build Tools &amp; WebView2 SDK for the Tauri desktop shell on Windows).
+
+Rust workspace checks:
 
 ```sh
-# Rust core, storage, win helpers, CLI & MCP
 cargo fmt --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
+```
 
-# Shell scripts
-sh -n scripts/install.sh scripts/uninstall.sh
+Desktop UI checks (runs in interactive Demo Mode outside Tauri):
 
-# Desktop UI (runs in interactive Demo Mode outside Tauri)
+```sh
 cd apps/desktop
 pnpm install --frozen-lockfile
 pnpm typecheck
@@ -196,20 +217,14 @@ pnpm test
 pnpm build
 ```
 
-## Release & CI Pipeline
+- [.github/workflows/ci.yml](.github/workflows/ci.yml) verifies Ubuntu (Rust, shell scripts, frontend) and Windows (Rust, PowerShell scripts, frontend, `src-tauri`).
+- [.github/workflows/release.yml](.github/workflows/release.yml) builds `x64`/`arm64` CLI binaries, bundles `boottime.exe` into the NSIS installer, generates `SHA256SUMS.txt`, and publishes tagged `v*` releases.
 
-- **[.github/workflows/ci.yml](.github/workflows/ci.yml)** runs on every push and PR to `main`:
-  - `ubuntu-latest`: `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test --workspace`, `sh -n`/`bash -n`, and desktop `pnpm typecheck`, `pnpm test`, `pnpm build`.
-  - `windows-latest`: Rust clippy & tests, PowerShell parser check on `scripts/*.ps1`, desktop `pnpm typecheck` / `pnpm test` / `pnpm build`, and Tauri crate `fmt` / `clippy` / `test`.
-- **[.github/workflows/release.yml](.github/workflows/release.yml)** triggers on `v*` tags (and `workflow_dispatch`):
-  - Builds Windows `x64` and `arm64` release binaries of `boottime.exe` and stages `boottime.exe` into the Tauri NSIS bundle resources.
-  - Packages `BootTime_<ver>_<arch>-cli.zip`, `BootTime_<ver>_<arch>-portable.zip`, and `BootTime_<ver>_<arch>-setup.exe`.
-  - Generates `SHA256SUMS.txt` and publishes GitHub Release assets automatically.
-
-## Legacy PowerShell v2
-
-The original PowerShell 7 module remains intact under `src/BootTime/`, `tests/`, and `build.ps1` while BootTime v3 stabilizes. New development and releases target the Rust / Tauri v3 workspace.
-
-## License
+## 📄 License
 
 [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE) © 2026 Jiaze Xiao. This is a custom license, not the standard MIT License; it excludes Anthropic, PBC and its affiliates from the license grant and reserves rights against their use of this project.
+
+<div align="center">
+<br>
+<sub>BootTime · Windows boot-time analyzer &amp; startup manager · © 2026 Jiaze Xiao</sub>
+</div>

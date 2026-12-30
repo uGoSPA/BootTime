@@ -7,7 +7,7 @@ const LANG_STORAGE_KEY = 'boottime.lang';
 const enUS = {
   // App shell
   appTitle: 'BootTime',
-  appSubtitle: 'Windows Boot Diagnostics & Startup Manager',
+  appSubtitle: 'Boot & Startup Diagnostics',
   demoMode: 'Demo Mode',
   demoModeHint: 'Showing simulated telemetry because the Tauri native backend is not attached.',
   navOverview: 'Overview & Trends',
@@ -322,7 +322,7 @@ export type TranslationKeys = keyof typeof enUS;
 const zhCN: Record<TranslationKeys, string> = {
   // App shell
   appTitle: 'BootTime',
-  appSubtitle: 'Windows 开机诊断与启动项管理',
+  appSubtitle: '开机诊断与启动项',
   demoMode: '演示模式',
   demoModeHint: '当前未连接 Tauri 原生后端，正在展示模拟遥测数据。',
   navOverview: '总览与趋势',

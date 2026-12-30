@@ -104,6 +104,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $scripts = @(
             'scripts/install.ps1',
+            'scripts/cli.ps1',
             'scripts/uninstall.ps1'
           )
           $hasErrors = $false

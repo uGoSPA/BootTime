@@ -1,33 +1,40 @@
 #!/bin/sh
 # BootTime Windows Installer for Git Bash / MSYS2 / Cygwin.
 #
-# One-liner (CLI + MCP, zero UAC):
+# One-liner (Full desktop GUI + CLI + MCP, default):
 #   curl -fsSL https://raw.githubusercontent.com/uGoSPA/BootTime/main/scripts/install.sh | sh
 #
-# Pin version or install full desktop GUI via environment variables:
-#   BOOTTIME_VERSION=v3.0.0 BOOTTIME_INSTALL_FULL=1 \
+# CLI + MCP only (zero UAC):
+#   curl -fsSL https://raw.githubusercontent.com/uGoSPA/BootTime/main/scripts/cli.sh | sh
+#
+# Pin version or select CLI-only mode via environment variables:
+#   BOOTTIME_VERSION=v3.0.0 BOOTTIME_CLI_ONLY=1 \
 #     curl -fsSL https://raw.githubusercontent.com/uGoSPA/BootTime/main/scripts/install.sh | sh
 #
 # Direct invocation:
-#   sh scripts/install.sh [--version <tag>] [--full]
+#   sh scripts/install.sh [--version <tag>] [--cli] [--full]
 
 set -eu
 
 REPO="uGoSPA/BootTime"
 VERSION="${BOOTTIME_VERSION:-}"
-INSTALL_FULL="${BOOTTIME_INSTALL_FULL:-0}"
+CLI_ONLY="${BOOTTIME_CLI_ONLY:-0}"
+EXPLICIT_FULL="${BOOTTIME_INSTALL_FULL:-0}"
 TMPDIR_WORK=""
 
 usage() {
     cat <<'EOF'
-Usage: install.sh [--version <tag>] [--full]
+Usage: install.sh [--version <tag>] [--cli] [--full]
 
 Installs BootTime on Windows from Git Bash, MSYS2, or Cygwin.
+By default, downloads and launches the full NSIS desktop GUI setup installer.
 
 Options:
   --version <tag>   Install a specific release tag (e.g. v3.0.0).
                     Can also be set via BOOTTIME_VERSION.
-  --full            Download and launch the NSIS desktop GUI setup installer.
+  --cli             Install CLI + MCP only (zero UAC) to %LOCALAPPDATA%\BootTime\bin.
+                    Can also be set via BOOTTIME_CLI_ONLY=1.
+  --full            Explicitly select the full NSIS desktop GUI setup installer (default).
                     Can also be set via BOOTTIME_INSTALL_FULL=1.
   -h, --help        Show this help message.
 EOF
@@ -64,8 +71,12 @@ while [ $# -gt 0 ]; do
             VERSION="${1#--version=}"
             shift
             ;;
+        --cli)
+            CLI_ONLY="1"
+            shift
+            ;;
         --full)
-            INSTALL_FULL="1"
+            EXPLICIT_FULL="1"
             shift
             ;;
         -h|--help)
@@ -240,12 +251,12 @@ ARCH="$(detect_arch)"
 TAG="$(fetch_release_tag)"
 VER="${TAG#v}"
 
-if is_truthy "$INSTALL_FULL"; then
-    ASSET_NAME="BootTime_${VER}_${ARCH}-setup.exe"
-    MODE="full"
-else
+if is_truthy "$CLI_ONLY" && ! is_truthy "$EXPLICIT_FULL"; then
     ASSET_NAME="BootTime_${VER}_${ARCH}-cli.zip"
     MODE="cli"
+else
+    ASSET_NAME="BootTime_${VER}_${ARCH}-setup.exe"
+    MODE="full"
 fi
 
 BASE_URL="https://github.com/${REPO}/releases/download/${TAG}"
@@ -314,4 +325,4 @@ printf 'Next steps:\n'
 printf '  boottime --version      Verify installation (restart terminal if not found)\n'
 printf '  boottime setup-acl      Optional: grant read-only Event Log access for non-elevated reads\n'
 printf '  boottime --mcp          Run read-only stdio MCP server for AI agents\n'
-printf '  Re-run with --full (or BOOTTIME_INSTALL_FULL=1) to install the desktop GUI.\n'
+printf '  Run install.sh without --cli to install the full desktop GUI.\n'
