@@ -951,7 +951,7 @@ fn export_logs_to_dir(
     let body = boottime_storage::read_combined_logs(log_path);
     let header = format!(
         "BootTime Diagnostic Logs\nExported: {}\nVersion: v{}\nOS: {} {}\nElevated: {}\nLog Path: {}\n",
-        Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Seconds, true),
+        Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
         app_version,
         std::env::consts::OS,
         std::env::consts::ARCH,
