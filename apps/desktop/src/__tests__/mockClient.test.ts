@@ -286,4 +286,14 @@ describe('mockClient (all 13 IPC methods)', () => {
     expect(res.boot_count).toBeGreaterThan(0);
     await expect(client.revealExportedFile(res.path)).resolves.toBeUndefined();
   });
+
+  it('exports diagnostic logs to a timestamped file metadata record via exportLogsToFile', async () => {
+    const client = createMockClient();
+    const res = await client.exportLogsToFile();
+    expect(res.file_name).toMatch(/^boottime-logs-\d{8}-\d{6}\.log$/);
+    expect(res.path).toContain(res.file_name);
+    expect(res.bytes).toBeGreaterThan(0);
+    expect(res.line_count).toBeGreaterThan(0);
+    await expect(client.revealExportedFile(res.path)).resolves.toBeUndefined();
+  });
 });

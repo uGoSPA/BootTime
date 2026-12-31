@@ -205,12 +205,13 @@ pub fn sddl_remove_read_ace(sddl: &str, sid: &str) -> String {
 ///
 /// - GUI launches pass `/P /UPDATE /R`: passive progress bar only (no uninstall prompt or wizard),
 ///   auto-close, and automatically relaunch `BootTime.exe` when done.
-/// - CLI launches pass `/S /UPDATE`: completely silent in-place update without popping open the GUI.
+/// - CLI launches pass `/P /UPDATE`: zero-click passive progress bar that auto-closes without
+///   relaunching the GUI, so users see real progress and any errors instead of silent aborts.
 pub fn build_nsis_update_args(launched_from_gui: bool) -> &'static str {
     if launched_from_gui {
         "/P /UPDATE /R"
     } else {
-        "/S /UPDATE"
+        "/P /UPDATE"
     }
 }
 

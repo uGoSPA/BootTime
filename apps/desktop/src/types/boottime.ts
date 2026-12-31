@@ -441,6 +441,13 @@ export interface ExportHistoryResultDto {
   boot_count: number;
 }
 
+export interface ExportLogResultDto {
+  path: string;
+  file_name: string;
+  bytes: number;
+  line_count: number;
+}
+
 export interface BootTimeClient {
   isDemo: boolean;
   getCachedDashboard(): Promise<DashboardSnapshotDto>;
@@ -461,6 +468,7 @@ export interface BootTimeClient {
   getMcpConfig(): Promise<McpConfigDto>;
   exportHistoryJson(): Promise<string>;
   exportHistoryToFile(): Promise<ExportHistoryResultDto>;
+  exportLogsToFile(): Promise<ExportLogResultDto>;
   revealExportedFile(path: string): Promise<void>;
   getBackgroundSettings(): Promise<BackgroundSettings>;
   setStartupTaskEnabled(enabled: boolean): Promise<BackgroundSettings>;

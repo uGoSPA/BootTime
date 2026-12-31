@@ -167,7 +167,7 @@ fn sddl_remove_read_ace_round_trips_and_preserves_flags_sacl_and_other_aces() {
 #[test]
 fn build_nsis_update_args_distinguishes_gui_and_cli() {
     assert_eq!(build_nsis_update_args(true), "/P /UPDATE /R");
-    assert_eq!(build_nsis_update_args(false), "/S /UPDATE");
+    assert_eq!(build_nsis_update_args(false), "/P /UPDATE");
 }
 
 #[test]

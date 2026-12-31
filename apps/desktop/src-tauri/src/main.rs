@@ -10,16 +10,16 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use boottime_core::{
     parse_boottime_launch_uri, AclStatus, AppIntegrationHost, BackgroundSettings, BootComparison,
-    BootRecord, ChangeBaseline, LaunchTarget, SlowdownRankingEntry, StartupInventory,
+    BootRecord, ChangeBaseline, LaunchTarget, SlowdownRankingEntry, StartupInventory, UpdateHost,
     BOOTTIME_AUMID,
 };
-use boottime_storage::{default_db_path, HistoryStore};
+use boottime_storage::{append_log, default_db_path, HistoryStore};
 use boottime_win::{set_current_process_aumid, WindowsHost};
 use tauri::State;
 
 use crate::dto::{
-    BootDetailDto, BootOverviewDto, DashboardSnapshotDto, ExportHistoryResultDto, LoadProgressDto,
-    McpConfigDto, ToggleResultDto,
+    BootDetailDto, BootOverviewDto, DashboardSnapshotDto, ExportHistoryResultDto,
+    ExportLogResultDto, LoadProgressDto, McpConfigDto, ToggleResultDto,
 };
 use crate::error::CommandError;
 
@@ -233,7 +233,20 @@ async fn get_acl_status(state: State<'_, Arc<AppState>>) -> Result<AclStatus, Co
 async fn grant_acl(state: State<'_, Arc<AppState>>) -> Result<AclStatus, CommandError> {
     run_blocking(&state, |app| {
         let store = app.lock_store()?;
-        commands::grant_acl(&app.host, &store)
+        match commands::grant_acl(&app.host, &store) {
+            Ok(st) => {
+                append_log(
+                    "info",
+                    "acl",
+                    &format!("grant_acl -> {:?} (backup={})", st.state, st.backup_exists),
+                );
+                Ok(st)
+            }
+            Err(err) => {
+                append_log("error", "acl", &format!("grant_acl failed: {err}"));
+                Err(err)
+            }
+        }
     })
     .await
 }
@@ -242,7 +255,23 @@ async fn grant_acl(state: State<'_, Arc<AppState>>) -> Result<AclStatus, Command
 async fn restore_acl(state: State<'_, Arc<AppState>>) -> Result<AclStatus, CommandError> {
     run_blocking(&state, |app| {
         let store = app.lock_store()?;
-        commands::restore_acl(&app.host, &store)
+        match commands::restore_acl(&app.host, &store) {
+            Ok(st) => {
+                append_log(
+                    "info",
+                    "acl",
+                    &format!(
+                        "restore_acl -> {:?} (backup={})",
+                        st.state, st.backup_exists
+                    ),
+                );
+                Ok(st)
+            }
+            Err(err) => {
+                append_log("error", "acl", &format!("restore_acl failed: {err}"));
+                Err(err)
+            }
+        }
     })
     .await
 }
@@ -457,13 +486,36 @@ async fn check_for_updates(
     state: State<'_, Arc<AppState>>,
 ) -> Result<boottime_core::UpdateCheckResult, CommandError> {
     run_blocking(&state, |app| {
+        let latest = match app.host.fetch_release(None) {
+            Ok(rel) => rel,
+            Err(err) => {
+                append_log(
+                    "error",
+                    "update.check",
+                    &format!("fetch_release failed: {err}"),
+                );
+                return Err(err.into());
+            }
+        };
         let store = app.lock_store()?;
-        commands::check_for_updates(
-            &app.host,
+        let res = commands::finalize_update_check(
             &store,
             env!("CARGO_PKG_VERSION"),
             Path::new(&app.exe_path),
-        )
+            latest,
+        )?;
+        append_log(
+            "info",
+            "update.check",
+            &format!(
+                "current={} latest={:?} available={} should_notify={}",
+                res.current_version,
+                res.latest.as_ref().map(|r| r.version.as_str()),
+                res.update_available,
+                res.should_notify
+            ),
+        );
+        Ok(res)
     })
     .await
 }
@@ -475,8 +527,9 @@ async fn apply_update(
     release: boottime_core::ReleaseInfo,
 ) -> Result<boottime_core::UpdateApplyOutcome, CommandError> {
     use tauri::Emitter;
+    let target_ver = release.version.clone();
     let emit_handle = app_handle.clone();
-    let outcome = run_blocking(&state, move |app| {
+    let res = run_blocking(&state, move |app| {
         commands::apply_update_with_progress(
             &app.host,
             Path::new(&app.exe_path),
@@ -486,7 +539,29 @@ async fn apply_update(
             },
         )
     })
-    .await?;
+    .await;
+
+    let outcome = match res {
+        Ok(ok) => {
+            append_log(
+                "info",
+                "update.apply",
+                &format!(
+                    "apply v{} ({}) ok: {}",
+                    ok.applied_version, ok.asset_name, ok.message
+                ),
+            );
+            ok
+        }
+        Err(err) => {
+            append_log(
+                "error",
+                "update.apply",
+                &format!("apply v{target_ver} failed: {err}"),
+            );
+            return Err(err);
+        }
+    };
 
     if outcome.requires_restart {
         std::thread::spawn(move || {
@@ -495,6 +570,26 @@ async fn apply_update(
         });
     }
     Ok(outcome)
+}
+
+#[tauri::command]
+async fn export_logs_to_file(
+    state: State<'_, Arc<AppState>>,
+) -> Result<ExportLogResultDto, CommandError> {
+    run_blocking(&state, |app| {
+        let res = commands::export_logs_to_file(
+            &app.db_path,
+            env!("CARGO_PKG_VERSION"),
+            app.host.is_process_elevated(),
+        )?;
+        append_log(
+            "info",
+            "export.logs",
+            &format!("exported logs to {}", res.path),
+        );
+        Ok(res)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -532,24 +627,41 @@ fn main() {
         if let Ok(store) = HistoryStore::open(&db_path) {
             let exe_path = post_boot::resolve_gui_exe_path();
             if let Ok(icon_path) = post_boot::ensure_installed_icon_png() {
-                let _ = post_boot::run_post_boot_worker(
+                match post_boot::run_post_boot_worker(
                     &host,
                     &host,
                     &store,
                     &exe_path,
                     &icon_path,
                     post_boot::PostBootConfig::default(),
-                );
+                ) {
+                    Ok(sent) => {
+                        append_log("info", "post-boot", &format!("completed (notified={sent})"))
+                    }
+                    Err(err) => append_log("error", "post-boot", &format!("failed: {err}")),
+                }
             }
         }
         return;
     }
 
+    let is_elevated = host.is_process_elevated();
+    append_log(
+        "info",
+        "app",
+        &format!(
+            "launch v{} elevated={} args={:?}",
+            env!("CARGO_PKG_VERSION"),
+            is_elevated,
+            args
+        ),
+    );
+
     let always_run_as_admin = HistoryStore::open(default_db_path())
         .ok()
         .and_then(|store| store.get_always_run_as_admin().ok())
         .unwrap_or(false);
-    if post_boot::should_auto_elevate(always_run_as_admin, host.is_process_elevated(), &args) {
+    if post_boot::should_auto_elevate(always_run_as_admin, is_elevated, &args) {
         let exe_path = post_boot::resolve_gui_exe_path();
         if host.relaunch_as_admin(&exe_path, &args).is_ok() {
             return;
@@ -559,6 +671,7 @@ fn main() {
     let launch_target = args.iter().find_map(|a| parse_boottime_launch_uri(a));
 
     let app_state = Arc::new(AppState::open_default(launch_target).unwrap_or_else(|err| {
+        append_log("error", "app", &format!("history db init failed: {err}"));
         eprintln!("failed to initialize BootTime history database: {err}");
         std::process::exit(1);
     }));
@@ -600,6 +713,7 @@ fn main() {
             get_mcp_config,
             export_history_json,
             export_history_to_file,
+            export_logs_to_file,
             reveal_exported_file,
             get_background_settings,
             set_startup_task_enabled,

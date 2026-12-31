@@ -1627,6 +1627,29 @@ try {
     Err(last_err.unwrap_or_else(|| CoreError::Host("failed to fetch GitHub release".to_string())))
 }
 
+fn is_elevated_boottime_gui_running() -> bool {
+    if is_process_elevated() {
+        return false;
+    }
+    let script = r#"
+$procs = @(Get-Process -Name 'BootTime' -ErrorAction SilentlyContinue)
+foreach ($p in $procs) {
+    try {
+        $null = $p.Handle
+    } catch [System.ComponentModel.Win32Exception] {
+        [Console]::Out.WriteLine('ELEVATED')
+        break
+    } catch [System.UnauthorizedAccessException] {
+        [Console]::Out.WriteLine('ELEVATED')
+        break
+    } catch {}
+}
+"#;
+    run_powershell(script, &[])
+        .map(|out| out.contains("ELEVATED"))
+        .unwrap_or(false)
+}
+
 fn cleanup_stale_update_temp_dirs() {
     use std::time::{Duration, SystemTime};
     let Ok(entries) = fs::read_dir(std::env::temp_dir()) else {
@@ -1975,9 +1998,14 @@ try {
         );
 
         let params = crate::helpers::build_nsis_update_args(request.launched_from_gui);
+        let verb = if !request.launched_from_gui && is_elevated_boottime_gui_running() {
+            "runas"
+        } else {
+            "open"
+        };
         let com_hr =
             unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };
-        let op = HSTRING::from("open");
+        let op = HSTRING::from(verb);
         let file = HSTRING::from(asset_path.as_os_str());
         let parameters = HSTRING::from(params);
         let res =
@@ -1990,7 +2018,7 @@ try {
         if (res.0 as isize) <= 32 {
             cleanup(&temp_dir);
             return Err(CoreError::Host(format!(
-                "ShellExecuteW failed to launch installer `{}` (code {})",
+                "ShellExecuteW({verb}) failed to launch installer `{}` (code {})",
                 request.asset_name, res.0 as isize
             )));
         }
@@ -2010,7 +2038,7 @@ try {
             )
         } else {
             format!(
-                "Verified {} and started silent in-place update to v{}.",
+                "Verified {} and launched one-click in-place updater for v{} (progress window auto-closes in a few seconds).",
                 request.asset_name, request.release.version
             )
         };

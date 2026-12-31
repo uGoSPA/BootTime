@@ -10,6 +10,7 @@ import type {
   CompareBootsArgs,
   DashboardSnapshotDto,
   ExportHistoryResultDto,
+  ExportLogResultDto,
   GetBootDetailArgs,
   GetSlowdownRankingArgs,
   LaunchTarget,
@@ -95,6 +96,7 @@ function createTauriClient(): BootTimeClient {
     getMcpConfig: () => call<McpConfigDto>('get_mcp_config'),
     exportHistoryJson: () => call<string>('export_history_json'),
     exportHistoryToFile: () => call<ExportHistoryResultDto>('export_history_to_file'),
+    exportLogsToFile: () => call<ExportLogResultDto>('export_logs_to_file'),
     revealExportedFile: (path: string) => call<void>('reveal_exported_file', { path }),
     getBackgroundSettings: () => call<BackgroundSettings>('get_background_settings'),
     setStartupTaskEnabled: (enabled: boolean) =>

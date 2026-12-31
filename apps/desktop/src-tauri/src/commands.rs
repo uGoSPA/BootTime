@@ -14,8 +14,8 @@ use chrono::{DateTime, Duration, Utc};
 use serde_json::json;
 
 use crate::dto::{
-    BootDetailDto, BootOverviewDto, DashboardSnapshotDto, ExportHistoryResultDto, HistoryExportDto,
-    LoadProgressDto, McpConfigDto, ToggleResultDto,
+    BootDetailDto, BootOverviewDto, DashboardSnapshotDto, ExportHistoryResultDto,
+    ExportLogResultDto, HistoryExportDto, LoadProgressDto, McpConfigDto, ToggleResultDto,
 };
 use crate::error::CommandError;
 use crate::post_boot::{build_background_settings, ensure_installed_icon_png, prefer_zh_language};
@@ -884,20 +884,20 @@ fn resolve_export_dir(db_path: &str) -> std::path::PathBuf {
     std::env::temp_dir()
 }
 
-fn build_unique_export_path(dir: &Path, stem: &str) -> (std::path::PathBuf, String) {
-    let base_name = format!("{stem}.json");
+fn build_unique_export_path(dir: &Path, stem: &str, ext: &str) -> (std::path::PathBuf, String) {
+    let base_name = format!("{stem}.{ext}");
     let candidate = dir.join(&base_name);
     if !candidate.exists() {
         return (candidate, base_name);
     }
     for idx in 2..=999 {
-        let name = format!("{stem}-{idx}.json");
+        let name = format!("{stem}-{idx}.{ext}");
         let path = dir.join(&name);
         if !path.exists() {
             return (path, name);
         }
     }
-    let fallback = format!("{stem}-{}.json", Utc::now().timestamp_millis());
+    let fallback = format!("{stem}-{}.{ext}", Utc::now().timestamp_millis());
     (dir.join(&fallback), fallback)
 }
 
@@ -909,7 +909,7 @@ fn export_history_to_dir(
 ) -> Result<ExportHistoryResultDto, CommandError> {
     let json = export_history_json(telemetry, store)?;
     let boot_count = store.stats()?.boot_count as usize;
-    let (dest, file_name) = build_unique_export_path(dir, stem);
+    let (dest, file_name) = build_unique_export_path(dir, stem, "json");
     std::fs::write(&dest, json.as_bytes()).map_err(|err| {
         CommandError::Internal(format!(
             "failed to write history export `{}`: {err}",
@@ -941,18 +941,70 @@ pub fn export_history_to_file(
     export_history_to_dir(telemetry, store, &dir, &stem)
 }
 
+fn export_logs_to_dir(
+    log_path: &Path,
+    dir: &Path,
+    stem: &str,
+    app_version: &str,
+    is_elevated: bool,
+) -> Result<ExportLogResultDto, CommandError> {
+    let body = boottime_storage::read_combined_logs(log_path);
+    let header = format!(
+        "BootTime Diagnostic Logs\nExported: {}\nVersion: v{}\nOS: {} {}\nElevated: {}\nLog Path: {}\n",
+        Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Seconds, true),
+        app_version,
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        is_elevated,
+        log_path.display(),
+    );
+    let full = format!("{header}\n{body}");
+    let line_count = full.lines().count();
+    let (dest, file_name) = build_unique_export_path(dir, stem, "log");
+    std::fs::write(&dest, full.as_bytes()).map_err(|err| {
+        CommandError::Internal(format!(
+            "failed to write diagnostic log export `{}`: {err}",
+            dest.display()
+        ))
+    })?;
+    Ok(ExportLogResultDto {
+        path: dest.to_string_lossy().into_owned(),
+        file_name,
+        bytes: full.len(),
+        line_count,
+    })
+}
+
+/// IPC handler for `export_logs_to_file`.
+///
+/// Bundles rotated + active diagnostic logs (plus `%TEMP%/boottime-update-error.log` if present)
+/// with a lightweight environment header and saves to Downloads.
+pub fn export_logs_to_file(
+    db_path: &str,
+    app_version: &str,
+    is_elevated: bool,
+) -> Result<ExportLogResultDto, CommandError> {
+    let log_path = boottime_storage::default_log_path();
+    let dir = resolve_export_dir(db_path);
+    let stem = format!(
+        "boottime-logs-{}",
+        chrono::Local::now().format("%Y%m%d-%H%M%S")
+    );
+    export_logs_to_dir(&log_path, &dir, &stem, app_version, is_elevated)
+}
+
 /// IPC handler for `reveal_exported_file`.
 ///
-/// Highlights an exported `boottime-history*.json` file in Windows File Explorer.
+/// Highlights an exported `boottime-history*.json` or `boottime-logs*.log` file in File Explorer.
 pub fn reveal_exported_file(path: String) -> Result<(), CommandError> {
     let p = Path::new(path.trim());
-    let valid_name = p
-        .file_name()
-        .and_then(|n| n.to_str())
-        .is_some_and(|n| n.starts_with("boottime-history") && n.ends_with(".json"));
+    let valid_name = p.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
+        (n.starts_with("boottime-history") && n.ends_with(".json"))
+            || (n.starts_with("boottime-logs") && n.ends_with(".log"))
+    });
     if !valid_name || !p.is_file() {
         return Err(CommandError::NotFound(format!(
-            "exported history file not found: {path}"
+            "exported file not found: {path}"
         )));
     }
     #[cfg(windows)]
@@ -1199,15 +1251,14 @@ pub fn skip_update_version(
     get_update_settings(store, current_version, exe_path)
 }
 
-/// IPC handler for `check_for_updates`.
-pub fn check_for_updates(
-    updater: &dyn boottime_core::UpdateHost,
+/// Persists check timestamp and evaluates update availability without holding any lock during network I/O.
+pub fn finalize_update_check(
     store: &HistoryStore,
     current_version: &str,
     exe_path: &Path,
+    latest: boottime_core::ReleaseInfo,
 ) -> Result<boottime_core::UpdateCheckResult, CommandError> {
     let (edition, _) = boottime_core::detect_install_edition_from_paths(exe_path, true);
-    let latest = updater.fetch_release(None)?;
     let checked_at_utc = Utc::now();
     store.set_last_update_check_utc(checked_at_utc)?;
     let skipped_version = store.get_skipped_update_version()?;
@@ -1219,6 +1270,18 @@ pub fn check_for_updates(
         skipped_version.as_deref(),
         checked_at_utc,
     ))
+}
+
+/// Test convenience wrapper for `check_for_updates`.
+#[cfg(test)]
+pub fn check_for_updates(
+    updater: &dyn boottime_core::UpdateHost,
+    store: &HistoryStore,
+    current_version: &str,
+    exe_path: &Path,
+) -> Result<boottime_core::UpdateCheckResult, CommandError> {
+    let latest = updater.fetch_release(None)?;
+    finalize_update_check(store, current_version, exe_path, latest)
 }
 
 /// IPC handler for `apply_update` streaming real-time progress snapshots to `on_progress`.
@@ -1807,6 +1870,24 @@ mod tests {
 
         assert!(reveal_exported_file(first.path.clone()).is_ok());
         assert!(reveal_exported_file(dir.join("evil.txt").to_string_lossy().into_owned()).is_err());
+
+        let log_path = dir.join("boottime.log");
+        boottime_storage::append_log_to(&log_path, "info", "test", "hello diagnostic");
+        let exported_log = export_logs_to_dir(
+            &log_path,
+            &dir,
+            "boottime-logs-20261230-120000",
+            "3.6.2",
+            false,
+        )
+        .unwrap();
+        assert_eq!(exported_log.file_name, "boottime-logs-20261230-120000.log");
+        assert!(exported_log.bytes > 0);
+        assert!(exported_log.line_count >= 6);
+        let log_content = std::fs::read_to_string(&exported_log.path).unwrap();
+        assert!(log_content.contains("Version: v3.6.2"));
+        assert!(log_content.contains("hello diagnostic"));
+        assert!(reveal_exported_file(exported_log.path.clone()).is_ok());
 
         let _ = std::fs::remove_dir_all(&dir);
     }

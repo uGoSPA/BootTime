@@ -9,6 +9,7 @@ import {
   Database,
   Download,
   ExternalLink,
+  FileText,
   FolderOpen,
   Loader2,
   Lock,
@@ -68,9 +69,11 @@ interface SettingsAiPageProps {
   onGrantAcl: () => void;
   onRestoreAcl: () => void;
   exportingHistory?: boolean;
-  lastExport?: ExportHistoryResultDto | null;
+  exportingLogs?: boolean;
+  lastExport?: Pick<ExportHistoryResultDto, 'path' | 'file_name' | 'bytes'> | null;
   onRevealExportedFile?: (path: string) => void;
   onExportJson: () => void;
+  onExportLogs?: () => void;
   onCopyText: (text: string) => Promise<void>;
   onJumpToBaselineCompare: (baselineId: string) => void;
 }
@@ -124,9 +127,11 @@ export function SettingsAiPage({
   onGrantAcl,
   onRestoreAcl,
   exportingHistory = false,
+  exportingLogs = false,
   lastExport = null,
   onRevealExportedFile,
   onExportJson,
+  onExportLogs,
   onCopyText,
   onJumpToBaselineCompare,
 }: SettingsAiPageProps) {
@@ -743,19 +748,36 @@ export function SettingsAiPage({
               <p className="mt-0.5 text-[12px] text-[var(--win-ink-2)]">{t(lang, 'dbCardDesc')}</p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onExportJson}
-            disabled={exportingHistory}
-            className="win-control inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium disabled:cursor-not-allowed disabled:opacity-55"
-          >
-            {exportingHistory ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--win-accent)]" />
-            ) : (
-              <Download className="h-3.5 w-3.5" />
+          <div className="flex flex-wrap gap-2">
+            {onExportLogs && (
+              <button
+                type="button"
+                onClick={onExportLogs}
+                disabled={exportingLogs}
+                className="win-control inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium disabled:cursor-not-allowed disabled:opacity-55"
+              >
+                {exportingLogs ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--win-accent)]" />
+                ) : (
+                  <FileText className="h-3.5 w-3.5" />
+                )}
+                {exportingLogs ? t(lang, 'dbExportingLogs') : t(lang, 'dbExportLogsBtn')}
+              </button>
             )}
-            {exportingHistory ? t(lang, 'dbExporting') : t(lang, 'dbExportBtn')}
-          </button>
+            <button
+              type="button"
+              onClick={onExportJson}
+              disabled={exportingHistory}
+              className="win-control inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium disabled:cursor-not-allowed disabled:opacity-55"
+            >
+              {exportingHistory ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--win-accent)]" />
+              ) : (
+                <Download className="h-3.5 w-3.5" />
+              )}
+              {exportingHistory ? t(lang, 'dbExporting') : t(lang, 'dbExportBtn')}
+            </button>
+          </div>
         </div>
 
         <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">

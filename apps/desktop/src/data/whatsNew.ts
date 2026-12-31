@@ -6,9 +6,25 @@ export interface WhatsNewRelease {
   highlights: Record<Lang, string[]>;
 }
 
-export const APP_VERSION = '3.6.1';
+export const APP_VERSION = '3.6.2';
 
 export const WHATS_NEW_RELEASES: WhatsNewRelease[] = [
+  {
+    version: '3.6.2',
+    date: '2026-12-30',
+    highlights: {
+      'en-US': [
+        '**Fixed `Checking...` staying stuck on launch**: Prevented the background live refresh from cancelling the automatic startup update check, and moved the GitHub Release fetch outside the SQLite lock.',
+        '**Fixed CLI in-place updates (#7)**: Switched CLI NSIS updates from silent `/S /UPDATE` to visible `/P /UPDATE` (zero-click progress bar, auto-closes without opening the GUI) and automatically requests UAC (`runas`) when an elevated `BootTime.exe` is running.',
+        '**Added rotating diagnostic logs & Export Logs (#6)**: BootTime now writes size-capped rotating logs (`logs/boottime.log`, 1 MiB + `.1` backup) for lifecycle, ACL, update, and post-boot events. Click **Export Logs** in **Settings & AI** to save a timestamped `.log` bundle (including any update-helper error log) to **Downloads**.',
+      ],
+      'zh-CN': [
+        '**修复启动后更新按钮一直卡在 `Checking...` 的问题**：防止后台刷新覆盖 `updateSettings` 时取消自动检测请求，并将 GitHub Release 网络请求移出 SQLite 锁。',
+        '**修复 CLI 更新失败（#7）**：CLI 触发的 NSIS 更新从静默 `/S /UPDATE` 改为可见的 `/P /UPDATE`（无向导进度条、自动关闭且不拉起 GUI）；检测到有管理员权限 `BootTime.exe` 正在运行时自动请求 UAC 提权执行更新。',
+        '**新增旋转诊断日志与一键导出（#6）**：记录启动、ACL 授权/撤回、更新与开机任务等关键事件（`logs/boottime.log`，单文件 1 MiB 自动轮转）；可在 **设置与 AI 访问** 中点击 **「导出日志」** 一键保存到 **Downloads** 目录。',
+      ],
+    },
+  },
   {
     version: '3.6.1',
     date: '2026-12-30',

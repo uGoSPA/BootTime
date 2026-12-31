@@ -83,3 +83,12 @@ pub struct ExportHistoryResultDto {
     pub bytes: usize,
     pub boot_count: usize,
 }
+
+/// Result metadata returned by `export_logs_to_file`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExportLogResultDto {
+    pub path: String,
+    pub file_name: String,
+    pub bytes: usize,
+    pub line_count: usize,
+}

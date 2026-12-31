@@ -34,6 +34,16 @@ pub fn default_notification_icon_path() -> PathBuf {
     base_dir.join("icons").join("boottime.png")
 }
 
+/// Returns the default path for BootTime's rotating diagnostic log
+/// (`%LOCALAPPDATA%\BootTime\logs\boottime.log` on Windows).
+pub fn default_log_path() -> PathBuf {
+    let base_dir = default_db_path()
+        .parent()
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    base_dir.join("logs").join("boottime.log")
+}
+
 #[cfg(any(windows, test))]
 fn resolve_windows_db_path(
     local_app_data: Option<std::ffi::OsString>,

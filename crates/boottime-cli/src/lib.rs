@@ -407,13 +407,36 @@ fn run_setup_acl_cmd<W: Write>(
     text: Text,
     out: &mut W,
 ) -> Result<(), CliError> {
-    let status = if args.status {
-        ctx.acl.check_acl_status()?
+    let action = if args.status {
+        "status"
     } else if args.restore {
-        ctx.acl.restore_acl_from_backup()?
+        "restore"
     } else {
-        ctx.acl.grant_read_only_acl()?
+        "grant"
     };
+    let result = if args.status {
+        ctx.acl.check_acl_status()
+    } else if args.restore {
+        ctx.acl.restore_acl_from_backup()
+    } else {
+        ctx.acl.grant_read_only_acl()
+    };
+    match &result {
+        Ok(st) => boottime_storage::append_log(
+            "info",
+            "cli.acl",
+            &format!(
+                "setup-acl {action} -> {:?} (backup={})",
+                st.state, st.backup_exists
+            ),
+        ),
+        Err(err) => boottime_storage::append_log(
+            "error",
+            "cli.acl",
+            &format!("setup-acl {action} failed: {err}"),
+        ),
+    }
+    let status = result?;
 
     if as_json {
         write_json(out, &status)?;
@@ -713,7 +736,26 @@ fn run_update_cmd<W: Write>(
         std::process::id(),
         false,
     )?;
-    let outcome = ctx.updater.apply_update(&request)?;
+    let apply_result = ctx.updater.apply_update(&request);
+    match &apply_result {
+        Ok(ok_out) => boottime_storage::append_log(
+            "info",
+            "cli.update",
+            &format!(
+                "update {} -> {} ({}) launched: {}",
+                current_version, ok_out.applied_version, ok_out.asset_name, ok_out.message
+            ),
+        ),
+        Err(err) => boottime_storage::append_log(
+            "error",
+            "cli.update",
+            &format!(
+                "update {} -> {} failed: {err}",
+                current_version, release.version
+            ),
+        ),
+    }
+    let outcome = apply_result?;
     if as_json {
         write_json(out, &outcome)?;
     } else if is_zh {
@@ -723,7 +765,7 @@ fn run_update_cmd<W: Write>(
             outcome.sha256,
             outcome.asset_name,
             if matches!(edition, InstallEdition::FullInstalled) {
-                "已启动静默原位更新，本进程退出后将自动完成升级（无需卸载重装向导）。"
+                "已启动一键原位更新（无向导、自动关闭），待进度窗口关闭后运行 `boottime --version` 即可验证。"
             } else {
                 "已启动后台替换脚本，本进程退出后将自动完成文件更新。"
             }

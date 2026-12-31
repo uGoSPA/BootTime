@@ -122,7 +122,12 @@ export function App() {
   const [aclAction, setAclAction] = useState<'grant' | 'revoke' | null>(null);
   const [exportingHistory, setExportingHistory] = useState(false);
   const exportInFlightRef = useRef(false);
-  const [lastExport, setLastExport] = useState<ExportHistoryResultDto | null>(null);
+  const [exportingLogs, setExportingLogs] = useState(false);
+  const exportLogsInFlightRef = useRef(false);
+  const [lastExport, setLastExport] = useState<Pick<
+    ExportHistoryResultDto,
+    'path' | 'file_name' | 'bytes'
+  > | null>(null);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const toastIdRef = useRef(1);
 
@@ -354,20 +359,31 @@ export function App() {
     };
   }, [client, applyDashboardSnapshot, loadSettingsData, refreshLive]);
 
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const autoCheckUpdates = updateSettings?.auto_check_updates ?? null;
+
   // Automatic update check once on app launch when enabled in Settings (deferred until init finishes)
   useEffect(() => {
-    if (loading || !updateSettings || autoCheckedRef.current) return;
+    if (loading || autoCheckUpdates === null || autoCheckedRef.current) return;
     autoCheckedRef.current = true;
-    if (!updateSettings.auto_check_updates) return;
+    if (!autoCheckUpdates) return;
 
-    let cancelled = false;
     setCheckingUpdate(true);
     client
       .checkForUpdates()
       .then((res) => {
-        if (cancelled) return;
+        if (!mountedRef.current) return;
         setUpdateCheck(res);
-        setUpdateSettings((prev) => (prev ? { ...prev, last_checked_utc: res.checked_at_utc } : prev));
+        setUpdateSettings((prev) =>
+          prev ? { ...prev, last_checked_utc: res.checked_at_utc } : prev,
+        );
         if (res.should_notify && res.latest) {
           setUpdateModalOpen(true);
         }
@@ -376,12 +392,9 @@ export function App() {
         // Silent failure on automatic background launch check (never nag offline users).
       })
       .finally(() => {
-        if (!cancelled) setCheckingUpdate(false);
+        if (mountedRef.current) setCheckingUpdate(false);
       });
-    return () => {
-      cancelled = true;
-    };
-  }, [client, loading, updateSettings]);
+  }, [client, loading, autoCheckUpdates]);
 
   // Load selected boot detail
   useEffect(() => {
@@ -822,6 +835,40 @@ export function App() {
     }
   }, [client, lang, pushToast]);
 
+  const handleExportLogs = useCallback(async () => {
+    if (exportLogsInFlightRef.current) return;
+    exportLogsInFlightRef.current = true;
+    setExportingLogs(true);
+    try {
+      const res = await client.exportLogsToFile();
+      if (client.isDemo) {
+        const sample = [
+          'BootTime Diagnostic Logs (Demo Mode)',
+          `Exported: ${new Date().toISOString()}`,
+          `Version: v${APP_VERSION}`,
+          '',
+          `${new Date().toISOString()} [INFO] [app] launch v${APP_VERSION} elevated=false`,
+        ].join('\n');
+        const blob = new Blob([sample], { type: 'text/plain;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = res.file_name;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+      }
+      setLastExport({ path: res.path, file_name: res.file_name, bytes: res.bytes });
+      pushToast('success', t(lang, 'dbExportSuccessPath', { path: res.path }));
+    } catch (err) {
+      pushToast('error', err instanceof Error ? err.message : String(err));
+    } finally {
+      exportLogsInFlightRef.current = false;
+      setExportingLogs(false);
+    }
+  }, [client, lang, pushToast]);
+
   const handleRevealExportedFile = useCallback(
     async (path: string) => {
       if (client.isDemo) {
@@ -998,9 +1045,11 @@ export function App() {
                 onGrantAcl={() => void handleGrantAcl()}
                 onRestoreAcl={() => void handleRestoreAcl()}
                 exportingHistory={exportingHistory}
+                exportingLogs={exportingLogs}
                 lastExport={lastExport}
                 onRevealExportedFile={(p) => void handleRevealExportedFile(p)}
                 onExportJson={() => void handleExportJson()}
+                onExportLogs={() => void handleExportLogs()}
                 onCopyText={handleCopyText}
                 onJumpToBaselineCompare={handleJumpToBaselineCompare}
               />
