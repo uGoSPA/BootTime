@@ -46,6 +46,8 @@ pub use update::{
     GITHUB_RELEASES_API_LATEST, GITHUB_RELEASES_URL, GITHUB_REPO, GITHUB_REPO_URL,
 };
 pub use xml::{
-    parse_boot_event_100, parse_event_data, parse_event_xml, parse_shell_core_event,
-    parse_slowdown_event, EventSystemMeta, ParsedEventXml, ParsedShellEvent,
+    apply_kernel_boot_types, parse_boot_event_100, parse_event_data, parse_event_xml,
+    parse_kernel_boot_type_event, parse_shell_core_event, parse_slowdown_event, EventSystemMeta,
+    KernelBootTypeEvent, ParsedEventXml, ParsedShellEvent,
+    KERNEL_BOOT_TYPE_CORRELATION_WINDOW_SECS,
 };

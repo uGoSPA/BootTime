@@ -6,9 +6,27 @@ export interface WhatsNewRelease {
   highlights: Record<Lang, string[]>;
 }
 
-export const APP_VERSION = '3.6.2';
+export const APP_VERSION = '3.6.3';
 
 export const WHATS_NEW_RELEASES: WhatsNewRelease[] = [
+  {
+    version: '3.6.3',
+    date: '2026-12-31',
+    highlights: {
+      'en-US': [
+        '**Fixed `Unknown` boot types (#2)**: Boot types are now read from the `System` log (`Microsoft-Windows-Kernel-Boot`, Event ID 27) and matched to Diagnostics-Performance Event 100 records, because Event 100 itself omits `BootType`. Resolved boot types are preserved across SQLite re-syncs even after `System` log rollover.',
+        '**Added `Hibernate Resume` boot type**: Supports `BootType = 2` / `0x2` across core parsing, CLI, MCP prompts, notifications, trend chart, and badges.',
+        '**Fixed real Windows Event 100 field names**: Added `BootIsDegradation` (previously `BootIsDegraded`) and `BootSmssInitTime` (previously `BootSMSSInitTime`), so degradation flags and SMSS timings populate on real Windows machines.',
+        '**Fixed A/B Compare boot dropdown label**: Unclassified `unknown` boots are no longer mislabeled as `Fast Startup` in comparison selectors.',
+      ],
+      'zh-CN': [
+        '**修复启动类型全部显示为 `Unknown` 的问题（#2）**：Windows 的 Event 100 XML 本身不包含 `BootType` 字段，现改为从 `System` 日志的 `Microsoft-Windows-Kernel-Boot`（Event ID 27）读取并与 Event 100 按启动时间窗口匹配；已识别的启动类型在 SQLite 中不会被后续 `unknown` 覆盖。',
+        '**新增「休眠恢复 / Hibernate Resume」分类**：完整支持 `BootType = 2` / `0x2`，覆盖核心解析、CLI、MCP 提示、通知、趋势图与徽标。',
+        '**修复 Windows 真实 Event 100 字段名**：兼容 `BootIsDegradation`（此前误写为 `BootIsDegraded`）与 `BootSmssInitTime`（此前大小写为 `BootSMSSInitTime`），正确还原降级标记与 SMSS 耗时。',
+        '**修复对比页下拉框显示错误**：`unknown` 记录不再被误标为「快速启动」。',
+      ],
+    },
+  },
   {
     version: '3.6.2',
     date: '2026-12-30',

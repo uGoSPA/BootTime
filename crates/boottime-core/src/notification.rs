@@ -19,6 +19,8 @@ fn boot_type_label(boot_type: BootType, lang_is_zh: bool) -> &'static str {
         (BootType::Cold, false) => "Cold boot",
         (BootType::FastStartup, true) => "快速启动",
         (BootType::FastStartup, false) => "Fast startup",
+        (BootType::Hibernate, true) => "休眠恢复",
+        (BootType::Hibernate, false) => "Hibernate resume",
         (BootType::Unknown, true) => "启动类型未知",
         (BootType::Unknown, false) => "Unknown boot type",
     }

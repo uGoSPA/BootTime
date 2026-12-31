@@ -10,7 +10,7 @@ use std::path::Path;
 use std::process::Command;
 
 use boottime_core::{
-    format_toast_xml, BootEventRead, BootNotificationPayload, BootRecord, CoreError,
+    format_toast_xml, BootEventRead, BootNotificationPayload, BootRecord, BootType, CoreError,
     CurrentBootInfo, ReadStatus, ShellCoreSnapshot, SlowdownItem, StartupInventory, StartupItem,
     StartupRegistrationState, StartupScope, StartupSourceKind, StartupState, ToggleOutcome,
     BOOTTIME_AUMID, BOOTTIME_RUN_VALUE_NAME, BOOTTIME_URI_SCHEME,
@@ -26,13 +26,15 @@ use crate::helpers::{
     split_event_xml_documents, unix_to_filetime,
 };
 use crate::ps_decode::{
-    decode_startup_inventory_json, parse_boot_events_xml_batch, parse_shell_core_xml_batch,
+    decode_startup_inventory_json, parse_boot_events_xml_batch,
+    parse_kernel_boot_type_events_xml_batch, parse_shell_core_xml_batch,
     parse_slowdown_events_xml_batch,
 };
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const DIAG_PERF_CHANNEL: &str = "Microsoft-Windows-Diagnostics-Performance/Operational";
 const SHELL_CORE_CHANNEL: &str = "Microsoft-Windows-Shell-Core/Operational";
+const SYSTEM_CHANNEL: &str = "System";
 const FIRMWARE_REG_KEY: &str = r"HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Power";
 
 #[derive(Debug, Deserialize)]
@@ -158,14 +160,35 @@ pub fn read_boot_events(max_events: usize) -> BootEventRead<BootRecord> {
     let query = "/q:*[System[(EventID=100)]]";
     let firmware_ms = read_firmware_ms();
 
-    match query_wevtutil_xml(DIAG_PERF_CHANNEL, query, &[&count_arg, "/rd:true"]) {
+    let mut read = match query_wevtutil_xml(DIAG_PERF_CHANNEL, query, &[&count_arg, "/rd:true"]) {
         Ok(xml) => parse_boot_events_xml_batch(&xml, firmware_ms),
-        Err(msg) => match classify_win_event_error(&msg) {
-            ReadStatus::Empty => BootEventRead::empty(),
-            ReadStatus::AccessDenied => BootEventRead::access_denied(msg),
-            _ => BootEventRead::error(msg),
-        },
+        Err(msg) => {
+            return match classify_win_event_error(&msg) {
+                ReadStatus::Empty => BootEventRead::empty(),
+                ReadStatus::AccessDenied => BootEventRead::access_denied(msg),
+                _ => BootEventRead::error(msg),
+            };
+        }
+    };
+
+    if read.items.iter().any(|r| r.boot_type == BootType::Unknown) {
+        if let Some(oldest) = read.items.iter().map(|r| r.boot_start_utc).min() {
+            let since = oldest - chrono::Duration::seconds(180);
+            let iso = since.format("%Y-%m-%dT%H:%M:%S%.3fZ");
+            let kb_query = format!(
+                "/q:*[System[Provider[@Name='Microsoft-Windows-Kernel-Boot'] and (EventID=27) and TimeCreated[@SystemTime>='{iso}']]]"
+            );
+            let kb_count = format!("/c:{}", read.items.len().saturating_mul(3).clamp(16, 1000));
+            if let Ok(kb_xml) =
+                query_wevtutil_xml(SYSTEM_CHANNEL, &kb_query, &[&kb_count, "/rd:true"])
+            {
+                let events = parse_kernel_boot_type_events_xml_batch(&kb_xml);
+                boottime_core::apply_kernel_boot_types(&mut read.items, &events);
+            }
+        }
     }
+
+    read
 }
 
 pub fn current_boot_info() -> Result<CurrentBootInfo, CoreError> {

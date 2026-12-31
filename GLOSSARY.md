@@ -4,7 +4,7 @@ Domain terminology for BootTime. Use these terms consistently across issues, doc
 
 ## Boot Record
 
-A finalized diagnostic summary of a single completed startup cycle, recording its boot type (cold boot, fast startup, or unknown), start time, degradation status, **Boot Phases**, and counted startup applications. It is emitted only after startup finishes and the system settles to idle, so the **Current Boot** may not yet have one.
+A finalized diagnostic summary of a single completed startup cycle, recording its boot type (cold boot, fast startup, hibernate resume, or unknown), start time, degradation status, **Boot Phases**, and counted startup applications. It is emitted only after startup finishes and the system settles to idle, so the **Current Boot** may not yet have one.
 
 _Avoid_: boot log entry, session record, diagnostic row.
 

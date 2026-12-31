@@ -720,3 +720,68 @@ fn app_preferences_default_and_round_trip_on_schema_v2() {
     store.set_cached_acl_status(&cached_acl).unwrap();
     assert_eq!(store.get_cached_acl_status().unwrap(), Some(cached_acl));
 }
+
+#[test]
+fn hibernate_round_trips_and_upsert_preserves_resolved_boot_type() {
+    let store = HistoryStore::open_in_memory().expect("open in-memory store");
+
+    let hib = sample_boot(
+        "2026-12-20T08:00:00.000Z",
+        "2026-12-20T08:01:00.000Z",
+        BootType::Hibernate,
+        9_000,
+    );
+    store.upsert_boot(&hib).unwrap();
+    assert_eq!(
+        store.get_boot(&hib.boot_id).unwrap().unwrap().boot_type,
+        BootType::Hibernate
+    );
+
+    let cold = sample_boot(
+        "2026-12-21T08:00:00.000Z",
+        "2026-12-21T08:01:00.000Z",
+        BootType::Cold,
+        12_000,
+    );
+    store.upsert_boot(&cold).unwrap();
+
+    // Re-ingesting Unknown (e.g. after System log rollover) must preserve Cold.
+    let mut unknown_again = cold.clone();
+    unknown_again.boot_type = BootType::Unknown;
+    unknown_again.phases.main_path_ms = 12_500;
+    store.upsert_boot(&unknown_again).unwrap();
+
+    let fetched = store.get_boot(&cold.boot_id).unwrap().unwrap();
+    assert_eq!(fetched.boot_type, BootType::Cold);
+    assert_eq!(fetched.phases.main_path_ms, 12_500);
+    assert_eq!(
+        store
+            .list_boots(10)
+            .unwrap()
+            .into_iter()
+            .find(|b| b.boot_id == cold.boot_id)
+            .unwrap()
+            .boot_type,
+        BootType::Cold
+    );
+
+    // Re-ingesting a newly resolved Cold over Unknown upgrades the stored record.
+    let unknown_first = sample_boot(
+        "2026-12-22T08:00:00.000Z",
+        "2026-12-22T08:01:00.000Z",
+        BootType::Unknown,
+        11_000,
+    );
+    store.upsert_boot(&unknown_first).unwrap();
+    let mut resolved = unknown_first.clone();
+    resolved.boot_type = BootType::Cold;
+    store.upsert_boot(&resolved).unwrap();
+    assert_eq!(
+        store
+            .get_boot(&unknown_first.boot_id)
+            .unwrap()
+            .unwrap()
+            .boot_type,
+        BootType::Cold
+    );
+}

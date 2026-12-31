@@ -145,9 +145,11 @@ impl Text {
         match (self.lang, bt) {
             (Lang::En, BootType::Cold) => "Cold",
             (Lang::En, BootType::FastStartup) => "FastStartup",
+            (Lang::En, BootType::Hibernate) => "Hibernate",
             (Lang::En, BootType::Unknown) => "Unknown",
             (Lang::Zh, BootType::Cold) => "冷启动",
             (Lang::Zh, BootType::FastStartup) => "快速启动",
+            (Lang::Zh, BootType::Hibernate) => "休眠恢复",
             (Lang::Zh, BootType::Unknown) => "未知",
         }
     }

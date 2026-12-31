@@ -192,6 +192,34 @@ fn parse_event_100_all_phases_and_boot_types() {
 
     let unknown = parse_boot_event_100(&make_xml("9", "0"), None, None).expect("unknown boot type");
     assert_eq!(unknown.boot_type, BootType::Unknown);
+
+    assert_eq!(BootType::from_raw(Some("2")), BootType::Hibernate);
+    assert_eq!(BootType::from_raw(Some("0x0")), BootType::Cold);
+    assert_eq!(BootType::from_raw(Some("0x1")), BootType::FastStartup);
+    assert_eq!(BootType::from_raw(Some("0x2")), BootType::Hibernate);
+    assert_eq!(BootType::from_raw(Some("0X2")), BootType::Hibernate);
+    assert_eq!(BootType::from_raw(Some("   ")), BootType::Unknown);
+
+    // Real Windows Diagnostics-Performance Event 100 omits `BootType` and uses
+    // `BootIsDegradation` + `BootSmssInitTime`.
+    let real_win_xml = r#"<Event>
+        <System>
+            <EventID>100</EventID>
+            <TimeCreated SystemTime="2026-12-31T15:18:00.000Z"/>
+        </System>
+        <EventData>
+            <Data Name="BootStartTime">2026-12-31T15:16:25.7154087Z</Data>
+            <Data Name="BootIsDegradation">true</Data>
+            <Data Name="BootSmssInitTime">16122</Data>
+            <Data Name="MainPathBootTime">27774</Data>
+            <Data Name="BootPostBootTime">43300</Data>
+            <Data Name="BootTime">71074</Data>
+        </EventData>
+    </Event>"#;
+    let real = parse_boot_event_100(real_win_xml, None, Some(2794)).expect("real win event 100");
+    assert_eq!(real.boot_type, BootType::Unknown);
+    assert!(real.is_degraded);
+    assert_eq!(real.phases.smss_init_ms, Some(16122));
 }
 
 #[test]
@@ -1357,4 +1385,96 @@ fn select_localized_release_notes_filters_languages_and_meta() {
         "- Simple bullet"
     );
     assert_eq!(select_localized_release_notes("   \r\n  ", false), "");
+}
+
+#[test]
+fn correlate_kernel_boot_event_27_sets_cold_fast_hibernate_and_ignores_stale() {
+    use boottime_core::{apply_kernel_boot_types, parse_kernel_boot_type_event};
+
+    let make_event_100 = |start: &str, recorded: &str, boot_type_tag: &str| {
+        format!(
+            r#"<Event>
+                <System>
+                    <EventID>100</EventID>
+                    <TimeCreated SystemTime="{recorded}"/>
+                </System>
+                <EventData>
+                    <Data Name="BootStartTime">{start}</Data>
+                    {boot_type_tag}
+                    <Data Name="MainPathBootTime">15000</Data>
+                    <Data Name="BootPostBootTime">20000</Data>
+                    <Data Name="BootTime">35000</Data>
+                </EventData>
+            </Event>"#
+        )
+    };
+    let make_event_27 = |time: &str, boot_type: &str| {
+        format!(
+            r#"<Event>
+                <System>
+                    <Provider Name="Microsoft-Windows-Kernel-Boot"/>
+                    <EventID>27</EventID>
+                    <TimeCreated SystemTime="{time}"/>
+                </System>
+                <EventData>
+                    <Data Name="BootType">{boot_type}</Data>
+                </EventData>
+            </Event>"#
+        )
+    };
+
+    let mut records = vec![
+        parse_boot_event_100(
+            &make_event_100("2026-12-31T10:00:00.000Z", "2026-12-31T10:01:00.000Z", ""),
+            None,
+            None,
+        )
+        .unwrap(),
+        parse_boot_event_100(
+            &make_event_100("2026-12-31T11:00:00.000Z", "2026-12-31T11:01:00.000Z", ""),
+            None,
+            None,
+        )
+        .unwrap(),
+        parse_boot_event_100(
+            &make_event_100("2026-12-31T12:00:00.000Z", "2026-12-31T12:01:00.000Z", ""),
+            None,
+            None,
+        )
+        .unwrap(),
+        parse_boot_event_100(
+            &make_event_100("2026-12-31T13:00:00.000Z", "2026-12-31T13:01:00.000Z", ""),
+            None,
+            None,
+        )
+        .unwrap(),
+        parse_boot_event_100(
+            &make_event_100(
+                "2026-12-31T14:00:00.000Z",
+                "2026-12-31T14:01:00.000Z",
+                r#"<Data Name="BootType">0</Data>"#,
+            ),
+            None,
+            None,
+        )
+        .unwrap(),
+    ];
+
+    let kernel_events = vec![
+        parse_kernel_boot_type_event(&make_event_27("2026-12-31T10:00:04.000Z", "0x0")).unwrap(),
+        parse_kernel_boot_type_event(&make_event_27("2026-12-31T11:00:02.000Z", "1")).unwrap(),
+        parse_kernel_boot_type_event(&make_event_27("2026-12-31T12:00:03.000Z", "2")).unwrap(),
+        // Too far away (> 120s) for 13:00 boot.
+        parse_kernel_boot_type_event(&make_event_27("2026-12-31T13:05:00.000Z", "0")).unwrap(),
+        // Would conflict with already-known Cold on 14:00 boot; must not overwrite.
+        parse_kernel_boot_type_event(&make_event_27("2026-12-31T14:00:01.000Z", "1")).unwrap(),
+    ];
+
+    apply_kernel_boot_types(&mut records, &kernel_events);
+
+    assert_eq!(records[0].boot_type, BootType::Cold);
+    assert_eq!(records[1].boot_type, BootType::FastStartup);
+    assert_eq!(records[2].boot_type, BootType::Hibernate);
+    assert_eq!(records[3].boot_type, BootType::Unknown);
+    assert_eq!(records[4].boot_type, BootType::Cold);
 }

@@ -198,7 +198,13 @@ pub fn parse_boot_event_100(
     };
 
     let boot_type = BootType::from_raw(parsed.data.get("BootType").map(String::as_str));
-    let is_degraded = parse_bool(parsed.data.get("BootIsDegraded").map(String::as_str));
+    let is_degraded = parse_bool(
+        parsed
+            .data
+            .get("BootIsDegradation")
+            .or_else(|| parsed.data.get("BootIsDegraded"))
+            .map(String::as_str),
+    );
 
     let main_path_ms = parse_optional_u64(&parsed.data, "MainPathBootTime")?.unwrap_or(0);
     let post_boot_ms = parse_optional_u64(&parsed.data, "BootPostBootTime")?.unwrap_or(0);
@@ -210,6 +216,8 @@ pub fn parse_boot_event_100(
         .and_then(|v| u32::try_from(v).ok())
         .unwrap_or(0);
 
+    let smss_init_ms = parse_optional_u64(&parsed.data, "BootSmssInitTime")?
+        .or(parse_optional_u64(&parsed.data, "BootSMSSInitTime")?);
     let winlogon_init_ms = parse_optional_u64(&parsed.data, "BootWinlogonInitTime")?
         .or(parse_optional_u64(&parsed.data, "BootWinLogonInitTime")?);
     let shell_startup_ms = parse_optional_u64(&parsed.data, "BootShellStartupTime")?
@@ -221,7 +229,7 @@ pub fn parse_boot_event_100(
         driver_init_ms: parse_optional_u64(&parsed.data, "BootDriverInitTime")?,
         devices_init_ms: parse_optional_u64(&parsed.data, "BootDevicesInitTime")?,
         prefetch_init_ms: parse_optional_u64(&parsed.data, "BootPrefetchInitTime")?,
-        smss_init_ms: parse_optional_u64(&parsed.data, "BootSMSSInitTime")?,
+        smss_init_ms,
         winlogon_init_ms,
         explorer_init_ms: parse_optional_u64(&parsed.data, "BootExplorerInitTime")?,
         shell_startup_ms,
@@ -455,4 +463,63 @@ fn parse_u32_field(field: &str, value: &str) -> Result<u32, CoreError> {
         field: field.to_string(),
         value: value.to_string(),
     })
+}
+
+/// Maximum timestamp delta (in seconds) allowed when matching Kernel-Boot Event 27 to Event 100.
+pub const KERNEL_BOOT_TYPE_CORRELATION_WINDOW_SECS: i64 = 120;
+
+/// Parsed `Microsoft-Windows-Kernel-Boot` Event ID 27 record carrying the true Windows boot type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KernelBootTypeEvent {
+    pub time_created_utc: DateTime<Utc>,
+    pub boot_type: BootType,
+}
+
+/// Parses a `System` channel `Microsoft-Windows-Kernel-Boot` Event 27 XML record.
+pub fn parse_kernel_boot_type_event(xml: &str) -> Result<KernelBootTypeEvent, CoreError> {
+    let parsed = parse_event_xml(xml)?;
+    let time_created_utc = parsed
+        .system
+        .time_created_utc
+        .ok_or_else(|| CoreError::MissingField("TimeCreated/@SystemTime".to_string()))?;
+    let boot_type = BootType::from_raw(parsed.data.get("BootType").map(String::as_str));
+    Ok(KernelBootTypeEvent {
+        time_created_utc,
+        boot_type,
+    })
+}
+
+/// Populates `BootType` on `records` whose `boot_type` is `Unknown` by matching the closest
+/// `Kernel-Boot` Event 27 within `±KERNEL_BOOT_TYPE_CORRELATION_WINDOW_SECS`.
+pub fn apply_kernel_boot_types(records: &mut [BootRecord], kernel_events: &[KernelBootTypeEvent]) {
+    let window_ms = KERNEL_BOOT_TYPE_CORRELATION_WINDOW_SECS * 1000;
+    for record in records {
+        if record.boot_type != BootType::Unknown {
+            continue;
+        }
+        let anchor = if record.start_known {
+            record.boot_start_utc
+        } else {
+            let total_ms = i64::try_from(record.phases.total_ms).unwrap_or(i64::MAX);
+            record.recorded_at_utc - chrono::Duration::milliseconds(total_ms)
+        };
+        let best = kernel_events
+            .iter()
+            .filter(|ev| ev.boot_type != BootType::Unknown)
+            .filter_map(|ev| {
+                let delta_ms = (ev.time_created_utc - anchor).num_milliseconds();
+                let abs_ms = delta_ms.abs();
+                if abs_ms <= window_ms {
+                    // Tie-break preferring Event 27 emitted at or shortly after boot start.
+                    let penalty = if delta_ms >= -15_000 { 0u8 } else { 1u8 };
+                    Some(((abs_ms, penalty), ev.boot_type))
+                } else {
+                    None
+                }
+            })
+            .min_by_key(|(key, _)| *key);
+        if let Some((_, boot_type)) = best {
+            record.boot_type = boot_type;
+        }
+    }
 }

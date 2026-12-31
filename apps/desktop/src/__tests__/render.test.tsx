@@ -4,6 +4,7 @@ import { createMockClient } from '../api/mockClient';
 import { InitProgressView } from '../components/InitProgressView';
 import { Layout } from '../components/Layout';
 import { UpdateModal } from '../components/UpdateModal';
+import { BootTypeBadge, bootTypeLabel } from '../components/ui/Badges';
 import { selectLocalizedReleaseNotes } from '../data/whatsNew';
 import { AboutPage } from '../pages/AboutPage';
 import { OverviewPage } from '../pages/OverviewPage';
@@ -338,7 +339,7 @@ describe('SSR rendering of all 4 core pages', () => {
         onClearSkippedVersion={noop}
       />,
     );
-    expect(enHtml).toContain('3.6.2');
+    expect(enHtml).toContain('3.6.3');
     expect(enHtml).toContain('Software Updates');
     expect(enHtml).toContain('What&#x27;s New');
     expect(enHtml).toContain('Check for Updates');
@@ -363,7 +364,7 @@ describe('SSR rendering of all 4 core pages', () => {
     expect(zhHtml).toContain('开机对比预设');
     expect(zhHtml).not.toContain('Boot Comparison Presets');
     expect(zhHtml).not.toContain('## Assets');
-    expect(zhHtml).toContain('3.6.2');
+    expect(zhHtml).toContain('3.6.3');
     expect(zhHtml).toContain('MITNC-1.0');
     expect(zhHtml).toContain('Ctrl+5');
   });
@@ -406,7 +407,7 @@ describe('SSR rendering of all 4 core pages', () => {
     const enModal = renderToStaticMarkup(
       <UpdateModal
         open={true}
-        currentVersion="3.6.2"
+        currentVersion="3.6.3"
         edition={check.edition}
         assetName={check.asset_name}
         release={check.latest!}
@@ -430,7 +431,7 @@ describe('SSR rendering of all 4 core pages', () => {
     const zhModal = renderToStaticMarkup(
       <UpdateModal
         open={true}
-        currentVersion="3.6.2"
+        currentVersion="3.6.3"
         edition={check.edition}
         assetName={check.asset_name}
         release={check.latest!}
@@ -455,7 +456,7 @@ describe('SSR rendering of all 4 core pages', () => {
     const progressModal = renderToStaticMarkup(
       <UpdateModal
         open={true}
-        currentVersion="3.6.2"
+        currentVersion="3.6.3"
         edition={check.edition}
         assetName={check.asset_name}
         release={check.latest!}
@@ -564,7 +565,7 @@ describe('SSR rendering of all 4 core pages', () => {
     expect(idleHtml).toContain('text-[var(--win-ink-3)]');
     expect(idleHtml).toContain('opacity-85');
     expect(idleHtml).not.toContain('animate-spin');
-    expect(idleHtml).toContain('v3.6.2');
+    expect(idleHtml).toContain('v3.6.3');
     expect(idleHtml).not.toContain('>v3<');
   });
 
@@ -910,5 +911,16 @@ describe('SSR rendering of all 4 core pages', () => {
     expect(exportedHtml).toContain('boottime-history-20261230-123000.json');
     expect(exportedHtml).toContain('Show in Folder');
     expect(exportedHtml).toContain('Copy Path');
+  });
+
+  it('renders Hibernate Resume badge and accurate unknown label via bootTypeLabel', () => {
+    const enHib = renderToStaticMarkup(<BootTypeBadge type="hibernate" lang="en-US" />);
+    const zhHib = renderToStaticMarkup(<BootTypeBadge type="hibernate" lang="zh-CN" />);
+    expect(enHib).toContain('Hibernate Resume');
+    expect(zhHib).toContain('休眠恢复');
+    expect(bootTypeLabel('unknown', 'en-US')).toBe('Unknown');
+    expect(bootTypeLabel('unknown', 'zh-CN')).toBe('未知');
+    expect(bootTypeLabel('hibernate', 'en-US')).toBe('Hibernate Resume');
+    expect(bootTypeLabel('hibernate', 'zh-CN')).toBe('休眠恢复');
   });
 });

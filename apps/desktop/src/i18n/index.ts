@@ -32,6 +32,7 @@ const enUS = {
   // Boot types
   bootCold: 'Cold Boot',
   bootFastStartup: 'Fast Startup',
+  bootHibernate: 'Hibernate Resume',
   bootUnknown: 'Unknown',
   degraded: 'Degraded',
   healthy: 'Normal',
@@ -515,6 +516,7 @@ const zhCN: Record<TranslationKeys, string> = {
   // Boot types
   bootCold: '冷启动',
   bootFastStartup: '快速启动',
+  bootHibernate: '休眠恢复',
   bootUnknown: '未知',
   degraded: '偏慢异常',
   healthy: '正常',

@@ -58,23 +58,34 @@ impl<T> BootEventRead<T> {
     }
 }
 
-/// Classification of Windows boot type reported by Diagnostics-Performance Event 100.
+/// Classification of Windows boot type reported by Kernel-Boot Event 27 (or Event 100 when present).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BootType {
-    /// Traditional cold boot (`BootType = 0`).
+    /// Traditional cold boot (`BootType = 0` / `0x0`).
     Cold,
-    /// Windows Fast Startup / hybrid boot (`BootType = 1`).
+    /// Windows Fast Startup / hybrid boot (`BootType = 1` / `0x1`).
     FastStartup,
+    /// Resume from hibernation (`BootType = 2` / `0x2`).
+    Hibernate,
     /// Missing or unrecognized `BootType` value.
     Unknown,
 }
 
 impl BootType {
     pub fn from_raw(value: Option<&str>) -> Self {
-        match value.map(str::trim) {
-            Some("0") => Self::Cold,
-            Some("1") => Self::FastStartup,
+        let Some(raw) = value.map(str::trim).filter(|s| !s.is_empty()) else {
+            return Self::Unknown;
+        };
+        let parsed = if let Some(hex) = raw.strip_prefix("0x").or_else(|| raw.strip_prefix("0X")) {
+            u64::from_str_radix(hex, 16).ok()
+        } else {
+            raw.parse::<u64>().ok()
+        };
+        match parsed {
+            Some(0) => Self::Cold,
+            Some(1) => Self::FastStartup,
+            Some(2) => Self::Hibernate,
             _ => Self::Unknown,
         }
     }

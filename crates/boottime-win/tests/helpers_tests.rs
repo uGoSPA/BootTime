@@ -877,3 +877,79 @@ fn build_runas_arguments_quotes_and_prevents_loop() {
         "\"\" --no-auto-elevate"
     );
 }
+
+#[test]
+fn parse_boot_events_with_kernel_types_resolves_real_event_100() {
+    use boottime_core::BootType;
+    use boottime_win::ps_decode::parse_boot_events_with_kernel_types;
+
+    let boot_xml = r#"<Events>
+<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+  <System><EventID>100</EventID><TimeCreated SystemTime="2026-12-31T15:18:00.000Z"/></System>
+  <EventData>
+    <Data Name="BootStartTime">2026-12-31T15:16:25.7154087Z</Data>
+    <Data Name="BootIsDegradation">true</Data>
+    <Data Name="BootSmssInitTime">16122</Data>
+    <Data Name="MainPathBootTime">27774</Data>
+    <Data Name="BootPostBootTime">43300</Data>
+    <Data Name="BootTime">71074</Data>
+  </EventData>
+</Event>
+<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+  <System><EventID>100</EventID><TimeCreated SystemTime="2026-12-30T14:08:00.000Z"/></System>
+  <EventData>
+    <Data Name="BootStartTime">2026-12-30T14:06:55.7134649Z</Data>
+    <Data Name="BootIsDegradation">false</Data>
+    <Data Name="MainPathBootTime">27873</Data>
+    <Data Name="BootPostBootTime">36900</Data>
+    <Data Name="BootTime">64773</Data>
+  </EventData>
+</Event>
+<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+  <System><EventID>100</EventID><TimeCreated SystemTime="2026-12-29T16:15:30.000Z"/></System>
+  <EventData>
+    <Data Name="BootStartTime">2026-12-29T16:14:06.7129576Z</Data>
+    <Data Name="MainPathBootTime">28447</Data>
+    <Data Name="BootPostBootTime">44300</Data>
+    <Data Name="BootTime">72747</Data>
+  </EventData>
+</Event>
+</Events>"#;
+
+    let kernel_boot_xml = r#"<Events>
+<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+  <System>
+    <Provider Name="Microsoft-Windows-Kernel-Boot"/>
+    <EventID>27</EventID>
+    <TimeCreated SystemTime="2026-12-31T15:16:28.500Z"/>
+  </System>
+  <EventData><Data Name="BootType">0</Data></EventData>
+</Event>
+<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+  <System>
+    <Provider Name="Microsoft-Windows-Kernel-Boot"/>
+    <EventID>27</EventID>
+    <TimeCreated SystemTime="2026-12-30T14:06:58.200Z"/>
+  </System>
+  <EventData><Data Name="BootType">0x1</Data></EventData>
+</Event>
+<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+  <System>
+    <Provider Name="Microsoft-Windows-Kernel-Boot"/>
+    <EventID>27</EventID>
+    <TimeCreated SystemTime="2026-12-29T16:14:09.100Z"/>
+  </System>
+  <EventData><Data Name="BootType">0x2</Data></EventData>
+</Event>
+</Events>"#;
+
+    let read = parse_boot_events_with_kernel_types(boot_xml, Some(kernel_boot_xml), Some(2794));
+    assert_eq!(read.status, ReadStatus::Ok);
+    assert_eq!(read.items.len(), 3);
+    assert_eq!(read.items[0].boot_type, BootType::Cold);
+    assert!(read.items[0].is_degraded);
+    assert_eq!(read.items[0].phases.smss_init_ms, Some(16122));
+    assert_eq!(read.items[1].boot_type, BootType::FastStartup);
+    assert!(!read.items[1].is_degraded);
+    assert_eq!(read.items[2].boot_type, BootType::Hibernate);
+}

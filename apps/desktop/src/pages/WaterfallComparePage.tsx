@@ -11,7 +11,12 @@ import {
 } from 'lucide-react';
 import { PhaseDeltaChart } from '../components/charts/PhaseDeltaChart';
 import { PhaseWaterfallChart } from '../components/charts/PhaseWaterfallChart';
-import { BootTypeBadge, SlowdownKindBadge, SourceBadge } from '../components/ui/Badges';
+import {
+  BootTypeBadge,
+  SlowdownKindBadge,
+  SourceBadge,
+  bootTypeLabel,
+} from '../components/ui/Badges';
 import { t, type Lang, type TranslationKeys } from '../i18n';
 import type {
   AttributionPart,
@@ -150,12 +155,7 @@ export function WaterfallComparePage({
                 {boots.map((b) => (
                   <option key={b.boot_id} value={b.boot_id}>
                     {formatDateTime(b.boot_start_utc, lang)} —{' '}
-                    {b.boot_type === 'cold'
-                      ? t(lang, 'bootCold')
-                      : b.boot_type === 'fast_startup'
-                        ? t(lang, 'bootFastStartup')
-                        : t(lang, 'bootUnknown')}{' '}
-                    ({formatSeconds(b.phases.total_ms, lang)})
+                    {bootTypeLabel(b.boot_type, lang)} ({formatSeconds(b.phases.total_ms, lang)})
                   </option>
                 ))}
               </select>
@@ -408,7 +408,7 @@ export function WaterfallComparePage({
                     {boots.map((b) => (
                       <option key={b.boot_id} value={b.boot_id}>
                         {formatDateTime(b.boot_start_utc, lang)} ·{' '}
-                        {b.boot_type === 'cold' ? t(lang, 'bootCold') : t(lang, 'bootFastStartup')} ·{' '}
+                        {bootTypeLabel(b.boot_type, lang)} ·{' '}
                         {formatSeconds(b.phases.total_ms, lang)}
                       </option>
                     ))}
@@ -431,7 +431,7 @@ export function WaterfallComparePage({
                     {boots.map((b) => (
                       <option key={b.boot_id} value={b.boot_id}>
                         {formatDateTime(b.boot_start_utc, lang)} ·{' '}
-                        {b.boot_type === 'cold' ? t(lang, 'bootCold') : t(lang, 'bootFastStartup')} ·{' '}
+                        {bootTypeLabel(b.boot_type, lang)} ·{' '}
                         {formatSeconds(b.phases.total_ms, lang)}
                       </option>
                     ))}

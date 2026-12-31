@@ -4,6 +4,7 @@ import {
   HelpCircle,
   Info,
   Lock,
+  Moon,
   Shield,
   ShieldAlert,
   Snowflake,
@@ -21,6 +22,19 @@ import type {
   StartupTrigger,
 } from '../../types/boottime';
 
+export function bootTypeLabel(type: BootType, lang: Lang): string {
+  switch (type) {
+    case 'cold':
+      return t(lang, 'bootCold');
+    case 'fast_startup':
+      return t(lang, 'bootFastStartup');
+    case 'hibernate':
+      return t(lang, 'bootHibernate');
+    default:
+      return t(lang, 'bootUnknown');
+  }
+}
+
 export function BootTypeBadge({ type, lang }: { type: BootType; lang: Lang }) {
   if (type === 'cold') {
     return (
@@ -35,6 +49,14 @@ export function BootTypeBadge({ type, lang }: { type: BootType; lang: Lang }) {
       <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-[4px] border border-[var(--win-info-stroke)] bg-[var(--win-info-bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--win-chart-post)]">
         <Zap className="h-3 w-3" />
         {t(lang, 'bootFastStartup')}
+      </span>
+    );
+  }
+  if (type === 'hibernate') {
+    return (
+      <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-[4px] border border-[var(--win-warning-stroke)] bg-[var(--win-warning-bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--win-warning)]">
+        <Moon className="h-3 w-3" />
+        {t(lang, 'bootHibernate')}
       </span>
     );
   }

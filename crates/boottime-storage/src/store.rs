@@ -2,7 +2,8 @@ use std::path::Path;
 use std::time::Duration;
 
 use boottime_core::{
-    AclStatus, BootRecord, ChangeBaseline, SlowdownItem, StartupAttribution, StartupInventory,
+    AclStatus, BootRecord, BootType, ChangeBaseline, SlowdownItem, StartupAttribution,
+    StartupInventory,
 };
 use chrono::{DateTime, SecondsFormat, Utc};
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
@@ -65,10 +66,21 @@ impl HistoryStore {
     /// Inserts or updates a boot record by `boot_id` without cascading deletes
     /// to existing slowdowns or attribution rows.
     pub fn upsert_boot(&self, record: &BootRecord) -> Result<(), StorageError> {
-        let boot_start_utc = format_utc(record.boot_start_utc);
-        let recorded_at_utc = format_utc(record.recorded_at_utc);
-        let boot_type = enum_label(&record.boot_type)?;
-        let payload_json = serde_json::to_string(record)?;
+        let mut effective_buf: Option<BootRecord> = None;
+        if record.boot_type == BootType::Unknown {
+            if let Some(existing) = self.get_boot(&record.boot_id)? {
+                if existing.boot_type != BootType::Unknown {
+                    let mut cloned = record.clone();
+                    cloned.boot_type = existing.boot_type;
+                    effective_buf = Some(cloned);
+                }
+            }
+        }
+        let effective = effective_buf.as_ref().unwrap_or(record);
+        let boot_start_utc = format_utc(effective.boot_start_utc);
+        let recorded_at_utc = format_utc(effective.recorded_at_utc);
+        let boot_type = enum_label(&effective.boot_type)?;
+        let payload_json = serde_json::to_string(effective)?;
 
         self.conn.execute(
             r#"
@@ -95,14 +107,14 @@ impl HistoryStore {
                 payload_json = excluded.payload_json
             "#,
             params![
-                record.boot_id,
+                effective.boot_id,
                 boot_start_utc,
                 recorded_at_utc,
-                i64::from(record.start_known),
+                i64::from(effective.start_known),
                 boot_type,
-                i64::from(record.is_degraded),
-                u64_to_i64(record.phases.main_path_ms),
-                u64_to_i64(record.phases.total_ms),
+                i64::from(effective.is_degraded),
+                u64_to_i64(effective.phases.main_path_ms),
+                u64_to_i64(effective.phases.total_ms),
                 payload_json,
             ],
         )?;

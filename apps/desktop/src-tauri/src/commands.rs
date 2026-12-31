@@ -813,7 +813,7 @@ pub fn get_mcp_config(exe_dir: Option<&Path>) -> Result<McpConfigDto, CommandErr
     let ai_prompt = [
         "Use the read-only `boottime` MCP server to diagnose Windows boot performance.",
         "1. Always start by calling `get_boot_overview`. If Event Log read access is missing, stop guessing and ask me to run `boottime setup-acl` (or click Grant Read-Only Access in BootTime).",
-        "2. Check `boot_type` (`cold` vs `fast_startup`) via `list_boots` before comparing boots so you never mix incompatible boot modes.",
+        "2. Check `boot_type` (`cold` vs `fast_startup` vs `hibernate`) via `list_boots` before comparing boots so you never mix incompatible boot modes.",
         "3. Combine `get_slowdown_ranking`, `list_startup_items`, and `get_boot_detail` to separate pre-desktop bottlenecks from post-desktop startup items. Note that Event 101 (\"App\") can report busy non-startup processes such as antivirus scans or search indexing.",
         "4. Group recommendations into three risk tiers: Safe to disable / Confirm first / Do not disable. Remember that MCP is strictly read-only—tell me which items to toggle inside the BootTime GUI or CLI so a Change Baseline is recorded.",
         "5. After I reboot, call `list_change_history` and `compare_boots` around the Change Baseline to report real milliseconds/seconds saved per phase.",

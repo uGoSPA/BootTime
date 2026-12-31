@@ -3,7 +3,7 @@
 
 export type ReadStatus = 'ok' | 'empty' | 'access_denied' | 'error';
 
-export type BootType = 'cold' | 'fast_startup' | 'unknown';
+export type BootType = 'cold' | 'fast_startup' | 'hibernate' | 'unknown';
 
 export interface BootPhaseBreakdown {
   firmware_ms: number | null;

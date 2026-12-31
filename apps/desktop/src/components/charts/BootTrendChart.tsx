@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { t, type Lang } from '../../i18n';
 import type { BootRecord, ChangeBaseline } from '../../types/boottime';
 import { formatDateTime, formatDayLabel, formatDuration, formatSeconds } from '../../utils/format';
+import { bootTypeLabel } from '../ui/Badges';
 
 interface BootTrendChartProps {
   boots: BootRecord[];
@@ -99,6 +100,12 @@ export function BootTrendChart({
           <span className="h-2 w-2 rounded-full bg-[var(--win-chart-post)]" />
           {t(lang, 'bootFastStartup')}
         </span>
+        {ordered.some((b) => b.boot_type === 'hibernate') && (
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2 w-2 rounded-full bg-[var(--win-warning)]" />
+            {t(lang, 'bootHibernate')}
+          </span>
+        )}
         <span className="inline-flex items-center gap-1.5">
           <span className="h-2 w-2 rounded-full bg-[var(--win-chart-degraded)]" />
           {t(lang, 'trendDegraded')}
@@ -156,7 +163,9 @@ export function BootTrendChart({
               ? 'var(--win-accent)'
               : boot.boot_type === 'fast_startup'
                 ? 'var(--win-chart-post)'
-                : 'var(--win-ink-3)';
+                : boot.boot_type === 'hibernate'
+                  ? 'var(--win-warning)'
+                  : 'var(--win-ink-3)';
 
           return (
             <g
@@ -294,11 +303,7 @@ export function BootTrendChart({
               {formatDateTime(hoveredBoot.boot_start_utc, lang)}
             </span>
             <span className="rounded-[4px] border border-[var(--win-stroke)] bg-[var(--win-layer-subtle)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--win-ink-2)]">
-              {hoveredBoot.boot_type === 'cold'
-                ? t(lang, 'bootCold')
-                : hoveredBoot.boot_type === 'fast_startup'
-                  ? t(lang, 'bootFastStartup')
-                  : t(lang, 'bootUnknown')}
+              {bootTypeLabel(hoveredBoot.boot_type, lang)}
             </span>
           </div>
           <div className="space-y-1 tabular-nums text-[var(--win-ink-2)]">

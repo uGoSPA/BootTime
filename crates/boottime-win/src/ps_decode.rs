@@ -7,10 +7,12 @@
 use std::collections::HashMap;
 
 use boottime_core::{
-    extract_executable_path, normalize_startup_items, parse_boot_event_100, parse_shell_core_event,
+    apply_kernel_boot_types, extract_executable_path, normalize_startup_items,
+    parse_boot_event_100, parse_kernel_boot_type_event, parse_shell_core_event,
     parse_slowdown_event, BootEventRead, BootRecord, ControlCapability, CoverageStatus,
-    ParsedShellEvent, ShellCoreSnapshot, SlowdownItem, StartupInventory, StartupItem, StartupScope,
-    StartupSourceKind, StartupSourceResult, StartupState, StartupTier, StartupTrigger,
+    KernelBootTypeEvent, ParsedShellEvent, ShellCoreSnapshot, SlowdownItem, StartupInventory,
+    StartupItem, StartupScope, StartupSourceKind, StartupSourceResult, StartupState, StartupTier,
+    StartupTrigger,
 };
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
@@ -33,6 +35,31 @@ pub fn parse_boot_events_xml_batch(
     }
     records.sort_by_key(|a| std::cmp::Reverse(a.boot_start_utc));
     BootEventRead::ok(records)
+}
+
+/// Parses a `wevtutil qe System ... /f:xml` payload of `Microsoft-Windows-Kernel-Boot` Event 27 records.
+pub fn parse_kernel_boot_type_events_xml_batch(raw_xml: &str) -> Vec<KernelBootTypeEvent> {
+    let mut events = Vec::new();
+    for doc in split_event_xml_documents(raw_xml) {
+        if let Ok(ev) = parse_kernel_boot_type_event(doc) {
+            events.push(ev);
+        }
+    }
+    events
+}
+
+/// Parses Event 100 XML records and resolves `Unknown` boot types via `Kernel-Boot` Event 27 XML.
+pub fn parse_boot_events_with_kernel_types(
+    boot_xml: &str,
+    kernel_boot_xml: Option<&str>,
+    firmware_ms: Option<u64>,
+) -> BootEventRead<BootRecord> {
+    let mut read = parse_boot_events_xml_batch(boot_xml, firmware_ms);
+    if let Some(kb_xml) = kernel_boot_xml {
+        let events = parse_kernel_boot_type_events_xml_batch(kb_xml);
+        apply_kernel_boot_types(&mut read.items, &events);
+    }
+    read
 }
 
 /// Parses a `wevtutil qe ... /f:xml` payload of Diagnostics-Performance Event 101–110 records.
