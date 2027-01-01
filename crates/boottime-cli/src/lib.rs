@@ -878,32 +878,24 @@ pub fn build_startup_list(
     state_filter: Option<&str>,
 ) -> Result<(StartupInventory, Vec<StartupItem>), CliError> {
     // Gracefully sync telemetry so observed slowdown/launch delays can be correlated.
-    let _ = sync_host_to_store(ctx.telemetry, ctx.store, 10);
+    const STARTUP_CORRELATION_BOOTS: usize = 20;
+    let _ = sync_host_to_store(ctx.telemetry, ctx.store, STARTUP_CORRELATION_BOOTS);
 
     let mut inventory = ctx.startup.scan_startup_sources(include_advanced)?;
 
-    // Correlate against the latest recorded boot's attribution and slowdowns if available.
-    let (attributed_commands, slowdowns) = if let Ok(boots) = ctx.store.list_boots(1) {
-        if let Some(latest) = boots.first() {
-            let slow = ctx.store.get_slowdowns(&latest.boot_id).unwrap_or_default();
-            let cmds = ctx
-                .store
-                .get_attribution(&latest.boot_id)
-                .ok()
-                .flatten()
-                .map(|attr| {
-                    let mut all = attr.pre_desktop.commands;
-                    all.extend(attr.post_desktop.commands);
-                    all
-                })
-                .unwrap_or_default();
-            (cmds, slow)
-        } else {
-            (Vec::new(), Vec::new())
+    // Correlate against recent boots (newest-first) so recurring slowdowns and Run-key launches
+    // remain visible even when the single latest boot had no slowdowns or was a Hibernate Resume.
+    let mut attributed_commands = Vec::new();
+    let mut slowdowns = Vec::new();
+    if let Ok(boots) = ctx.store.list_boots(STARTUP_CORRELATION_BOOTS) {
+        for boot in &boots {
+            slowdowns.extend(ctx.store.get_slowdowns(&boot.boot_id).unwrap_or_default());
+            if let Ok(Some(attr)) = ctx.store.get_attribution(&boot.boot_id) {
+                attributed_commands.extend(attr.pre_desktop.commands);
+                attributed_commands.extend(attr.post_desktop.commands);
+            }
         }
-    } else {
-        (Vec::new(), Vec::new())
-    };
+    }
     correlate_startup_inventory(&mut inventory, &attributed_commands, &slowdowns);
 
     let parsed_source = match source_filter {

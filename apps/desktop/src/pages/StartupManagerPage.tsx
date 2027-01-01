@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Clock,
@@ -30,6 +30,7 @@ interface StartupManagerPageProps {
   togglingItemId: string | null;
   onToggleItem: (item: StartupItem, enabled: boolean) => void;
   highlightedItemId?: string | null;
+  highlightNonce?: number;
   lang: Lang;
 }
 
@@ -41,14 +42,50 @@ export function StartupManagerPage({
   togglingItemId,
   onToggleItem,
   highlightedItemId,
+  highlightNonce = 0,
   lang,
 }: StartupManagerPageProps) {
   const [search, setSearch] = useState('');
   const [sourceFilter, setSourceFilter] = useState<StartupSourceKind | 'all'>('all');
   const [stateFilter, setStateFilter] = useState<StartupState | 'all'>('all');
   const [slowdownOnly, setSlowdownOnly] = useState(false);
+  const rowRefs = useRef<Map<string, HTMLTableRowElement>>(new Map());
+  const lastScrolledKeyRef = useRef<string | null>(null);
 
   const items = inventory?.items ?? [];
+
+  // When navigating here via "Manage item" (#4), clear any conflicting filter hiding the target row.
+  useEffect(() => {
+    if (!highlightedItemId) return;
+    const target = items.find((item) => item.id === highlightedItemId);
+    if (!target) return;
+
+    if (sourceFilter !== 'all' && target.source_kind !== sourceFilter) {
+      setSourceFilter('all');
+    }
+    if (stateFilter !== 'all' && target.state !== stateFilter) {
+      setStateFilter('all');
+    }
+    if (
+      slowdownOnly &&
+      target.observed_delay_ms === null &&
+      target.observed_launch_ms === null
+    ) {
+      setSlowdownOnly(false);
+    }
+    const q = search.trim().toLowerCase();
+    if (q) {
+      const matchesSearch =
+        target.name.toLowerCase().includes(q) ||
+        (target.publisher?.toLowerCase().includes(q) ?? false) ||
+        (target.description?.toLowerCase().includes(q) ?? false) ||
+        target.command.toLowerCase().includes(q) ||
+        (target.executable_path?.toLowerCase().includes(q) ?? false);
+      if (!matchesSearch) {
+        setSearch('');
+      }
+    }
+  }, [highlightedItemId, highlightNonce, items, search, sourceFilter, stateFilter, slowdownOnly]);
 
   const filteredItems = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -68,6 +105,22 @@ export function StartupManagerPage({
       );
     });
   }, [items, search, sourceFilter, stateFilter, slowdownOnly]);
+
+  // Smoothly scroll the highlighted startup item into view once rendered (#4).
+  useEffect(() => {
+    if (!highlightedItemId) {
+      lastScrolledKeyRef.current = null;
+      return;
+    }
+    const scrollKey = `${highlightedItemId}#${highlightNonce}`;
+    if (lastScrolledKeyRef.current === scrollKey) return;
+    const rowEl = rowRefs.current.get(highlightedItemId);
+    if (!rowEl) return;
+    lastScrolledKeyRef.current = scrollKey;
+    if (typeof rowEl.scrollIntoView === 'function') {
+      rowEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, [highlightedItemId, highlightNonce, filteredItems]);
 
   const availableSources = useMemo(() => {
     return inventory?.sources ?? [];
@@ -259,7 +312,14 @@ export function StartupManagerPage({
                   <th className="whitespace-nowrap px-2.5 py-2.5">{t(lang, 'colPublisher')}</th>
                   <th className="whitespace-nowrap px-2.5 py-2.5">{t(lang, 'colSource')}</th>
                   <th className="whitespace-nowrap px-2.5 py-2.5">{t(lang, 'colTriggers')}</th>
-                  <th className="whitespace-nowrap px-2.5 py-2.5">{t(lang, 'colObserved')}</th>
+                  <th className="whitespace-nowrap px-2.5 py-2.5">
+                    <span
+                      title={t(lang, 'colObservedTooltip')}
+                      className="cursor-help underline decoration-dotted underline-offset-2"
+                    >
+                      {t(lang, 'colObserved')}
+                    </span>
+                  </th>
                   <th className="hidden whitespace-nowrap px-2.5 py-2.5 xl:table-cell">{t(lang, 'colPath')}</th>
                   <th className="whitespace-nowrap px-3 py-2.5 text-right">
                     {t(lang, 'colControl')}
@@ -277,9 +337,18 @@ export function StartupManagerPage({
                   return (
                     <tr
                       key={item.id}
+                      ref={(el) => {
+                        if (el) {
+                          rowRefs.current.set(item.id, el);
+                        } else {
+                          rowRefs.current.delete(item.id);
+                        }
+                      }}
+                      data-startup-item-id={item.id}
+                      data-highlighted={isHighlighted ? 'true' : undefined}
                       className={`relative transition ${
                         isHighlighted
-                          ? 'bg-[var(--win-accent-subtle)] shadow-[inset_3px_0_0_var(--win-accent)]'
+                          ? 'bg-[var(--win-accent-subtle)] shadow-[inset_3px_0_0_var(--win-accent)] ring-1 ring-inset ring-[var(--win-accent-stroke)]'
                           : 'win-row-hover'
                       }`}
                     >
@@ -341,7 +410,12 @@ export function StartupManagerPage({
                             )}
                           </div>
                         ) : (
-                          <span className="text-[var(--win-ink-3)]">—</span>
+                          <span
+                            title={t(lang, 'observedEmptyTooltip')}
+                            className="cursor-help text-[var(--win-ink-3)]"
+                          >
+                            —
+                          </span>
                         )}
                       </td>
 

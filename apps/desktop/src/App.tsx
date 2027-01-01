@@ -35,8 +35,20 @@ import type {
 } from './types/boottime';
 import { applyAccent, getInitialAccent, type AccentPreference } from './utils/accent';
 import { handleAppContextMenu } from './utils/contextMenu';
+import {
+  classifyKeyboardShortcut,
+  classifyMouseNavButton,
+  createNavHistory,
+  goBackNavHistory,
+  goForwardNavHistory,
+  isEditableEventTarget,
+  pushNavHistory,
+  type NavEntry,
+  type NavHistoryState,
+} from './utils/navigation';
 import { filterStartupInventory } from './utils/startupFilter';
 import { applyTheme, getInitialTheme, resolveDarkMode, type ThemePreference } from './utils/theme';
+import { closeMainWindow, minimizeMainWindow } from './utils/windowControl';
 
 const LAST_REFRESHED_STORAGE_KEY = 'boottime.lastRefreshedAt';
 const MIN_REFRESH_SPIN_MS = 550;
@@ -85,6 +97,28 @@ export function App() {
   const [mcpConfig, setMcpConfig] = useState<McpConfigDto | null>(null);
   const [backgroundSettings, setBackgroundSettings] = useState<BackgroundSettings | null>(null);
   const [bgBusy, setBgBusy] = useState(false);
+  const bgBusyRef = useRef(false);
+  const bgSyncInFlightRef = useRef(false);
+
+  useEffect(() => {
+    bgBusyRef.current = bgBusy;
+  }, [bgBusy]);
+
+  const syncBackgroundSettings = useCallback(() => {
+    if (bgBusyRef.current || bgSyncInFlightRef.current) return;
+    bgSyncInFlightRef.current = true;
+    void client
+      .getBackgroundSettings()
+      .then((next) => {
+        if (!bgBusyRef.current) {
+          setBackgroundSettings(next);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        bgSyncInFlightRef.current = false;
+      });
+  }, [client]);
 
   // Update & What's New state
   const [updateSettings, setUpdateSettings] = useState<UpdateSettings | null>(null);
@@ -113,6 +147,92 @@ export function App() {
   const [startupScanning, setStartupScanning] = useState(false);
   const [togglingItemId, setTogglingItemId] = useState<string | null>(null);
   const [highlightedItemId, setHighlightedItemId] = useState<string | null>(null);
+  const [highlightNonce, setHighlightNonce] = useState(0);
+  const highlightTimerRef = useRef<number | null>(null);
+
+  const navHistoryRef = useRef<NavHistoryState>(createNavHistory({ page: 'overview' }));
+  const updateModalOpenRef = useRef(false);
+  const applyingUpdateRef = useRef(false);
+
+  useEffect(() => {
+    updateModalOpenRef.current = updateModalOpen;
+  }, [updateModalOpen]);
+
+  useEffect(() => {
+    applyingUpdateRef.current = applyingUpdate;
+  }, [applyingUpdate]);
+
+  const scheduleHighlightItem = useCallback((itemId: string | null) => {
+    if (highlightTimerRef.current !== null) {
+      window.clearTimeout(highlightTimerRef.current);
+      highlightTimerRef.current = null;
+    }
+    setHighlightedItemId(itemId);
+    if (itemId) {
+      setHighlightNonce((n) => n + 1);
+      highlightTimerRef.current = window.setTimeout(() => {
+        setHighlightedItemId(null);
+        highlightTimerRef.current = null;
+      }, 6000);
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (highlightTimerRef.current !== null) {
+        window.clearTimeout(highlightTimerRef.current);
+      }
+    };
+  }, []);
+
+  const applyNavEntry = useCallback(
+    (entry: NavEntry) => {
+      if (entry.page === 'waterfall') {
+        if (entry.waterfallMode) setWaterfallMode(entry.waterfallMode);
+        if (entry.selectedBootId) setSelectedBootId(entry.selectedBootId);
+        if (entry.compareSubMode) setCompareSubMode(entry.compareSubMode);
+        if (entry.selectedBaselineId) setSelectedBaselineId(entry.selectedBaselineId);
+      }
+      if (entry.page === 'startup') {
+        if (entry.highlightedItemId) {
+          scheduleHighlightItem(entry.highlightedItemId);
+        } else if (entry.highlightedItemId === null) {
+          scheduleHighlightItem(null);
+        }
+      }
+      setActivePage(entry.page);
+    },
+    [scheduleHighlightItem],
+  );
+
+  const navigateTo = useCallback(
+    (entry: NavEntry) => {
+      navHistoryRef.current = pushNavHistory(navHistoryRef.current, entry);
+      applyNavEntry(entry);
+    },
+    [applyNavEntry],
+  );
+
+  const handleNavigatePage = useCallback(
+    (page: NavPage) => {
+      navigateTo({ page });
+    },
+    [navigateTo],
+  );
+
+  const handleNavBack = useCallback(() => {
+    const res = goBackNavHistory(navHistoryRef.current);
+    if (!res) return;
+    navHistoryRef.current = res.state;
+    applyNavEntry(res.entry);
+  }, [applyNavEntry]);
+
+  const handleNavForward = useCallback(() => {
+    const res = goForwardNavHistory(navHistoryRef.current);
+    if (!res) return;
+    navHistoryRef.current = res.state;
+    applyNavEntry(res.entry);
+  }, [applyNavEntry]);
 
   const visibleInventory = useMemo(
     () => filterStartupInventory(fullInventory, includeAdvanced),
@@ -158,18 +278,40 @@ export function App() {
     return () => media.removeEventListener?.('change', handler);
   }, [theme, accent, systemAppearance]);
 
-  // Refresh Windows 11 system accent color when returning to the app window
+  // Refresh Windows 11 system accent & Startup/Notification settings when returning to BootTime (#18)
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const onFocus = () => {
+    const syncExternalWindowsState = () => {
       void client
         .getSystemAppearance()
         .then((next) => setSystemAppearance(next))
         .catch(() => {});
+      syncBackgroundSettings();
     };
-    window.addEventListener('focus', onFocus);
-    return () => window.removeEventListener('focus', onFocus);
-  }, [client]);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        syncExternalWindowsState();
+      }
+    };
+    window.addEventListener('focus', syncExternalWindowsState);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.removeEventListener('focus', syncExternalWindowsState);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [client, syncBackgroundSettings]);
+
+  // Keep Startup / Notification toggles live-synced while Settings is visible (e.g. side-by-side Windows Settings, #18)
+  useEffect(() => {
+    if (typeof window === 'undefined' || activePage !== 'settings') return;
+    syncBackgroundSettings();
+    const timer = window.setInterval(() => {
+      if (!document.hidden) {
+        syncBackgroundSettings();
+      }
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [activePage, syncBackgroundSettings]);
 
   // Disable default browser/WebView2 right-click context menu outside editable inputs (#12)
   useEffect(() => {
@@ -178,30 +320,82 @@ export function App() {
     return () => window.removeEventListener('contextmenu', handleAppContextMenu);
   }, []);
 
-  // Argus-style Ctrl+1..5 keyboard navigation
+  // Keyboard shortcuts (Ctrl+1..5, Ctrl+W, Esc, Alt+Left/Right) & mouse back/forward navigation (#5)
   useEffect(() => {
-    const pageOrder: NavPage[] = ['overview', 'waterfall', 'startup', 'settings', 'about'];
     const onKeyDown = (event: KeyboardEvent) => {
-      if (!event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
-      const target = event.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT' ||
-          target.isContentEditable)
-      ) {
-        return;
-      }
-      const idx = Number(event.key) - 1;
-      if (idx >= 0 && idx < pageOrder.length) {
-        event.preventDefault();
-        setActivePage(pageOrder[idx]);
+      const action = classifyKeyboardShortcut(event, {
+        modalOpen: updateModalOpenRef.current,
+        modalApplying: applyingUpdateRef.current,
+        isEditableTarget: isEditableEventTarget(event.target),
+      });
+      if (!action) return;
+
+      switch (action.kind) {
+        case 'navigate_page':
+          event.preventDefault();
+          handleNavigatePage(action.page);
+          break;
+        case 'close_window':
+          event.preventDefault();
+          void closeMainWindow().catch(() => {});
+          break;
+        case 'minimize_window':
+          event.preventDefault();
+          void minimizeMainWindow().catch(() => {});
+          break;
+        case 'close_modal':
+          event.preventDefault();
+          setUpdateModalOpen(false);
+          setUpdateProgress(null);
+          break;
+        case 'blur_editable':
+          if (event.target instanceof HTMLElement) {
+            event.target.blur();
+          }
+          break;
+        case 'nav_back':
+          event.preventDefault();
+          handleNavBack();
+          break;
+        case 'nav_forward':
+          event.preventDefault();
+          handleNavForward();
+          break;
+        case 'ignore':
+          event.preventDefault();
+          break;
       }
     };
+
+    const preventMouseNavDefault = (event: MouseEvent) => {
+      if (classifyMouseNavButton(event.button) !== null) {
+        event.preventDefault();
+      }
+    };
+
+    const onMouseUp = (event: MouseEvent) => {
+      const navDir = classifyMouseNavButton(event.button);
+      if (!navDir) return;
+      event.preventDefault();
+      if (updateModalOpenRef.current) return;
+      if (navDir === 'nav_back') {
+        handleNavBack();
+      } else {
+        handleNavForward();
+      }
+    };
+
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+    window.addEventListener('mousedown', preventMouseNavDefault);
+    window.addEventListener('auxclick', preventMouseNavDefault);
+    window.addEventListener('mouseup', onMouseUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('mousedown', preventMouseNavDefault);
+      window.removeEventListener('auxclick', preventMouseNavDefault);
+      window.removeEventListener('mouseup', onMouseUp);
+    };
+  }, [handleNavigatePage, handleNavBack, handleNavForward]);
 
   // Sync initial UI language and handle deep-link activation from `boottime://` Toast clicks
   useEffect(() => {
@@ -211,13 +405,15 @@ export function App() {
       .then((target) => {
         if (!target) return;
         if (target.page === 'waterfall') {
-          if (target.boot_id) setSelectedBootId(target.boot_id);
-          setWaterfallMode('single');
-          setActivePage('waterfall');
+          navigateTo({
+            page: 'waterfall',
+            waterfallMode: 'single',
+            selectedBootId: target.boot_id ?? undefined,
+          });
         } else if (target.page === 'settings') {
-          setActivePage('settings');
+          navigateTo({ page: 'settings' });
         } else if (target.page === 'overview') {
-          setActivePage('overview');
+          navigateTo({ page: 'overview' });
         }
       })
       .catch(() => {});
@@ -611,20 +807,6 @@ export function App() {
     [client, lang, pushToast],
   );
 
-  const handleEnableStartupAndNotify = useCallback(async () => {
-    try {
-      setBgBusy(true);
-      await client.setStartupTaskEnabled(true);
-      const next = await client.setPostBootNotifyEnabled(true);
-      setBackgroundSettings(next);
-      pushToast('success', t(lang, 'bgBothEnabledToast'));
-    } catch (err) {
-      pushToast('error', err instanceof Error ? err.message : String(err));
-    } finally {
-      setBgBusy(false);
-    }
-  }, [client, lang, pushToast]);
-
   const handleSendTestNotification = useCallback(async () => {
     try {
       setBgBusy(true);
@@ -923,18 +1105,28 @@ export function App() {
     [lang, pushToast],
   );
 
-  const handleJumpToBaselineCompare = useCallback((baselineId: string) => {
-    setSelectedBaselineId(baselineId);
-    setCompareSubMode('baseline');
-    setWaterfallMode('compare');
-    setActivePage('waterfall');
-  }, []);
+  const handleJumpToBaselineCompare = useCallback(
+    (baselineId: string) => {
+      navigateTo({
+        page: 'waterfall',
+        waterfallMode: 'compare',
+        compareSubMode: 'baseline',
+        selectedBaselineId: baselineId,
+      });
+    },
+    [navigateTo],
+  );
 
-  const handleJumpToBootDetail = useCallback((bootId: string) => {
-    setSelectedBootId(bootId);
-    setWaterfallMode('single');
-    setActivePage('waterfall');
-  }, []);
+  const handleJumpToBootDetail = useCallback(
+    (bootId: string) => {
+      navigateTo({
+        page: 'waterfall',
+        waterfallMode: 'single',
+        selectedBootId: bootId,
+      });
+    },
+    [navigateTo],
+  );
 
   const handleJumpToStartupItem = useCallback(
     async (itemId: string) => {
@@ -942,17 +1134,18 @@ export function App() {
       if (!inCurrent && !includeAdvanced) {
         await handleIncludeAdvancedChange(true);
       }
-      setHighlightedItemId(itemId);
-      setActivePage('startup');
-      window.setTimeout(() => setHighlightedItemId(null), 4000);
+      navigateTo({
+        page: 'startup',
+        highlightedItemId: itemId,
+      });
     },
-    [visibleInventory, includeAdvanced, handleIncludeAdvancedChange],
+    [visibleInventory, includeAdvanced, handleIncludeAdvancedChange, navigateTo],
   );
 
   return (
     <Layout
       activePage={activePage}
-      onNavigate={setActivePage}
+      onNavigate={handleNavigatePage}
       lang={lang}
       isDemo={client.isDemo}
       appVersion={updateSettings?.current_version ?? APP_VERSION}
@@ -1038,6 +1231,7 @@ export function App() {
                 togglingItemId={togglingItemId}
                 onToggleItem={(item, enabled) => void handleToggleItem(item, enabled)}
                 highlightedItemId={highlightedItemId}
+                highlightNonce={highlightNonce}
                 lang={lang}
               />
             )}
@@ -1051,7 +1245,6 @@ export function App() {
                 onToggleStartupTask={(enabled) => void handleToggleStartupTask(enabled)}
                 onTogglePostBootNotify={(enabled) => void handleTogglePostBootNotify(enabled)}
                 onToggleHibernateNotify={(enabled) => void handleToggleHibernateNotify(enabled)}
-                onEnableStartupAndNotify={() => void handleEnableStartupAndNotify()}
                 onSendTestNotification={() => void handleSendTestNotification()}
                 onRepairIdentity={() => void handleRepairIdentity()}
                 onToggleAlwaysRunAsAdmin={(enabled) => void handleToggleAlwaysRunAsAdmin(enabled)}
@@ -1106,7 +1299,7 @@ export function App() {
           onOpenSettings={() => {
             setUpdateModalOpen(false);
             setUpdateProgress(null);
-            setActivePage('settings');
+            handleNavigatePage('settings');
           }}
         />
       )}

@@ -252,6 +252,10 @@ const enUS = {
   colTriggers: 'Triggers',
   colControl: 'State / Control',
   colObserved: 'Observed',
+  colObservedTooltip:
+    'Shows Event 101–103 slowdown delays aggregated across recent boots and Shell-Core Run-key launch handoff times. Windows does not report individual timings for items that neither exceed slowdown thresholds nor launch via Registry Run keys.',
+  observedEmptyTooltip:
+    'No slowdown (Event 101–103) or Shell-Core Run-key launch time was recorded by Windows in recent boots.',
   colPath: 'Executable Path',
   scopeCurrentUser: 'User',
   scopeMachine: 'Machine',
@@ -389,7 +393,13 @@ const enUS = {
   aboutCliValue: 'boottime.exe (--mcp read-only stdio server, 7 tools)',
   aboutFootprintLabel: 'Background Footprint',
   aboutFootprintValue: 'No resident daemon; optional one-shot post-boot check (toggleable in Settings)',
-  aboutShortcutsTitle: 'Keyboard Shortcuts',
+  aboutShortcutsTitle: 'Keyboard & Mouse Shortcuts',
+  shortcutMinimizeWindow: 'Minimize BootTime (or close open dialog)',
+  shortcutCloseWindow: 'Close BootTime',
+  shortcutNavBack: 'Navigate back',
+  shortcutNavForward: 'Navigate forward',
+  shortcutMouseBackKey: 'Mouse Back / Alt+←',
+  shortcutMouseForwardKey: 'Mouse Forward / Alt+→',
   aboutSafetyTitle: 'Privacy & Uninstall Guarantee',
   aboutPrivacyBody:
     'Boot records, slowdowns, startup snapshots, and Change Baselines stay in a local SQLite database with zero telemetry. MCP automatically redacts user/host paths and command arguments. Uninstalling BootTime NEVER re-enables Windows startup items you previously disabled.',
@@ -781,6 +791,10 @@ const zhCN: Record<TranslationKeys, string> = {
   colTriggers: '触发方式',
   colControl: '状态 / 控制',
   colObserved: '观测耗时',
+  colObservedTooltip:
+    '展示近期多次开机中由 Windows Event 101–103 记录的拖慢延迟，以及 Shell-Core 捕获的注册表 Run 键启动交接耗时。未超出 Windows 拖慢阈值或非 Run 键触发的启动项，系统本身不会单独上报耗时。',
+  observedEmptyTooltip:
+    '近期开机中 Windows 未记录到该项的拖慢事件（Event 101–103）或 Run 键启动耗时。',
   colPath: '可执行文件路径',
   scopeCurrentUser: '用户',
   scopeMachine: '系统',
@@ -918,7 +932,13 @@ const zhCN: Record<TranslationKeys, string> = {
   aboutCliValue: 'boottime.exe（--mcp 严格只读 stdio 服务，7 个工具）',
   aboutFootprintLabel: '后台占用',
   aboutFootprintValue: '无后台常驻进程；仅可选的一次性登录后开机检查（可在设置中关闭）',
-  aboutShortcutsTitle: '快捷键',
+  aboutShortcutsTitle: '快捷键与鼠标导航',
+  shortcutMinimizeWindow: '最小化 BootTime（弹窗打开时先关闭弹窗）',
+  shortcutCloseWindow: '关闭 BootTime',
+  shortcutNavBack: '后退到上一页',
+  shortcutNavForward: '前进到下一页',
+  shortcutMouseBackKey: '鼠标后退键 / Alt+←',
+  shortcutMouseForwardKey: '鼠标前进键 / Alt+→',
   aboutSafetyTitle: '隐私与卸载承诺',
   aboutPrivacyBody:
     '所有开机记录、拖慢项、启动项快照与变更基线均仅保存在本地 SQLite 数据库中，无任何遥测上报；MCP 自动脱敏用户/主机路径与命令行参数。卸载 BootTime 绝不会重新启用你此前主动禁用的 Windows 启动项。',

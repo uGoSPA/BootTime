@@ -24,7 +24,7 @@ anything that runs without explicit user action:
 2. **Two-way `StartupApproved\Run` control and explicit parent/child dependency**
    - BootTime disables its own startup entry using the native Windows `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run` disabled blob (`0x03...`). This keeps BootTime visible with its icon as **Off** in Windows Settings > Apps > Startup, prevents execution at logon, and stays two-way synchronized with Windows Settings.
    - Both the parent (**Post-boot startup check**) and child (**Post-boot duration briefing notification**) are enabled by default on fresh install. Upgrades preserve an existing user-disabled state.
-   - Turning off the parent pauses notifications without erasing the child toggle preference; Settings visualizes this dependency with an indented rail, paused notice, and one-click re-enable button. Both can also be controlled via `boottime background`.
+   - Turning off the parent pauses notifications without erasing the child toggle preferences; Settings hides the indented child toggles while the parent startup check is disabled and reveals them connected by a vertical tree rail when enabled. BootTime also automatically re-reads `BackgroundSettings` on window focus, visibility return, entering Settings, and gentle polling while Settings is open so external changes in Windows Settings stay live-synchronized without manual refresh. Both toggles can also be controlled via `boottime background`.
 
    **Optional Hibernate Resume briefing task (`--post-resume`, opt-in)**
    - Resuming from Windows Hibernate restores the existing logon session without firing `HKCU\...\Run`.

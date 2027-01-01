@@ -47,6 +47,8 @@ describe('SSR rendering of all 4 core pages', () => {
     expect(html).toContain('Grant Read-Only Access');
     expect(html).toContain('data-baseline-marker="baseline-onedrive-001"');
     expect(html).toContain('Microsoft OneDrive');
+    expect(html).toContain('cursor-pointer');
+    expect(html).toContain('Manage item');
   });
 
   it('renders WaterfallComparePage in both Single Boot and A/B Compare modes', async () => {
@@ -143,12 +145,16 @@ describe('SSR rendering of all 4 core pages', () => {
         onIncludeAdvancedChange={noop}
         togglingItemId={null}
         onToggleItem={noop}
+        highlightedItemId={advancedInv.items[0]?.id ?? null}
         lang="en-US"
       />,
     );
 
     expect(advHtml).toContain('7-Zip Shell Extension');
     expect(advHtml).toContain('Adobe Creative Cloud');
+    expect(advHtml).toContain('data-highlighted="true"');
+    expect(advHtml).toContain('Event 101–103 slowdown delays aggregated across recent boots');
+    expect(advHtml).toContain('No slowdown (Event 101–103) or Shell-Core Run-key launch time');
   });
 
   it('renders SettingsAiPage with Argus-style MCP panel, exact 7 tools, and redaction preview', async () => {
@@ -169,7 +175,6 @@ describe('SSR rendering of all 4 core pages', () => {
         bgBusy={false}
         onToggleStartupTask={noop}
         onTogglePostBootNotify={noop}
-        onEnableStartupAndNotify={noop}
         onSendTestNotification={noop}
         onRepairIdentity={noop}
         onOpenWindowsSettings={noop}
@@ -187,7 +192,9 @@ describe('SSR rendering of all 4 core pages', () => {
     );
 
     expect(html).toContain('Background Tasks &amp; Boot Notifications');
-    expect(html).toContain('Depends on startup check');
+    expect(html).toContain('data-bg-child-settings="true"');
+    expect(html).not.toContain('Depends on startup check');
+    expect(html).not.toContain('Enable startup check &amp; notifications');
     expect(html).toContain('io.github.ugospa.boottime');
     expect(html).toContain('AI Access (MCP)');
     expect(html).toContain('Copy AI Setup Prompt');
@@ -229,7 +236,6 @@ describe('SSR rendering of all 4 core pages', () => {
         bgBusy={false}
         onToggleStartupTask={noop}
         onTogglePostBootNotify={noop}
-        onEnableStartupAndNotify={noop}
         onSendTestNotification={noop}
         onRepairIdentity={noop}
         onOpenWindowsSettings={noop}
@@ -247,9 +253,46 @@ describe('SSR rendering of all 4 core pages', () => {
     );
 
     expect(pausedHtml).toContain('Disabled in Startup');
-    expect(pausedHtml).toContain('Enable startup check &amp; notifications');
-    expect(pausedHtml).toContain('currently turned off in Windows Settings');
+    expect(pausedHtml).not.toContain('data-bg-child-settings');
+    expect(pausedHtml).not.toContain('Enable startup check &amp; notifications');
+    expect(pausedHtml).not.toContain('Depends on startup check');
+    expect(pausedHtml).not.toContain('Post-boot duration briefing notification');
     expect(pausedHtml).toContain('Repair Registration');
+
+    const mutedWhileActiveHtml = renderToStaticMarkup(
+      <SettingsAiPage
+        overview={overview}
+        mcpConfig={mcpConfig}
+        baselines={baselines}
+        backgroundSettings={{
+          ...bg,
+          startup_task_enabled: true,
+          startup_registration: 'enabled',
+          post_boot_notify_enabled: true,
+          effective_post_boot_notify: true,
+          windows_app_identity_registered: true,
+          windows_notifications_enabled: false,
+        }}
+        bgBusy={false}
+        onToggleStartupTask={noop}
+        onTogglePostBootNotify={noop}
+        onSendTestNotification={noop}
+        onRepairIdentity={noop}
+        onOpenWindowsSettings={noop}
+        lang="en-US"
+        onLangChange={noop}
+        theme="light"
+        onThemeChange={noop}
+        aclBusy={false}
+        onGrantAcl={noop}
+        onRestoreAcl={noop}
+        onExportJson={noop}
+        onCopyText={async () => {}}
+        onJumpToBaselineCompare={noop}
+      />,
+    );
+    expect(mutedWhileActiveHtml).toContain('data-bg-child-settings="true"');
+    expect(mutedWhileActiveHtml).toContain('currently turned off in Windows Settings');
 
     const registeredHtml = renderToStaticMarkup(
       <SettingsAiPage
@@ -265,7 +308,6 @@ describe('SSR rendering of all 4 core pages', () => {
         bgBusy={false}
         onToggleStartupTask={noop}
         onTogglePostBootNotify={noop}
-        onEnableStartupAndNotify={noop}
         onSendTestNotification={noop}
         onRepairIdentity={noop}
         onToggleAlwaysRunAsAdmin={noop}
@@ -302,7 +344,6 @@ describe('SSR rendering of all 4 core pages', () => {
         bgBusy={false}
         onToggleStartupTask={noop}
         onTogglePostBootNotify={noop}
-        onEnableStartupAndNotify={noop}
         onSendTestNotification={noop}
         onRepairIdentity={noop}
         onToggleAlwaysRunAsAdmin={noop}
@@ -343,7 +384,7 @@ describe('SSR rendering of all 4 core pages', () => {
         onClearSkippedVersion={noop}
       />,
     );
-    expect(enHtml).toContain('3.7.2');
+    expect(enHtml).toContain('3.8.0');
     expect(enHtml).toContain('Software Updates');
     expect(enHtml).toContain('What&#x27;s New');
     expect(enHtml).toContain('Check for Updates');
@@ -351,7 +392,14 @@ describe('SSR rendering of all 4 core pages', () => {
     expect(enHtml).not.toContain('开机对比预设');
     expect(enHtml).not.toContain('## Assets');
     expect(enHtml).toContain('MITNC-1.0');
+    expect(enHtml).toContain('data-about-card="architecture"');
+    expect(enHtml).toContain('data-about-card="shortcuts"');
     expect(enHtml).toContain('Ctrl+5');
+    expect(enHtml).toContain('Ctrl+W');
+    expect(enHtml).toContain('Esc');
+    expect(enHtml).toContain('Mouse Back / Alt+←');
+    expect(enHtml).toContain('Mouse Forward / Alt+→');
+    expect(enHtml).toContain('Auto-check on');
     expect(enHtml).toContain('https://github.com/uGoSPA/BootTime');
 
     const zhHtml = renderToStaticMarkup(
@@ -368,9 +416,14 @@ describe('SSR rendering of all 4 core pages', () => {
     expect(zhHtml).toContain('开机对比预设');
     expect(zhHtml).not.toContain('Boot Comparison Presets');
     expect(zhHtml).not.toContain('## Assets');
-    expect(zhHtml).toContain('3.7.2');
+    expect(zhHtml).toContain('3.8.0');
     expect(zhHtml).toContain('MITNC-1.0');
+    expect(zhHtml).toContain('data-about-card="architecture"');
+    expect(zhHtml).toContain('data-about-card="shortcuts"');
     expect(zhHtml).toContain('Ctrl+5');
+    expect(zhHtml).toContain('Ctrl+W');
+    expect(zhHtml).toContain('鼠标后退键 / Alt+←');
+    expect(zhHtml).toContain('最小化 BootTime');
   });
 
   it('filters bilingual GitHub Release notes cleanly across languages', () => {
@@ -411,7 +464,7 @@ describe('SSR rendering of all 4 core pages', () => {
     const enModal = renderToStaticMarkup(
       <UpdateModal
         open={true}
-        currentVersion="3.7.2"
+        currentVersion="3.8.0"
         edition={check.edition}
         assetName={check.asset_name}
         release={check.latest!}
@@ -425,7 +478,7 @@ describe('SSR rendering of all 4 core pages', () => {
       />,
     );
     expect(enModal).toContain('New Version Available');
-    expect(enModal).toContain('3.8.0');
+    expect(enModal).toContain('3.9.0');
     expect(enModal).toContain('Boot Comparison Presets');
     expect(enModal).not.toContain('开机对比预设');
     expect(enModal).not.toContain('## Assets');
@@ -435,7 +488,7 @@ describe('SSR rendering of all 4 core pages', () => {
     const zhModal = renderToStaticMarkup(
       <UpdateModal
         open={true}
-        currentVersion="3.7.2"
+        currentVersion="3.8.0"
         edition={check.edition}
         assetName={check.asset_name}
         release={check.latest!}
@@ -460,7 +513,7 @@ describe('SSR rendering of all 4 core pages', () => {
     const progressModal = renderToStaticMarkup(
       <UpdateModal
         open={true}
-        currentVersion="3.7.2"
+        currentVersion="3.8.0"
         edition={check.edition}
         assetName={check.asset_name}
         release={check.latest!}
@@ -470,7 +523,7 @@ describe('SSR rendering of all 4 core pages', () => {
           percent: 54,
           downloaded_bytes: 5_100_000,
           total_bytes: 9_420_000,
-          asset_name: 'BootTime_3.8.0_x64-setup.exe',
+          asset_name: 'BootTime_3.9.0_x64-setup.exe',
         }}
         lang="zh-CN"
         onUpdateNow={noop}
@@ -505,7 +558,6 @@ describe('SSR rendering of all 4 core pages', () => {
         bgBusy={false}
         onToggleStartupTask={noop}
         onTogglePostBootNotify={noop}
-        onEnableStartupAndNotify={noop}
         onSendTestNotification={noop}
         onRepairIdentity={noop}
         onOpenWindowsSettings={noop}
@@ -524,7 +576,8 @@ describe('SSR rendering of all 4 core pages', () => {
       />,
     );
     expect(html).toContain('Check for updates on launch');
-    expect(html).toContain('Auto-check on');
+    expect(html).not.toContain('Auto-check on');
+    expect(html).not.toContain('Auto-check off');
   });
 
   it('renders Layout sidebar footer with only Refresh, Settings, and About (no theme/language)', () => {
@@ -569,7 +622,7 @@ describe('SSR rendering of all 4 core pages', () => {
     expect(idleHtml).toContain('text-[var(--win-ink-3)]');
     expect(idleHtml).toContain('opacity-85');
     expect(idleHtml).not.toContain('animate-spin');
-    expect(idleHtml).toContain('v3.7.2');
+    expect(idleHtml).toContain('v3.8.0');
     expect(idleHtml).not.toContain('>v3<');
   });
 
@@ -593,7 +646,6 @@ describe('SSR rendering of all 4 core pages', () => {
         bgBusy={false}
         onToggleStartupTask={noop}
         onTogglePostBootNotify={noop}
-        onEnableStartupAndNotify={noop}
         onSendTestNotification={noop}
         onRepairIdentity={noop}
         onOpenWindowsSettings={noop}
@@ -629,7 +681,6 @@ describe('SSR rendering of all 4 core pages', () => {
         bgBusy={false}
         onToggleStartupTask={noop}
         onTogglePostBootNotify={noop}
-        onEnableStartupAndNotify={noop}
         onSendTestNotification={noop}
         onRepairIdentity={noop}
         onOpenWindowsSettings={noop}
@@ -665,7 +716,6 @@ describe('SSR rendering of all 4 core pages', () => {
         bgBusy={false}
         onToggleStartupTask={noop}
         onTogglePostBootNotify={noop}
-        onEnableStartupAndNotify={noop}
         onSendTestNotification={noop}
         onRepairIdentity={noop}
         onOpenWindowsSettings={noop}
@@ -766,7 +816,6 @@ describe('SSR rendering of all 4 core pages', () => {
         bgBusy={false}
         onToggleStartupTask={noop}
         onTogglePostBootNotify={noop}
-        onEnableStartupAndNotify={noop}
         onSendTestNotification={noop}
         onRepairIdentity={noop}
         onOpenWindowsSettings={noop}
@@ -805,7 +854,6 @@ describe('SSR rendering of all 4 core pages', () => {
         bgBusy={false}
         onToggleStartupTask={noop}
         onTogglePostBootNotify={noop}
-        onEnableStartupAndNotify={noop}
         onSendTestNotification={noop}
         onRepairIdentity={noop}
         onOpenWindowsSettings={noop}
@@ -851,7 +899,6 @@ describe('SSR rendering of all 4 core pages', () => {
         bgBusy={false}
         onToggleStartupTask={noop}
         onTogglePostBootNotify={noop}
-        onEnableStartupAndNotify={noop}
         onSendTestNotification={noop}
         onRepairIdentity={noop}
         onOpenWindowsSettings={noop}
@@ -884,7 +931,6 @@ describe('SSR rendering of all 4 core pages', () => {
         bgBusy={false}
         onToggleStartupTask={noop}
         onTogglePostBootNotify={noop}
-        onEnableStartupAndNotify={noop}
         onSendTestNotification={noop}
         onRepairIdentity={noop}
         onOpenWindowsSettings={noop}
@@ -969,6 +1015,32 @@ describe('SSR rendering of all 4 core pages', () => {
     const zhHtml = renderToStaticMarkup(<PhaseWaterfallChart boot={resumeBoot} lang="zh-CN" />);
     expect(zhHtml).toContain('休眠镜像读取');
     expect(zhHtml).not.toContain('内核初始化');
+
+    // #4: Cold/Fast boot on Windows 10/11 omits absent shell_startup_ms instead of showing "Not reported".
+    const win11Boot: BootRecord = {
+      ...resumeBoot,
+      boot_type: 'cold',
+      phases: {
+        ...resumeBoot.phases,
+        hiber_read_ms: null,
+        kernel_init_ms: 49,
+        driver_init_ms: 7097,
+        devices_init_ms: 2208,
+        prefetch_init_ms: 0,
+        smss_init_ms: 14186,
+        winlogon_init_ms: 1087,
+        explorer_init_ms: 3715,
+        shell_startup_ms: null,
+        main_path_ms: 28829,
+        post_boot_ms: 35944,
+        total_ms: 64773,
+      },
+    };
+    const win11Entries = buildPhaseWaterfall(win11Boot);
+    expect(win11Entries.some((e) => e.phase === 'winlogon_init_ms' && e.duration_ms === 1087)).toBe(
+      true,
+    );
+    expect(win11Entries.some((e) => e.phase === 'shell_startup_ms')).toBe(false);
   });
 
   it('renders Hibernate Resume notification child card in SettingsAiPage (active and paused)', async () => {
@@ -997,7 +1069,6 @@ describe('SSR rendering of all 4 core pages', () => {
         onToggleStartupTask={noop}
         onTogglePostBootNotify={noop}
         onToggleHibernateNotify={noop}
-        onEnableStartupAndNotify={noop}
         onSendTestNotification={noop}
         onRepairIdentity={noop}
         onOpenWindowsSettings={noop}
@@ -1014,7 +1085,9 @@ describe('SSR rendering of all 4 core pages', () => {
       />,
     );
     expect(activeHtml).toContain('休眠恢复通知');
-    expect(activeHtml).toContain('计划任务已启用');
+    expect(activeHtml).toContain('data-bg-child-settings="true"');
+    expect(activeHtml).not.toContain('计划任务已启用');
+    expect(activeHtml).not.toContain('依赖于开机后检查任务');
     expect(activeHtml).toContain('--post-resume');
 
     const pausedHtml = renderToStaticMarkup(
@@ -1035,7 +1108,6 @@ describe('SSR rendering of all 4 core pages', () => {
         onToggleStartupTask={noop}
         onTogglePostBootNotify={noop}
         onToggleHibernateNotify={noop}
-        onEnableStartupAndNotify={noop}
         onSendTestNotification={noop}
         onRepairIdentity={noop}
         onOpenWindowsSettings={noop}
@@ -1051,8 +1123,9 @@ describe('SSR rendering of all 4 core pages', () => {
         onJumpToBaselineCompare={noop}
       />,
     );
-    expect(pausedHtml).toContain('Hibernate resume notification');
-    expect(pausedHtml).toContain('Paused (scheduled task removed)');
+    expect(pausedHtml).not.toContain('data-bg-child-settings');
+    expect(pausedHtml).not.toContain('Hibernate resume notification');
+    expect(pausedHtml).not.toContain('Paused (scheduled task removed)');
   });
 
   it('switches BootTrendChart X-axis tick unit to month for dense multi-month All history (#13)', () => {

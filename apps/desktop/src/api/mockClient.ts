@@ -138,11 +138,16 @@ export function computeBootComparison(
       avgOptional(beforeBoots, (b) => b.phases.explorer_init_ms),
       avgOptional(afterBoots, (b) => b.phases.explorer_init_ms),
     ),
-    computePhaseDelta(
-      'shell_startup_ms',
-      avgOptional(beforeBoots, (b) => b.phases.shell_startup_ms),
-      avgOptional(afterBoots, (b) => b.phases.shell_startup_ms),
-    ),
+    ...(avgOptional(beforeBoots, (b) => b.phases.shell_startup_ms) !== null ||
+    avgOptional(afterBoots, (b) => b.phases.shell_startup_ms) !== null
+      ? [
+          computePhaseDelta(
+            'shell_startup_ms',
+            avgOptional(beforeBoots, (b) => b.phases.shell_startup_ms),
+            avgOptional(afterBoots, (b) => b.phases.shell_startup_ms),
+          ),
+        ]
+      : []),
     computePhaseDelta(
       'main_path_ms',
       avgRequired(beforeBoots, (b) => b.phases.main_path_ms),
@@ -636,10 +641,10 @@ export function createMockClient(options?: MockClientOptions): BootTimeClient {
     const sample = [
       'BootTime Diagnostic Logs (Demo Mode)',
       `Exported: ${now.toISOString()}`,
-      'Version: v3.7.2',
+      'Version: v3.8.0',
       '',
-      `${now.toISOString()} [INFO] [app] launch v3.7.2 elevated=false`,
-      `${now.toISOString()} [INFO] [update.check] current=3.7.2 latest=3.8.0 available=true`,
+      `${now.toISOString()} [INFO] [app] launch v3.8.0 elevated=false`,
+      `${now.toISOString()} [INFO] [update.check] current=3.8.0 latest=3.9.0 available=true`,
     ].join('\n');
     const bytes = new TextEncoder().encode(sample).length;
     return {
@@ -789,9 +794,9 @@ export function createMockClient(options?: MockClientOptions): BootTimeClient {
   const AUTO_CHECK_KEY = 'boottime.demo.autoCheckUpdates';
   const SKIPPED_VERSION_KEY = 'boottime.demo.skippedVersion';
   const DEMO_LATEST_RELEASE: ReleaseInfo = {
-    tag_name: 'v3.8.0',
-    version: '3.8.0',
-    name: 'BootTime 3.8.0',
+    tag_name: 'v3.9.0',
+    version: '3.9.0',
+    name: 'BootTime 3.9.0',
     body: [
       '## Highlights',
       '- Added **Boot Comparison Presets** to compare Cold vs. Cold boots across weekly windows.',
@@ -804,25 +809,25 @@ export function createMockClient(options?: MockClientOptions): BootTimeClient {
       '- 改善深色模式下 Event 101/106 警告徽章与阶段差值提示的对比度。',
       '',
       '## Assets',
-      '- `BootTime_3.8.0_x64-setup.exe`',
+      '- `BootTime_3.9.0_x64-setup.exe`',
       '- `SHA256SUMS.txt`',
       '',
-      '**Full Changelog**: https://github.com/uGoSPA/BootTime/compare/v3.7.2...v3.8.0',
+      '**Full Changelog**: https://github.com/uGoSPA/BootTime/compare/v3.8.0...v3.9.0',
     ].join('\n'),
-    html_url: 'https://github.com/uGoSPA/BootTime/releases/tag/v3.8.0',
+    html_url: 'https://github.com/uGoSPA/BootTime/releases/tag/v3.9.0',
     published_at: '2026-12-31T15:00:00.000Z',
     prerelease: false,
     assets: [
       {
-        name: 'BootTime_3.8.0_x64-setup.exe',
+        name: 'BootTime_3.9.0_x64-setup.exe',
         download_url:
-          'https://github.com/uGoSPA/BootTime/releases/download/v3.8.0/BootTime_3.8.0_x64-setup.exe',
+          'https://github.com/uGoSPA/BootTime/releases/download/v3.9.0/BootTime_3.9.0_x64-setup.exe',
         size: 9_420_000,
       },
       {
         name: 'SHA256SUMS.txt',
         download_url:
-          'https://github.com/uGoSPA/BootTime/releases/download/v3.8.0/SHA256SUMS.txt',
+          'https://github.com/uGoSPA/BootTime/releases/download/v3.9.0/SHA256SUMS.txt',
         size: 512,
       },
     ],
@@ -861,7 +866,7 @@ export function createMockClient(options?: MockClientOptions): BootTimeClient {
   };
 
   let updateState: UpdateSettings = {
-    current_version: '3.7.2',
+    current_version: '3.8.0',
     edition: 'full_installed',
     arch: 'x64',
     auto_check_updates: readStoredBool(AUTO_CHECK_KEY, true),
@@ -899,7 +904,7 @@ export function createMockClient(options?: MockClientOptions): BootTimeClient {
       is_skipped: isSkipped,
       should_notify: !isSkipped,
       latest: DEMO_LATEST_RELEASE,
-      asset_name: 'BootTime_3.8.0_x64-setup.exe',
+      asset_name: 'BootTime_3.9.0_x64-setup.exe',
       checked_at_utc: checkedAt,
     };
   };

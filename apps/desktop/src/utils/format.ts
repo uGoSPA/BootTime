@@ -180,6 +180,9 @@ export function buildPhaseWaterfall(record: BootRecord): PhaseWaterfallEntry[] {
     ];
 
     for (const [phase, label, duration] of preDesktop) {
+      if (phase === 'shell_startup_ms' && duration === null) {
+        continue;
+      }
       const startOffset = duration !== null ? cursor : null;
       if (duration !== null) {
         cursor += duration;

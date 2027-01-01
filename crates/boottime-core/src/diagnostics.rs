@@ -76,6 +76,11 @@ pub fn build_phase_waterfall(record: &BootRecord) -> Vec<PhaseWaterfallEntry> {
         ];
 
         for (phase, label, duration) in pre_desktop_phases {
+            // Windows 10/11 Event 100 v2 does not emit `BootShellStartupTime`; omit when absent
+            // so the waterfall does not show a permanent "Not reported" row on modern Windows.
+            if phase == "shell_startup_ms" && duration.is_none() {
+                continue;
+            }
             let start_offset = duration.map(|_| cursor);
             if let Some(ms) = duration {
                 cursor = cursor.saturating_add(ms);
@@ -328,11 +333,19 @@ pub fn compare_boots(
             avg_optional(before_boots, |b| b.phases.explorer_init_ms),
             avg_optional(after_boots, |b| b.phases.explorer_init_ms),
         ),
-        compute_phase_delta(
+    ]);
+
+    let before_shell = avg_optional(before_boots, |b| b.phases.shell_startup_ms);
+    let after_shell = avg_optional(after_boots, |b| b.phases.shell_startup_ms);
+    if before_shell.is_some() || after_shell.is_some() {
+        phase_deltas.push(compute_phase_delta(
             "shell_startup_ms",
-            avg_optional(before_boots, |b| b.phases.shell_startup_ms),
-            avg_optional(after_boots, |b| b.phases.shell_startup_ms),
-        ),
+            before_shell,
+            after_shell,
+        ));
+    }
+
+    phase_deltas.extend([
         compute_phase_delta(
             "main_path_ms",
             avg_required(before_boots, |b| b.phases.main_path_ms),

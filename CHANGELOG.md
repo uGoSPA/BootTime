@@ -4,6 +4,36 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 3.8.0 - 2027-01-01
+
+### Added
+
+- **Keyboard shortcuts & mouse Back/Forward navigation (#5)**: Added `Ctrl+W` to close BootTime, `Esc`
+  to minimize BootTime (respecting open modals and focused text inputs first), and an in-app navigation
+  history stack supporting mouse Back/Forward side buttons (`XBUTTON1`/`XBUTTON2`) as well as
+  `Alt+ArrowLeft` / `Alt+ArrowRight`.
+- **Automatic Windows Settings sync (#18)**: Automatically re-syncs Windows Startup and Notification
+  settings on window focus, visibility change, and while viewing Settings & AI so external toggles in
+  Windows Settings reflect immediately without clicking Refresh.
+
+### Changed
+
+- **Cleaner Settings & About layouts (#18, #5)**: Removed redundant `Depends on startup check`,
+  Hibernate task registration, and Settings `Auto-check on/off` badges; hid child notification rows
+  while the parent post-boot startup check is disabled (updating ADR-0005); and split Architecture and
+  Keyboard & Mouse Shortcuts into separate full-width cards on the About page.
+
+### Fixed
+
+- **Startup item timing correlation & Event 100 v2 phases (#4)**: Correlates Startup Manager and CLI
+  `startup list` across the last 20 boots (matching Overview's slowdown ranking) so recurring Event
+  101–103 slowdowns and Run-key launch durations remain visible even when the single latest boot had no
+  slowdown or was a Hibernate Resume; derives `winlogon_init_ms` from Windows 10/11 Event 100 v2
+  profile/logon fields; omits absent `shell_startup_ms` rows; and adds Observed column tooltips.
+- **`Manage item` button feedback & auto-scroll focus (#4)**: Upgraded button hover/active styling in
+  Overview's slowdown ranking and updated Startup Manager to clear conflicting filters and smoothly
+  scroll the jumped-to item into view with a clearer highlight.
+
 ## 3.7.2 - 2027-01-01
 
 ### Added

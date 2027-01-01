@@ -206,6 +206,10 @@ fn merge_startup_item(existing: &mut StartupItem, candidate: StartupItem) {
 /// Correlates startup inventory items against observed Shell-Core Run-key launches
 /// (`observed_launch_ms` from `launch_duration_ms`) and Diagnostics-Performance Event 101–103
 /// slowdowns (`observed_delay_ms` from `degradation_ms`).
+///
+/// When `attributed_commands` spans multiple boots, pass commands ordered newest-first: the most
+/// recent recorded `launch_duration_ms` wins per executable, while an older paired duration can
+/// still backfill a newer incomplete event without `launch_duration_ms`.
 pub fn correlate_startup_inventory(
     inventory: &mut StartupInventory,
     attributed_commands: &[AttributedRunCommand],
@@ -213,25 +217,46 @@ pub fn correlate_startup_inventory(
 ) {
     let mut cmd_by_exec: HashMap<String, &AttributedRunCommand> = HashMap::new();
     let mut cmd_by_raw: HashMap<String, &AttributedRunCommand> = HashMap::new();
-    let mut cmd_by_base: HashMap<String, Vec<&AttributedRunCommand>> = HashMap::new();
+    let mut cmd_by_base: HashMap<String, BTreeMap<String, &AttributedRunCommand>> = HashMap::new();
+
+    fn insert_preferring_duration<'a>(
+        slot: &mut HashMap<String, &'a AttributedRunCommand>,
+        key: String,
+        cmd: &'a AttributedRunCommand,
+    ) {
+        slot.entry(key)
+            .and_modify(|existing| {
+                if existing.launch_duration_ms.is_none() && cmd.launch_duration_ms.is_some() {
+                    *existing = cmd;
+                }
+            })
+            .or_insert(cmd);
+    }
 
     for cmd in attributed_commands {
-        cmd_by_raw
-            .entry(cmd.command.trim().to_ascii_lowercase())
-            .or_insert(cmd);
+        insert_preferring_duration(
+            &mut cmd_by_raw,
+            cmd.command.trim().to_ascii_lowercase(),
+            cmd,
+        );
 
         let exe_opt = cmd
             .executable_path
             .clone()
             .or_else(|| extract_executable_path(&cmd.command));
         if let Some(exe) = exe_opt {
-            cmd_by_exec
-                .entry(normalize_executable_key(&exe))
-                .or_insert(cmd);
+            let norm_exe = normalize_executable_key(&exe);
+            insert_preferring_duration(&mut cmd_by_exec, norm_exe.clone(), cmd);
             cmd_by_base
                 .entry(executable_basename(&exe))
                 .or_default()
-                .push(cmd);
+                .entry(norm_exe)
+                .and_modify(|existing| {
+                    if existing.launch_duration_ms.is_none() && cmd.launch_duration_ms.is_some() {
+                        *existing = cmd;
+                    }
+                })
+                .or_insert(cmd);
         }
     }
 
@@ -269,7 +294,7 @@ pub fn correlate_startup_inventory(
                 item.executable_path.as_deref().and_then(|p| {
                     let base = executable_basename(p);
                     match cmd_by_base.get(&base) {
-                        Some(list) if list.len() == 1 => Some(list[0]),
+                        Some(by_exe) if by_exe.len() == 1 => by_exe.values().next().copied(),
                         _ => None,
                     }
                 })

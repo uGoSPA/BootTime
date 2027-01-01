@@ -194,6 +194,7 @@ pub struct CollectedLiveDashboard {
 
 const DEFAULT_DASHBOARD_BOOTS_LIMIT: usize = 50;
 const DEFAULT_DASHBOARD_RANKING_BOOTS: usize = 12;
+const DEFAULT_STARTUP_CORRELATION_BOOTS: usize = 20;
 const DEFAULT_DASHBOARD_RANKING_TOP: usize = 15;
 const DEFAULT_DASHBOARD_BASELINES_LIMIT: usize = 50;
 
@@ -212,27 +213,24 @@ fn compute_ranking_from_store(
     Ok(ranked)
 }
 
-fn correlate_inventory_with_latest_boot(
+/// Correlates startup items across recent boots (newest-first) so items appearing in the
+/// multi-boot Overview slowdown ranking always display their observed delay in Startup Manager,
+/// and Shell-Core Run-key launch durations remain populated even if the latest boot was a
+/// Hibernate Resume or lacked Shell-Core events (#4).
+fn correlate_inventory_with_recent_boots(
     inventory: &mut StartupInventory,
     store: &HistoryStore,
-    latest_boot: Option<&BootRecord>,
+    boots: &[BootRecord],
 ) {
-    let (attributed_commands, slowdowns) = if let Some(latest) = latest_boot {
-        let slow = store.get_slowdowns(&latest.boot_id).unwrap_or_default();
-        let cmds = store
-            .get_attribution(&latest.boot_id)
-            .ok()
-            .flatten()
-            .map(|attr| {
-                let mut all = attr.pre_desktop.commands;
-                all.extend(attr.post_desktop.commands);
-                all
-            })
-            .unwrap_or_default();
-        (cmds, slow)
-    } else {
-        (Vec::new(), Vec::new())
-    };
+    let mut slowdowns = Vec::new();
+    let mut attributed_commands = Vec::new();
+    for boot in boots.iter().take(DEFAULT_STARTUP_CORRELATION_BOOTS) {
+        slowdowns.extend(store.get_slowdowns(&boot.boot_id).unwrap_or_default());
+        if let Ok(Some(attr)) = store.get_attribution(&boot.boot_id) {
+            attributed_commands.extend(attr.pre_desktop.commands);
+            attributed_commands.extend(attr.post_desktop.commands);
+        }
+    }
     correlate_startup_inventory(inventory, &attributed_commands, &slowdowns);
 }
 
@@ -244,9 +242,12 @@ pub fn get_cached_dashboard(
     let boots = store.list_boots(DEFAULT_DASHBOARD_BOOTS_LIMIT)?;
     let baselines = store.list_change_baselines(DEFAULT_DASHBOARD_BASELINES_LIMIT)?;
     let stats = store.stats()?;
-    let inventory = store
+    let mut inventory = store
         .get_cached_startup_inventory()?
         .or_else(|| store.latest_startup_snapshot().ok().flatten());
+    if let Some(inv) = inventory.as_mut() {
+        correlate_inventory_with_recent_boots(inv, store, &boots);
+    }
     let acl = store.get_cached_acl_status()?.unwrap_or(AclStatus {
         state: AclState::Unknown,
         backup_exists: false,
@@ -424,7 +425,7 @@ pub fn persist_and_build_live_dashboard(
     let stored_boots = store.list_boots(DEFAULT_DASHBOARD_BOOTS_LIMIT)?;
     let latest_boot = stored_boots.first().cloned();
     if let Some(inv) = inventory.as_mut() {
-        correlate_inventory_with_latest_boot(inv, store, latest_boot.as_ref());
+        correlate_inventory_with_recent_boots(inv, store, &stored_boots);
         let _ = store.set_cached_startup_inventory(inv);
     }
 
@@ -648,28 +649,9 @@ pub fn list_startup_items(
 
     let mut inventory = startup.scan_startup_sources(include_advanced.unwrap_or(false))?;
 
-    let (attributed_commands, slowdowns) = if let Ok(boots) = store.list_boots(1) {
-        if let Some(latest) = boots.first() {
-            let slow = store.get_slowdowns(&latest.boot_id).unwrap_or_default();
-            let cmds = store
-                .get_attribution(&latest.boot_id)
-                .ok()
-                .flatten()
-                .map(|attr| {
-                    let mut all = attr.pre_desktop.commands;
-                    all.extend(attr.post_desktop.commands);
-                    all
-                })
-                .unwrap_or_default();
-            (cmds, slow)
-        } else {
-            (Vec::new(), Vec::new())
-        }
-    } else {
-        (Vec::new(), Vec::new())
-    };
-
-    correlate_startup_inventory(&mut inventory, &attributed_commands, &slowdowns);
+    if let Ok(boots) = store.list_boots(DEFAULT_STARTUP_CORRELATION_BOOTS) {
+        correlate_inventory_with_recent_boots(&mut inventory, store, &boots);
+    }
     if include_advanced.unwrap_or(false) {
         let _ = store.set_cached_startup_inventory(&inventory);
     }
@@ -746,8 +728,9 @@ pub fn toggle_startup_item(
     if let Ok(mut after_inventory) = startup.scan_startup_sources(true) {
         after_inventory.scanned_at_utc = changed_at_utc + Duration::milliseconds(1);
         let _ = store.save_startup_snapshot(&after_inventory);
-        let latest_boot = store.list_boots(1).ok().and_then(|b| b.into_iter().next());
-        correlate_inventory_with_latest_boot(&mut after_inventory, store, latest_boot.as_ref());
+        if let Ok(recent_boots) = store.list_boots(DEFAULT_STARTUP_CORRELATION_BOOTS) {
+            correlate_inventory_with_recent_boots(&mut after_inventory, store, &recent_boots);
+        }
         let _ = store.set_cached_startup_inventory(&after_inventory);
     }
 
@@ -1958,5 +1941,107 @@ mod tests {
         assert!(reveal_exported_file(exported_log.path.clone()).is_ok());
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn startup_items_correlate_slowdowns_from_recent_older_boots_matching_ranking() {
+        let store = HistoryStore::open_in_memory().unwrap();
+        let older_boot = make_boot(
+            Utc.with_ymd_and_hms(2026, 12, 28, 19, 57, 58).unwrap(),
+            BootType::Cold,
+            25_000,
+            30_000,
+        );
+        let latest_boot = make_boot(
+            Utc.with_ymd_and_hms(2026, 12, 30, 14, 6, 55).unwrap(),
+            BootType::Cold,
+            20_000,
+            18_000,
+        );
+
+        let clip_slowdown = SlowdownItem {
+            boot_start_raw: older_boot.boot_start_raw.clone().unwrap(),
+            event_id: 101,
+            kind: boottime_core::SlowdownKind::App,
+            placement: boottime_core::SlowdownPlacement::Unknown,
+            name: "ClipRenew.exe".to_string(),
+            friendly_name: Some("Acquire License From Store".to_string()),
+            display_name: "Acquire License From Store (ClipRenew.exe)".to_string(),
+            total_ms: 25_400,
+            degradation_ms: 20_400,
+        };
+
+        let clip_item = StartupItem {
+            id: "task:cliprenew".to_string(),
+            name: "ClipRenew".to_string(),
+            publisher: Some("Microsoft".to_string()),
+            description: None,
+            source_kind: StartupSourceKind::ScheduledTask,
+            location: r"\Microsoft\Windows\Clip\ClipRenew".to_string(),
+            scope: StartupScope::Machine,
+            tier: StartupTier::Advanced,
+            state: StartupState::Enabled,
+            triggers: vec![StartupTrigger::Logon],
+            command: r"C:\Windows\System32\ClipRenew.exe".to_string(),
+            executable_path: Some(r"C:\Windows\System32\ClipRenew.exe".to_string()),
+            exists: Some(true),
+            control_capability: ControlCapability::ElevationRequired,
+            requires_elevation: true,
+            observed_delay_ms: None,
+            observed_launch_ms: None,
+        };
+
+        let inv = StartupInventory {
+            scanned_at_utc: latest_boot.recorded_at_utc,
+            include_advanced: true,
+            sources: Vec::new(),
+            items: vec![clip_item],
+        };
+
+        // Latest boot has ZERO slowdowns; only `older_boot` has ClipRenew.exe (20400 ms).
+        let host = InMemoryHost::new()
+            .with_boot_events(BootEventRead::ok(vec![latest_boot, older_boot]))
+            .with_slowdowns(BootEventRead::ok(vec![clip_slowdown]))
+            .with_inventory(inv);
+
+        let collected = collect_live_dashboard_with_progress(&host, &host, &host, &mut |_| {});
+        let live = persist_and_build_live_dashboard(collected, &store, "test.db").unwrap();
+
+        // Ranking links ClipRenew.exe -> task:cliprenew...
+        assert_eq!(live.ranking.len(), 1);
+        assert_eq!(
+            live.ranking[0].linked_startup_item_id.as_deref(),
+            Some("task:cliprenew")
+        );
+        // ...and Startup Manager inventory ALSO displays observed_delay_ms = 20400 ms!
+        let live_clip = live
+            .inventory
+            .as_ref()
+            .unwrap()
+            .items
+            .iter()
+            .find(|i| i.id == "task:cliprenew")
+            .unwrap();
+        assert_eq!(live_clip.observed_delay_ms, Some(20_400));
+
+        // Direct `list_startup_items` RPC and `get_cached_dashboard` also agree.
+        let listed = list_startup_items(&host, &host, &store, Some(true)).unwrap();
+        let listed_clip = listed
+            .items
+            .iter()
+            .find(|i| i.id == "task:cliprenew")
+            .unwrap();
+        assert_eq!(listed_clip.observed_delay_ms, Some(20_400));
+
+        let cached = get_cached_dashboard(&store, "test.db").unwrap();
+        let cached_clip = cached
+            .inventory
+            .as_ref()
+            .unwrap()
+            .items
+            .iter()
+            .find(|i| i.id == "task:cliprenew")
+            .unwrap();
+        assert_eq!(cached_clip.observed_delay_ms, Some(20_400));
     }
 }

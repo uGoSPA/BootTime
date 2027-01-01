@@ -1866,3 +1866,154 @@ fn parse_event_100_degradation_details_and_legacy_compat() {
         })
     );
 }
+
+#[test]
+fn parses_win11_event_100_v2_winlogon_and_omits_absent_shell_startup() {
+    // Real Windows 11 Event 100 v2 omits BootWinlogonInitTime & BootShellStartupTime and
+    // instead emits BootUserProfileProcessingTime / BootMachineProfileProcessingTime /
+    // OtherLogonInitActivityDuration plus WinLogonStartTimeMS.
+    let win11_xml = r#"<Event>
+        <System>
+            <EventID>100</EventID>
+            <TimeCreated SystemTime="2026-12-30T14:09:00.000Z"/>
+        </System>
+        <EventData>
+            <Data Name="BootStartTime">2026-12-30T14:06:55.713Z</Data>
+            <Data Name="BootType">0</Data>
+            <Data Name="BootTime">64773</Data>
+            <Data Name="MainPathBootTime">28829</Data>
+            <Data Name="BootPostBootTime">35944</Data>
+            <Data Name="BootKernelInitTime">49</Data>
+            <Data Name="BootDriverInitTime">7097</Data>
+            <Data Name="BootDevicesInitTime">2208</Data>
+            <Data Name="BootPrefetchInitTime">0</Data>
+            <Data Name="BootSmssInitTime">14186</Data>
+            <Data Name="WinLogonStartTimeMS">24026</Data>
+            <Data Name="BootUserProfileProcessingTime">420</Data>
+            <Data Name="BootMachineProfileProcessingTime">39</Data>
+            <Data Name="OtherLogonInitActivityDuration">628</Data>
+            <Data Name="BootExplorerInitTime">3715</Data>
+            <Data Name="UserLogonWaitDuration">2164</Data>
+            <Data Name="BootNumStartupApps">9</Data>
+        </EventData>
+    </Event>"#;
+
+    let boot = parse_boot_event_100(win11_xml, None, Some(2815)).expect("win11 event 100");
+    assert_eq!(boot.phases.smss_init_ms, Some(14_186));
+    assert_eq!(boot.phases.winlogon_init_ms, Some(420 + 39 + 628));
+    assert_eq!(boot.phases.explorer_init_ms, Some(3_715));
+    assert_eq!(boot.phases.shell_startup_ms, None);
+
+    let waterfall = build_phase_waterfall(&boot);
+    assert!(waterfall
+        .iter()
+        .any(|e| e.phase == "winlogon_init_ms" && e.duration_ms == Some(1_087)));
+    assert!(!waterfall.iter().any(|e| e.phase == "shell_startup_ms"));
+
+    // Residual fallback when profile fields are absent but WinLogonStartTimeMS is present.
+    let residual_xml = r#"<Event>
+        <System>
+            <EventID>100</EventID>
+            <TimeCreated SystemTime="2026-12-30T15:09:00.000Z"/>
+        </System>
+        <EventData>
+            <Data Name="BootStartTime">2026-12-30T15:06:55.000Z</Data>
+            <Data Name="MainPathBootTime">28000</Data>
+            <Data Name="BootPostBootTime">10000</Data>
+            <Data Name="WinLogonStartTimeMS">23000</Data>
+            <Data Name="BootExplorerInitTime">3500</Data>
+        </EventData>
+    </Event>"#;
+    let residual_boot = parse_boot_event_100(residual_xml, None, None).expect("residual event 100");
+    assert_eq!(residual_boot.phases.winlogon_init_ms, Some(1_500));
+
+    // A/B Compare also omits shell_startup_ms when neither side reports it.
+    let cmp = compare_boots("Before", &[boot], "After", &[residual_boot], None);
+    assert!(!cmp
+        .phase_deltas
+        .iter()
+        .any(|d| d.phase == "shell_startup_ms"));
+}
+
+#[test]
+fn correlates_startup_inventory_across_multiple_boots_without_losing_basename_match() {
+    let mut inv = StartupInventory {
+        scanned_at_utc: ts("2026-12-30T15:00:00.000Z"),
+        include_advanced: true,
+        sources: Vec::new(),
+        items: vec![
+            sample_startup_item(
+                "run:sec",
+                "SecurityHealth",
+                r"C:\Windows\System32\SecurityHealthSystray.exe",
+                StartupState::Enabled,
+                StartupTier::Default,
+                ControlCapability::Toggleable,
+            ),
+            sample_startup_item(
+                "task:cliprenew",
+                "ClipRenew",
+                r"C:\Windows\System32\ClipRenew.exe",
+                StartupState::Enabled,
+                StartupTier::Advanced,
+                ControlCapability::ElevationRequired,
+            ),
+        ],
+    };
+
+    // Commands ordered newest-first across 2 boots:
+    // Boot 1 has an incomplete launch (None) with a slightly different env-style path;
+    // Boot 2 has the paired 9707+9708 launch duration (420 ms) for the same executable.
+    let commands = vec![
+        boottime_core::AttributedRunCommand {
+            command: r"%WINDIR%\System32\SecurityHealthSystray.exe".to_string(),
+            executable_path: Some(r"%WINDIR%\System32\SecurityHealthSystray.exe".to_string()),
+            process_id: 4001,
+            started_utc: ts("2026-12-30T14:07:20.000Z"),
+            after_desktop_ms: 1_000,
+            launch_duration_ms: None,
+        },
+        boottime_core::AttributedRunCommand {
+            command: r"%WINDIR%\System32\SecurityHealthSystray.exe".to_string(),
+            executable_path: Some(r"%WINDIR%\System32\SecurityHealthSystray.exe".to_string()),
+            process_id: 3900,
+            started_utc: ts("2026-12-29T16:14:30.000Z"),
+            after_desktop_ms: 900,
+            launch_duration_ms: Some(420),
+        },
+    ];
+
+    // Slowdowns aggregated across recent boots (ClipRenew appeared on an earlier boot).
+    let slowdowns = vec![
+        SlowdownItem {
+            boot_start_raw: "2026-12-28T19:57:58.712Z".to_string(),
+            event_id: 101,
+            kind: SlowdownKind::App,
+            placement: SlowdownPlacement::Unknown,
+            name: "ClipRenew.exe".to_string(),
+            friendly_name: Some("Acquire License From Store".to_string()),
+            display_name: "Acquire License From Store (ClipRenew.exe)".to_string(),
+            total_ms: 25_400,
+            degradation_ms: 20_400,
+        },
+        SlowdownItem {
+            boot_start_raw: "2026-12-26T12:00:00.000Z".to_string(),
+            event_id: 101,
+            kind: SlowdownKind::App,
+            placement: SlowdownPlacement::Unknown,
+            name: "ClipRenew.exe".to_string(),
+            friendly_name: Some("Acquire License From Store".to_string()),
+            display_name: "Acquire License From Store (ClipRenew.exe)".to_string(),
+            total_ms: 15_000,
+            degradation_ms: 9_000,
+        },
+    ];
+
+    correlate_startup_inventory(&mut inv, &commands, &slowdowns);
+
+    let sec = inv.items.iter().find(|i| i.id == "run:sec").unwrap();
+    assert_eq!(sec.observed_launch_ms, Some(420));
+
+    let clip = inv.items.iter().find(|i| i.id == "task:cliprenew").unwrap();
+    assert_eq!(clip.observed_delay_ms, Some(20_400));
+}

@@ -6,9 +6,25 @@ export interface WhatsNewRelease {
   highlights: Record<Lang, string[]>;
 }
 
-export const APP_VERSION = '3.7.2';
+export const APP_VERSION = '3.8.0';
 
 export const WHATS_NEW_RELEASES: WhatsNewRelease[] = [
+  {
+    version: '3.8.0',
+    date: '2027-01-01',
+    highlights: {
+      'en-US': [
+        '**Multi-boot startup timing correlation, Winlogon phase fix & jump-to-item UX (#4)**: Startup Manager now aggregates Event 101–103 slowdown delays and newest-first Shell-Core Run-key launch durations across the last 20 boots—matching Overview\'s slowdown ranking so items like `ClipRenew.exe` no longer show `—` when the latest boot had no slowdown. Added Windows 10/11 Event 100 v2 Winlogon phase derivation, omitted permanently unreported `Shell startup` rows, upgraded the **Manage item** button, and added automatic filter clearing + smooth scroll-to-row focus.',
+        '**New keyboard shortcuts, mouse Back/Forward navigation & cleaner About layout (#5)**: Added `Ctrl+W` to close BootTime, `Esc` to minimize BootTime (closes open dialogs or blurs focused inputs first), browser-like mouse Back/Forward side buttons (plus `Alt+←` / `Alt+→`) backed by an in-app navigation history stack, and separated **Architecture & Runtime** and **Keyboard & Mouse Shortcuts** into dedicated full-width cards on the About page.',
+        '**Cleaner Settings UI & automatic Windows Settings sync (#18)**: Removed redundant dependency/registration/auto-check badges and the inconsistent one-click enable button, hid child notification controls whenever the parent post-boot check is turned off, and automatically synced Startup/Notification state on window focus, visibility restore, and live polling while Settings is open.',
+      ],
+      'zh-CN': [
+        '**修复启动项耗时缺失、Winlogon 阶段解析与「前往管理」跳转定位（#4）**：开机项管理现与总览排行保持一致，跨最近 20 次开机聚合 Event 101–103 拖慢延迟并按时间倒序回填 Shell-Core Run 键启动交接耗时，避免最近一次无拖慢时出现 `—`；补齐 Windows 10/11 Event 100 v2 的 Winlogon 阶段耗时解析并隐藏系统不上报的空 `Shell 启动阶段` 行；强化「前往管理」按钮点击反馈，并在跳转时自动清除冲突筛选条件且平滑滚动定位到目标行。',
+        '**新增快捷键、鼠标侧键前进/后退与关于页排版优化（#5）**：新增 `Ctrl+W` 关闭窗口、`Esc` 最小化窗口（弹窗打开时优先关闭弹窗，输入框聚焦时先失焦）、支持鼠标后退/前进侧键（及 `Alt+←` / `Alt+→`）按应用内浏览历史栈切换页面，并将关于页中的「架构与运行环境」与「快捷键与鼠标导航」拆分为独立的全宽卡片。',
+        '**清理设置页冗余标签并自动同步 Windows 系统设置（#18）**：移除子设置旁的冗余依赖/注册/自动检测状态标签及不一致的一键开启按钮，父开关关闭时直接收起子设置项；切回 BootTime 窗口或在设置页停留时自动同步 Windows 启动项与通知状态，无需手动点击刷新。',
+      ],
+    },
+  },
   {
     version: '3.7.2',
     date: '2027-01-01',

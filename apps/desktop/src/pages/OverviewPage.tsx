@@ -310,10 +310,10 @@ export function OverviewPage({
                         <button
                           type="button"
                           onClick={() => onJumpToStartupItem(entry.linked_startup_item_id!)}
-                          className="inline-flex items-center gap-1 whitespace-nowrap rounded-[4px] border border-[var(--win-accent-stroke)] bg-[var(--win-accent-subtle)] px-2 py-0.5 text-[11.5px] font-medium text-[var(--win-accent)] transition hover:opacity-85"
+                          className="group inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-[4px] border border-[var(--win-accent-stroke)] bg-[var(--win-accent-subtle)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--win-accent)] transition hover:border-[var(--win-accent)] hover:bg-[var(--win-accent)] hover:text-[var(--win-on-accent)] active:scale-[0.98]"
                         >
                           {t(lang, 'linkedBadge')}
-                          <ArrowRight className="h-3 w-3" />
+                          <ArrowRight className="h-3 w-3 transition-transform group-hover:translate-x-0.5" />
                         </button>
                       ) : (
                         <span className="text-[12px] text-[var(--win-ink-3)]">—</span>

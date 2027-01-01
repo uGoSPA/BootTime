@@ -74,6 +74,10 @@ export function AboutPage({
     { keys: 'Ctrl+3', label: 'navStartup' },
     { keys: 'Ctrl+4', label: 'navSettings' },
     { keys: 'Ctrl+5', label: 'navAbout' },
+    { keys: 'Esc', label: 'shortcutMinimizeWindow' },
+    { keys: 'Ctrl+W', label: 'shortcutCloseWindow' },
+    { keys: t(lang, 'shortcutMouseBackKey'), label: 'shortcutNavBack' },
+    { keys: t(lang, 'shortcutMouseForwardKey'), label: 'shortcutNavForward' },
   ];
 
   const handleLinkClick = (event: React.MouseEvent<HTMLAnchorElement>, url: string) => {
@@ -360,52 +364,51 @@ export function AboutPage({
         </div>
       </section>
 
-      {/* Architecture + Shortcuts */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <section className="win-card p-5">
-          <div className="flex items-center gap-2">
-            <Layers className="h-4 w-4 text-[var(--win-accent)]" />
-            <h2 className="text-[15px] font-semibold text-[var(--win-ink)]">
-              {t(lang, 'aboutTechTitle')}
-            </h2>
-          </div>
-          <dl className="mt-4 divide-y divide-[var(--win-stroke)]">
-            {techRows.map((row) => (
-              <div
-                key={row.label}
-                className="flex flex-wrap items-baseline justify-between gap-2 py-2.5 text-[12.5px] first:pt-0 last:pb-0"
-              >
-                <dt className="text-[var(--win-ink-2)]">{t(lang, row.label)}</dt>
-                <dd className="text-right font-medium text-[var(--win-ink)]">
-                  {t(lang, row.value)}
-                </dd>
-              </div>
-            ))}
-          </dl>
-        </section>
+      {/* Architecture & Runtime (separate full-width card, #5) */}
+      <section className="win-card p-5" data-about-card="architecture">
+        <div className="flex items-center gap-2">
+          <Layers className="h-4 w-4 text-[var(--win-accent)]" />
+          <h2 className="text-[15px] font-semibold text-[var(--win-ink)]">
+            {t(lang, 'aboutTechTitle')}
+          </h2>
+        </div>
+        <dl className="mt-4 divide-y divide-[var(--win-stroke)]">
+          {techRows.map((row) => (
+            <div
+              key={row.label}
+              className="flex flex-wrap items-baseline justify-between gap-2 py-2.5 text-[12.5px] first:pt-0 last:pb-0"
+            >
+              <dt className="text-[var(--win-ink-2)]">{t(lang, row.label)}</dt>
+              <dd className="text-right font-medium text-[var(--win-ink)]">
+                {t(lang, row.value)}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </section>
 
-        <section className="win-card p-5">
-          <div className="flex items-center gap-2">
-            <Keyboard className="h-4 w-4 text-[var(--win-accent)]" />
-            <h2 className="text-[15px] font-semibold text-[var(--win-ink)]">
-              {t(lang, 'aboutShortcutsTitle')}
-            </h2>
-          </div>
-          <ul className="mt-4 divide-y divide-[var(--win-stroke)]">
-            {shortcuts.map((item) => (
-              <li
-                key={item.keys}
-                className="flex items-center justify-between gap-3 py-2 text-[12.5px] first:pt-0 last:pb-0"
-              >
-                <span className="text-[var(--win-ink-2)]">{t(lang, item.label)}</span>
-                <kbd className="rounded-[4px] border border-[var(--win-control-stroke)] border-b-[var(--win-control-stroke-bottom)] bg-[var(--win-control)] px-2 py-0.5 font-mono text-[11px] font-medium text-[var(--win-ink)]">
-                  {item.keys}
-                </kbd>
-              </li>
-            ))}
-          </ul>
-        </section>
-      </div>
+      {/* Keyboard & Mouse Shortcuts (separate full-width card, #5) */}
+      <section className="win-card p-5" data-about-card="shortcuts">
+        <div className="flex items-center gap-2">
+          <Keyboard className="h-4 w-4 text-[var(--win-accent)]" />
+          <h2 className="text-[15px] font-semibold text-[var(--win-ink)]">
+            {t(lang, 'aboutShortcutsTitle')}
+          </h2>
+        </div>
+        <ul className="mt-4 grid grid-cols-1 gap-x-8 gap-y-0.5 md:grid-cols-2">
+          {shortcuts.map((item) => (
+            <li
+              key={item.label}
+              className="flex items-center justify-between gap-3 border-b border-[var(--win-stroke)] py-2 text-[12.5px] last:border-b-0 md:[&:nth-last-child(2):nth-child(odd)]:border-b-0"
+            >
+              <span className="text-[var(--win-ink-2)]">{t(lang, item.label)}</span>
+              <kbd className="shrink-0 rounded-[4px] border border-[var(--win-control-stroke)] border-b-[var(--win-control-stroke-bottom)] bg-[var(--win-control)] px-2 py-0.5 font-mono text-[11px] font-medium text-[var(--win-ink)]">
+                {item.keys}
+              </kbd>
+            </li>
+          ))}
+        </ul>
+      </section>
 
       {/* Privacy & License */}
       <section className="win-card space-y-4 p-5">

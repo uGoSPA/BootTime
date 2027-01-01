@@ -240,8 +240,37 @@ pub fn parse_boot_event_100(
 
     let smss_init_ms = parse_optional_u64(&parsed.data, "BootSmssInitTime")?
         .or(parse_optional_u64(&parsed.data, "BootSMSSInitTime")?);
+    let explorer_init_ms = parse_optional_u64(&parsed.data, "BootExplorerInitTime")?;
     let winlogon_init_ms = parse_optional_u64(&parsed.data, "BootWinlogonInitTime")?
-        .or(parse_optional_u64(&parsed.data, "BootWinLogonInitTime")?);
+        .or(parse_optional_u64(&parsed.data, "BootWinLogonInitTime")?)
+        .or_else(|| {
+            // Windows 10/11 Event 100 v2 does not emit `BootWinlogonInitTime`; instead it splits
+            // Winlogon initialization into user/machine profile processing and other logon init.
+            let user_profile = parse_optional_u64(&parsed.data, "BootUserProfileProcessingTime")
+                .ok()
+                .flatten();
+            let machine_profile =
+                parse_optional_u64(&parsed.data, "BootMachineProfileProcessingTime")
+                    .ok()
+                    .flatten();
+            let other_logon = parse_optional_u64(&parsed.data, "OtherLogonInitActivityDuration")
+                .ok()
+                .flatten();
+            if user_profile.is_some() || machine_profile.is_some() || other_logon.is_some() {
+                Some(
+                    user_profile
+                        .unwrap_or(0)
+                        .saturating_add(machine_profile.unwrap_or(0))
+                        .saturating_add(other_logon.unwrap_or(0)),
+                )
+            } else {
+                let winlogon_start = parse_optional_u64(&parsed.data, "WinLogonStartTimeMS")
+                    .ok()
+                    .flatten()?;
+                let explorer = explorer_init_ms?;
+                main_path_ms.checked_sub(winlogon_start.saturating_add(explorer))
+            }
+        });
     let shell_startup_ms = parse_optional_u64(&parsed.data, "BootShellStartupTime")?
         .or(parse_optional_u64(&parsed.data, "BootShellInitTime")?);
 
@@ -254,7 +283,7 @@ pub fn parse_boot_event_100(
         prefetch_init_ms: parse_optional_u64(&parsed.data, "BootPrefetchInitTime")?,
         smss_init_ms,
         winlogon_init_ms,
-        explorer_init_ms: parse_optional_u64(&parsed.data, "BootExplorerInitTime")?,
+        explorer_init_ms,
         shell_startup_ms,
         main_path_ms,
         post_boot_ms,
