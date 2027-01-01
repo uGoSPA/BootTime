@@ -17,9 +17,25 @@ export function getReleaseHighlights(release: WhatsNewRelease, lang: Lang): stri
   return release.highlights['en-US'];
 }
 
-export const APP_VERSION = '3.8.0';
+export const APP_VERSION = '3.9.0';
 
 export const WHATS_NEW_RELEASES: WhatsNewRelease[] = [
+  {
+    version: '3.9.0',
+    date: '2027-01-01',
+    highlights: {
+      'en-US': [
+        '**History JSON Import with Conflict Resolution (#9)**: Exported History Archives (`v1` lossless format with full Shell-Core attributions & startup snapshots, plus backward-compatible legacy `v0` exports) can now be imported back into BootTime from **Settings & AI → Import History JSON** or via CLI (`boottime import <file> [--on-conflict keep|overwrite] [--dry-run]`). Automatically plans new, identical, and conflicting records in a single SQLite transaction and opens an interactive conflict dialog letting you choose **Keep Local Data** or **Overwrite Local**.',
+        '**Argus-Style Fluent GUI Animations (#10)**: Added a native WinUI 3 / Argus-inspired motion system featuring a gliding sidebar selection indicator across all navigation items, sliding segmented control pills, elastic ToggleSwitch thumbs (hover grow + press stretch), directional page transitions, smooth dependent-settings collapse/expand, animated chart bars & tooltips, and crisp Web Animations icon micro-motions (with RTL support). Configurable under **Settings & AI → Interface Animations** (`System / On / Off`) with full `prefers-reduced-motion` support.',
+        '**Core Architecture & Reliability Modernization**: Consolidated application orchestration into `boottime-app`, introduced versioned `HistoryArchive` (`ADR-0007`) and batched SQLite ingestion, centralized `LocaleCatalog` localization, unified STA-isolated Win32 shell/COM handling, and added an offline-tested `UpdateRunner` with fail-closed SHA-256 staging.',
+      ],
+      'zh-CN': [
+        '**支持历史数据 JSON 导入与冲突处理（#9）**：现在可以在 **设置与 AI 访问 → 导入历史 JSON** 或通过 CLI（`boottime import <file> [--on-conflict keep|overwrite] [--dry-run]`）导入导出的历史存档（支持包含完整 Shell-Core 归因与全量启动项快照的 `v1` 无损存档，并完全向后兼容 `v3.8.0` 及以前的 `v0` 旧版导出）。在单次 SQLite 事务内自动规划新增、相同与冲突记录，遇到冲突时弹出交互式对比对话框，支持自由选择「保留本地数据」或「导入覆盖本地」。',
+        '**新增类 Argus 的 Windows 11 Fluent 动效系统（#10）**：全面引入顺滑克制的界面与图表动画，包括跨主/底部导航平滑滑动的垂直选中指示条、分段控件滑动选中块、WinUI 3 弹性开关滑块（悬停放大 + 按压拉伸）、方向性页面切换、父子设置平滑展开/收起、图表柱条与悬浮提示过渡以及支持 RTL 镜像的图标悬停微动效；在 **设置与 AI 访问 → 界面动画** 中支持「跟随系统 / 开启 / 关闭」，完整尊重系统减弱动画偏好。',
+        '**底层架构与稳定性深化**：统一抽象应用协调层 `boottime-app`、版本化历史存档 `HistoryArchive`（`ADR-0007`）与单事务批量入库、集中式多语言目录 `LocaleCatalog`、STA 线程隔离的 Win32 Shell/COM 封装以及具备 fail-closed SHA-256 校验的 `UpdateRunner`。',
+      ],
+    },
+  },
   {
     version: '3.8.0',
     date: '2027-01-01',

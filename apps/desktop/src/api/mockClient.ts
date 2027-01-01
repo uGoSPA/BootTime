@@ -813,10 +813,10 @@ export function createMockClient(options?: MockClientOptions): BootTimeClient {
     const sample = [
       'BootTime Diagnostic Logs (Demo Mode)',
       `Exported: ${now.toISOString()}`,
-      'Version: v3.8.0',
+      'Version: v3.9.0',
       '',
-      `${now.toISOString()} [INFO] [app] launch v3.8.0 elevated=false`,
-      `${now.toISOString()} [INFO] [update.check] current=3.8.0 latest=3.9.0 available=true`,
+      `${now.toISOString()} [INFO] [app] launch v3.9.0 elevated=false`,
+      `${now.toISOString()} [INFO] [update.check] current=3.9.0 latest=4.0.0 available=true`,
     ].join('\n');
     triggerBrowserDownload(fileName, sample, 'text/plain;charset=utf-8');
     const bytes = new TextEncoder().encode(sample).length;
@@ -1227,9 +1227,9 @@ export function createMockClient(options?: MockClientOptions): BootTimeClient {
   const AUTO_CHECK_KEY = 'boottime.demo.autoCheckUpdates';
   const SKIPPED_VERSION_KEY = 'boottime.demo.skippedVersion';
   const DEMO_LATEST_RELEASE: ReleaseInfo = {
-    tag_name: 'v3.9.0',
-    version: '3.9.0',
-    name: 'BootTime 3.9.0',
+    tag_name: 'v4.0.0',
+    version: '4.0.0',
+    name: 'BootTime 4.0.0',
     body: [
       '## Highlights',
       '- Added **Boot Comparison Presets** to compare Cold vs. Cold boots across weekly windows.',
@@ -1242,10 +1242,10 @@ export function createMockClient(options?: MockClientOptions): BootTimeClient {
       '- 改善深色模式下 Event 101/106 警告徽章与阶段差值提示的对比度。',
       '',
       '## Assets',
-      '- `BootTime_3.9.0_x64-setup.exe`',
+      '- `BootTime_4.0.0_x64-setup.exe`',
       '- `SHA256SUMS.txt`',
       '',
-      '**Full Changelog**: https://github.com/uGoSPA/BootTime/compare/v3.8.0...v3.9.0',
+      '**Full Changelog**: https://github.com/uGoSPA/BootTime/compare/v3.9.0...v4.0.0',
     ].join('\n'),
     localized_notes: {
       'en-US': [
@@ -1259,20 +1259,20 @@ export function createMockClient(options?: MockClientOptions): BootTimeClient {
         '- 改善深色模式下 Event 101/106 警告徽章与阶段差值提示的对比度。',
       ].join('\n'),
     },
-    html_url: 'https://github.com/uGoSPA/BootTime/releases/tag/v3.9.0',
-    published_at: '2026-12-31T15:00:00.000Z',
+    html_url: 'https://github.com/uGoSPA/BootTime/releases/tag/v4.0.0',
+    published_at: '2027-01-01T15:00:00.000Z',
     prerelease: false,
     assets: [
       {
-        name: 'BootTime_3.9.0_x64-setup.exe',
+        name: 'BootTime_4.0.0_x64-setup.exe',
         download_url:
-          'https://github.com/uGoSPA/BootTime/releases/download/v3.9.0/BootTime_3.9.0_x64-setup.exe',
+          'https://github.com/uGoSPA/BootTime/releases/download/v4.0.0/BootTime_4.0.0_x64-setup.exe',
         size: 9_420_000,
       },
       {
         name: 'SHA256SUMS.txt',
         download_url:
-          'https://github.com/uGoSPA/BootTime/releases/download/v3.9.0/SHA256SUMS.txt',
+          'https://github.com/uGoSPA/BootTime/releases/download/v4.0.0/SHA256SUMS.txt',
         size: 512,
       },
     ],
@@ -1311,7 +1311,7 @@ export function createMockClient(options?: MockClientOptions): BootTimeClient {
   };
 
   let updateState: UpdateSettings = {
-    current_version: '3.8.0',
+    current_version: '3.9.0',
     edition: 'full_installed',
     arch: 'x64',
     auto_check_updates: readStoredBool(AUTO_CHECK_KEY, true),
@@ -1349,7 +1349,7 @@ export function createMockClient(options?: MockClientOptions): BootTimeClient {
       is_skipped: isSkipped,
       should_notify: !isSkipped,
       latest: DEMO_LATEST_RELEASE,
-      asset_name: 'BootTime_3.9.0_x64-setup.exe',
+      asset_name: 'BootTime_4.0.0_x64-setup.exe',
       checked_at_utc: checkedAt,
     };
   };

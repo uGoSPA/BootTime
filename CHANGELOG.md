@@ -4,6 +4,32 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 3.9.0 - 2027-01-01
+
+### Added
+
+- **History JSON import with transactional conflict resolution (#9)**: Added lossless versioned
+  `HistoryArchive` (`format_version: 1`, capturing full Shell-Core attributions and complete startup
+  snapshots while remaining backward-compatible with legacy `<= v3.8.0` unversioned `v0` exports).
+  Added **Import History JSON** with an interactive conflict resolution modal (**Keep Local Data** vs.
+  **Overwrite Local**) in **Settings & AI**, Tauri IPC commands (`plan_history_import`,
+  `apply_history_import`), and CLI `boottime import <file> [--on-conflict keep|overwrite] [--dry-run]`.
+- **Argus-style Fluent GUI motion system (#10)**: Added a cohesive Windows 11 / Argus-inspired motion
+  layer including a gliding sidebar active indicator, sliding `<SegmentedControl>` pills, elastic
+  WinUI 3 ToggleSwitch thumbs, directional page transitions, smooth `<CollapsibleSection>` disclosure
+  for dependent settings, animated chart bars & tooltips, and Web Animations icon micro-motions with
+  RTL mirroring. Added an **Interface Animations** (`System / On / Off`) setting in **Settings & AI**
+  synced with `prefers-reduced-motion`.
+
+### Changed
+
+- **Deepened core architecture (ADR-0006, ADR-0007)**: Extracted `boottime-app` as the shared
+  application coordinator across Desktop, CLI, and MCP; upgraded SQLite ingestion to single-transaction
+  batched sync; consolidated localization under `LocaleCatalog`; sealed the frontend `BootTimeClient`
+  seam with precomputed `BootDetailDto.phases` and modular workflow hooks; extracted OS-agnostic
+  `UpdateRunner` + `UpdateTransport`; and unified STA-isolated Win32 COM/Shell helpers and shared app
+  data directory resolution.
+
 ## 3.8.0 - 2027-01-01
 
 ### Added

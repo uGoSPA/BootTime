@@ -405,7 +405,7 @@ describe('SSR rendering of all 4 core pages', () => {
         onClearSkippedVersion={noop}
       />,
     );
-    expect(enHtml).toContain('3.8.0');
+    expect(enHtml).toContain('3.9.0');
     expect(enHtml).toContain('Software Updates');
     expect(enHtml).toContain('What&#x27;s New');
     expect(enHtml).toContain('Check for Updates');
@@ -437,7 +437,7 @@ describe('SSR rendering of all 4 core pages', () => {
     expect(zhHtml).toContain('开机对比预设');
     expect(zhHtml).not.toContain('Boot Comparison Presets');
     expect(zhHtml).not.toContain('## Assets');
-    expect(zhHtml).toContain('3.8.0');
+    expect(zhHtml).toContain('3.9.0');
     expect(zhHtml).toContain('MITNC-1.0');
     expect(zhHtml).toContain('data-about-card="architecture"');
     expect(zhHtml).toContain('data-about-card="shortcuts"');
@@ -487,7 +487,7 @@ describe('SSR rendering of all 4 core pages', () => {
     const enModal = renderToStaticMarkup(
       <UpdateModal
         open={true}
-        currentVersion="3.8.0"
+        currentVersion="3.9.0"
         edition={check.edition}
         assetName={check.asset_name}
         release={check.latest!}
@@ -501,7 +501,7 @@ describe('SSR rendering of all 4 core pages', () => {
       />,
     );
     expect(enModal).toContain('New Version Available');
-    expect(enModal).toContain('3.9.0');
+    expect(enModal).toContain('4.0.0');
     expect(enModal).toContain('Boot Comparison Presets');
     expect(enModal).not.toContain('开机对比预设');
     expect(enModal).not.toContain('## Assets');
@@ -511,7 +511,7 @@ describe('SSR rendering of all 4 core pages', () => {
     const zhModal = renderToStaticMarkup(
       <UpdateModal
         open={true}
-        currentVersion="3.8.0"
+        currentVersion="3.9.0"
         edition={check.edition}
         assetName={check.asset_name}
         release={check.latest!}
@@ -536,7 +536,7 @@ describe('SSR rendering of all 4 core pages', () => {
     const progressModal = renderToStaticMarkup(
       <UpdateModal
         open={true}
-        currentVersion="3.8.0"
+        currentVersion="3.9.0"
         edition={check.edition}
         assetName={check.asset_name}
         release={check.latest!}
@@ -546,7 +546,7 @@ describe('SSR rendering of all 4 core pages', () => {
           percent: 54,
           downloaded_bytes: 5_100_000,
           total_bytes: 9_420_000,
-          asset_name: 'BootTime_3.9.0_x64-setup.exe',
+          asset_name: 'BootTime_4.0.0_x64-setup.exe',
         }}
         lang="zh-CN"
         onUpdateNow={noop}
@@ -630,7 +630,7 @@ describe('SSR rendering of all 4 core pages', () => {
     expect(idleHtml).toContain('text-[var(--win-ink-3)]');
     expect(idleHtml).toContain('opacity-85');
     expect(idleHtml).not.toContain('animate-spin');
-    expect(idleHtml).toContain('v3.8.0');
+    expect(idleHtml).toContain('v3.9.0');
     expect(idleHtml).not.toContain('>v3<');
   });
 
