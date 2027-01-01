@@ -45,6 +45,9 @@ jobs:
           sh -n scripts/install.sh scripts/uninstall.sh
           bash -n scripts/install.sh scripts/uninstall.sh
 
+      - name: Test release notes generator
+        run: node --test .github/scripts/generate-release-notes.test.mjs
+
       - name: Check for desktop frontend
         id: desktop
         run: |

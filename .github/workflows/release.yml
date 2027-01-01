@@ -207,6 +207,11 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
       - name: Download build artifacts
         uses: actions/download-artifact@v4
         with:
@@ -240,8 +245,31 @@ jobs:
             tag="$INPUT_VERSION"
           fi
           ver="${tag#v}"
+          prev_tag=$(git tag --list 'v*' --sort=-v:refname | awk -v cur="$tag" '$0 == cur { found=1; next } found { print; exit }')
+          if [ -z "$prev_tag" ]; then
+            prev_tag=$(git tag --list 'v*' --sort=-v:refname | grep -vxF "$tag" | head -n 1 || true)
+          fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=$ver" >> "$GITHUB_OUTPUT"
+          echo "prev_tag=$prev_tag" >> "$GITHUB_OUTPUT"
           echo "name=BootTime $ver" >> "$GITHUB_OUTPUT"
+
+      - name: Generate release notes
+        if: github.ref_type == 'tag' || inputs.version != ''
+        env:
+          RELEASE_VERSION: ${{ steps.relmeta.outputs.version }}
+          RELEASE_TAG: ${{ steps.relmeta.outputs.tag }}
+          PREV_TAG: ${{ steps.relmeta.outputs.prev_tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          node .github/scripts/generate-release-notes.mjs \
+            --version "$RELEASE_VERSION" \
+            --tag "$RELEASE_TAG" \
+            --prev-tag "$PREV_TAG" \
+            --repo "$REPO" \
+            --artifacts-dir artifacts \
+            --out release-notes.md
+          cat release-notes.md
 
       - name: Publish GitHub Release
         if: github.ref_type == 'tag' || inputs.version != ''
@@ -249,6 +277,6 @@ jobs:
         with:
           tag_name: ${{ steps.relmeta.outputs.tag }}
           name: ${{ steps.relmeta.outputs.name }}
-          generate_release_notes: true
+          body_path: release-notes.md
           files: |
             artifacts/*
