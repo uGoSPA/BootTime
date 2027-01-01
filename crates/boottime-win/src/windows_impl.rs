@@ -4,6 +4,7 @@
 //! Dynamic values passed to PowerShell are forwarded exclusively via process environment variables
 //! to avoid script-injection bugs with quotes, spaces, or localized names.
 
+use std::ffi::OsStr;
 use std::fs;
 use std::os::windows::process::CommandExt;
 use std::path::Path;
@@ -32,6 +33,7 @@ use crate::ps_decode::{
     parse_kernel_boot_type_events_xml_batch, parse_shell_core_xml_batch,
     parse_slowdown_events_xml_batch, resolve_effective_last_boot_utc,
 };
+use crate::win32_shell::{self, ComGuard, ShellExecuteError};
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const DIAG_PERF_CHANNEL: &str = "Microsoft-Windows-Diagnostics-Performance/Operational";
@@ -989,30 +991,6 @@ fn hkcu_protocol_key() -> String {
     format!(r"HKCU\Software\Classes\{BOOTTIME_URI_SCHEME}")
 }
 
-struct ComGuard {
-    uninitialize: bool,
-}
-
-impl ComGuard {
-    fn init_mta() -> Self {
-        use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
-        let hr = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-        let uninitialize = hr.is_ok();
-        Self { uninitialize }
-    }
-}
-
-impl Drop for ComGuard {
-    fn drop(&mut self) {
-        if self.uninitialize {
-            use windows::Win32::System::Com::CoUninitialize;
-            unsafe {
-                CoUninitialize();
-            }
-        }
-    }
-}
-
 pub(crate) fn set_current_process_aumid(aumid: &str) {
     use windows::core::HSTRING;
     use windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
@@ -1318,14 +1296,9 @@ pub(crate) fn ensure_windows_identity(
 }
 
 fn stamp_start_menu_shortcuts_aumid() {
-    let handle = std::thread::spawn(|| {
-        use windows::Win32::System::Com::{
-            CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
-        };
+    let _ = win32_shell::run_on_sta_thread(|| {
         use windows::Win32::UI::Shell::{SHChangeNotify, SHCNE_ASSOCCHANGED, SHCNF_IDLIST};
 
-        let com_hr =
-            unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };
         let mut dirs = Vec::new();
         if let Some(appdata) = std::env::var_os("APPDATA") {
             dirs.push(
@@ -1356,13 +1329,7 @@ fn stamp_start_menu_shortcuts_aumid() {
                 SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None);
             }
         }
-        if com_hr.is_ok() {
-            unsafe {
-                CoUninitialize();
-            }
-        }
     });
-    let _ = handle.join();
 }
 
 fn visit_shortcuts_and_stamp(dir: &Path, depth: usize) -> bool {
@@ -1556,46 +1523,22 @@ pub(crate) fn is_process_elevated() -> bool {
 }
 
 pub(crate) fn relaunch_as_admin(exe_path: &str, args: &[String]) -> Result<(), CoreError> {
-    let exe_trimmed = exe_path.trim().trim_matches('"').to_string();
+    let exe_trimmed = exe_path.trim().trim_matches('"');
     let params = crate::helpers::build_runas_arguments(args);
 
-    let handle = std::thread::spawn(move || -> Result<(), CoreError> {
-        use windows::core::{HSTRING, PCWSTR};
-        use windows::Win32::System::Com::{
-            CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
-        };
-        use windows::Win32::UI::Shell::ShellExecuteW;
-        use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-
-        let com_hr =
-            unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };
-        let op = HSTRING::from("runas");
-        let file = HSTRING::from(exe_trimmed.as_str());
-        let parameters = HSTRING::from(params.as_str());
-        let res =
-            unsafe { ShellExecuteW(None, &op, &file, &parameters, PCWSTR::null(), SW_SHOWNORMAL) };
-        if com_hr.is_ok() {
-            unsafe {
-                CoUninitialize();
+    win32_shell::shell_execute("runas", OsStr::new(exe_trimmed), Some(OsStr::new(&params))).map_err(
+        |err| match err {
+            ShellExecuteError::Win32Code(5) => {
+                CoreError::Host("Administrator elevation (UAC) was cancelled or denied".to_string())
             }
-        }
-        let code = res.0 as isize;
-        if code <= 32 {
-            if code == 5 {
-                return Err(CoreError::Host(
-                    "Administrator elevation (UAC) was cancelled or denied".to_string(),
-                ));
-            }
-            return Err(CoreError::Host(format!(
+            ShellExecuteError::Win32Code(code) => CoreError::Host(format!(
                 "ShellExecuteW(runas) failed to launch `{exe_trimmed}` (code {code})"
-            )));
-        }
-        Ok(())
-    });
-
-    handle
-        .join()
-        .map_err(|_| CoreError::Host("elevation launcher thread panicked".to_string()))?
+            )),
+            ShellExecuteError::ThreadPanicked => {
+                CoreError::Host("elevation launcher thread panicked".to_string())
+            }
+        },
+    )
 }
 
 pub(crate) fn send_boot_notification(payload: &BootNotificationPayload) -> Result<(), CoreError> {
@@ -1621,29 +1564,14 @@ pub(crate) fn send_boot_notification(payload: &BootNotificationPayload) -> Resul
 }
 
 pub(crate) fn open_windows_settings(uri: &str) -> Result<(), CoreError> {
-    use windows::core::{HSTRING, PCWSTR};
-    use windows::Win32::UI::Shell::ShellExecuteW;
-    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-
-    let op = HSTRING::from("open");
-    let file = HSTRING::from(uri);
-    let res = unsafe {
-        ShellExecuteW(
-            None,
-            &op,
-            &file,
-            PCWSTR::null(),
-            PCWSTR::null(),
-            SW_SHOWNORMAL,
-        )
-    };
-    if (res.0 as isize) <= 32 {
-        return Err(CoreError::Host(format!(
-            "ShellExecuteW failed to open `{uri}` (code {})",
-            res.0 as isize
-        )));
-    }
-    Ok(())
+    win32_shell::shell_execute("open", OsStr::new(uri), None).map_err(|err| match err {
+        ShellExecuteError::Win32Code(code) => CoreError::Host(format!(
+            "ShellExecuteW failed to open `{uri}` (code {code})"
+        )),
+        ShellExecuteError::ThreadPanicked => CoreError::Host(format!(
+            "ShellExecuteW thread panicked while opening `{uri}`"
+        )),
+    })
 }
 
 pub(crate) fn open_external_url(url: &str) -> Result<(), CoreError> {
@@ -1793,176 +1721,25 @@ foreach ($p in $procs) {
         .unwrap_or(false)
 }
 
-fn cleanup_stale_update_temp_dirs() {
-    use std::time::{Duration, SystemTime};
-    let Ok(entries) = fs::read_dir(std::env::temp_dir()) else {
-        return;
-    };
-    let cutoff = Duration::from_secs(3600);
-    let now = SystemTime::now();
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        let Some(name_str) = name.to_str() else {
-            continue;
-        };
-        if !name_str.starts_with("boottime-update-") {
-            continue;
-        }
-        let path = entry.path();
-        if !path.is_dir() {
-            continue;
-        }
-        let stale = entry
-            .metadata()
-            .and_then(|m| m.modified())
-            .ok()
-            .and_then(|mtime| now.duration_since(mtime).ok())
-            .is_some_and(|age| age > cutoff);
-        if stale {
-            let _ = fs::remove_dir_all(&path);
-        }
-    }
-}
+struct WindowsUpdateTransport;
 
-pub(crate) fn apply_update(
-    request: &boottime_core::UpdateApplyRequest,
-) -> Result<boottime_core::UpdateApplyOutcome, CoreError> {
-    let mut noop = |_p: boottime_core::UpdateProgress| {};
-    apply_update_with_progress(request, &mut noop)
-}
+impl boottime_core::UpdateTransport for WindowsUpdateTransport {
+    fn download_file(
+        &self,
+        url: &str,
+        dest: &Path,
+        on_bytes: &mut dyn FnMut(u64, Option<u64>),
+    ) -> Result<(), CoreError> {
+        use std::io::{BufRead, BufReader, Read};
+        use std::process::Stdio;
 
-pub(crate) fn apply_update_with_progress(
-    request: &boottime_core::UpdateApplyRequest,
-    on_progress: &mut dyn FnMut(boottime_core::UpdateProgress),
-) -> Result<boottime_core::UpdateApplyOutcome, CoreError> {
-    use std::io::{BufRead, BufReader};
-    use std::process::Stdio;
-
-    use boottime_core::{
-        parse_sha256_sums_for_asset, sha256_file, InstallEdition, UpdateApplyOutcome,
-        UpdateProgress, UpdateProgressStage, GITHUB_DOWNLOAD_PREFIX,
-    };
-
-    let known_total_bytes = request
-        .release
-        .assets
-        .iter()
-        .find(|a| a.name.eq_ignore_ascii_case(&request.asset_name))
-        .map(|a| a.size)
-        .filter(|&s| s > 0);
-
-    let emit = |cb: &mut dyn FnMut(UpdateProgress),
-                stage: UpdateProgressStage,
-                percent: Option<u8>,
-                downloaded_bytes: u64,
-                total_bytes: Option<u64>| {
-        cb(UpdateProgress {
-            stage,
-            percent,
-            downloaded_bytes,
-            total_bytes,
-            asset_name: request.asset_name.clone(),
-        });
-    };
-
-    emit(
-        on_progress,
-        UpdateProgressStage::Preparing,
-        Some(3),
-        0,
-        known_total_bytes,
-    );
-    cleanup_stale_update_temp_dirs();
-
-    if !request.asset_url.starts_with(GITHUB_DOWNLOAD_PREFIX) {
-        return Err(CoreError::InvalidField {
-            field: "asset_url".to_string(),
-            value: request.asset_url.clone(),
-        });
-    }
-    if !request.checksums_url.starts_with(GITHUB_DOWNLOAD_PREFIX) {
-        return Err(CoreError::InvalidField {
-            field: "checksums_url".to_string(),
-            value: request.checksums_url.clone(),
-        });
-    }
-
-    let temp_dir = std::env::temp_dir().join(format!(
-        "boottime-update-{}-{}",
-        std::process::id(),
-        Utc::now().timestamp_millis()
-    ));
-    fs::create_dir_all(&temp_dir)
-        .map_err(|err| CoreError::Host(format!("failed to create update temp dir: {err}")))?;
-
-    let cleanup = |dir: &Path| {
-        let _ = fs::remove_dir_all(dir);
-    };
-
-    let sums_path = temp_dir.join("SHA256SUMS.txt");
-    let asset_path = temp_dir.join(&request.asset_name);
-    let sums_str = sums_path.to_string_lossy().into_owned();
-    let asset_str = asset_path.to_string_lossy().into_owned();
-
-    emit(
-        on_progress,
-        UpdateProgressStage::DownloadingChecksums,
-        Some(6),
-        0,
-        known_total_bytes,
-    );
-
-    let sums_script = r#"
-try {
-    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-} catch {}
-$req = [System.Net.HttpWebRequest]::Create($env:BOOTTIME_SUMS_URL)
-$req.UserAgent = 'BootTime-Updater'
-$req.AllowAutoRedirect = $true
-$req.Timeout = 30000
-$req.ReadWriteTimeout = 30000
-$resp = $req.GetResponse()
-try {
-    $inStream = $resp.GetResponseStream()
-    try {
-        $outStream = [System.IO.File]::Create($env:BOOTTIME_SUMS_PATH)
-        try {
-            $inStream.CopyTo($outStream)
-        } finally {
-            $outStream.Close()
-        }
-    } finally {
-        $inStream.Close()
-    }
-} finally {
-    $resp.Close()
-}
-"#;
-    if let Err(err) = run_powershell(
-        sums_script,
-        &[
-            ("BOOTTIME_SUMS_URL", request.checksums_url.as_str()),
-            ("BOOTTIME_SUMS_PATH", sums_str.as_str()),
-        ],
-    ) {
-        cleanup(&temp_dir);
-        return Err(err);
-    }
-
-    emit(
-        on_progress,
-        UpdateProgressStage::DownloadingAsset,
-        Some(10),
-        0,
-        known_total_bytes,
-    );
-
-    let download_script = r#"
+        let dest_str = dest.to_string_lossy().into_owned();
+        let download_script = r#"
 $ErrorActionPreference = 'Stop'
 try {
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 } catch {}
-$req = [System.Net.HttpWebRequest]::Create($env:BOOTTIME_ASSET_URL)
+$req = [System.Net.HttpWebRequest]::Create($env:BOOTTIME_DOWNLOAD_URL)
 $req.UserAgent = 'BootTime-Updater'
 $req.AllowAutoRedirect = $true
 $req.Timeout = 120000
@@ -1973,7 +1750,7 @@ try {
     if ($total -lt 0) { $total = 0 }
     $inStream = $resp.GetResponseStream()
     try {
-        $outStream = [System.IO.File]::Create($env:BOOTTIME_ASSET_PATH)
+        $outStream = [System.IO.File]::Create($env:BOOTTIME_DOWNLOAD_PATH)
         try {
             $buffer = New-Object byte[] 65536
             [int64]$downloaded = 0
@@ -2002,213 +1779,71 @@ try {
 }
 "#;
 
-    let mut dl_cmd = new_powershell_command();
-    dl_cmd
-        .args([
-            "-NoProfile",
-            "-NonInteractive",
-            "-WindowStyle",
-            "Hidden",
-            "-ExecutionPolicy",
-            "Bypass",
-            "-Command",
-            download_script,
-        ])
-        .creation_flags(CREATE_NO_WINDOW)
-        .env("BOOTTIME_ASSET_URL", request.asset_url.as_str())
-        .env("BOOTTIME_ASSET_PATH", asset_str.as_str())
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+        let mut dl_cmd = new_powershell_command();
+        dl_cmd
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-WindowStyle",
+                "Hidden",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-Command",
+                download_script,
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
+            .env("BOOTTIME_DOWNLOAD_URL", url)
+            .env("BOOTTIME_DOWNLOAD_PATH", dest_str.as_str())
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
 
-    let mut child = match dl_cmd.spawn() {
-        Ok(c) => c,
-        Err(err) => {
-            cleanup(&temp_dir);
-            return Err(CoreError::Host(format!(
-                "failed to start update download: {err}"
-            )));
-        }
-    };
+        let mut child = dl_cmd
+            .spawn()
+            .map_err(|err| CoreError::Host(format!("failed to start update download: {err}")))?;
 
-    let mut last_downloaded: u64 = 0;
-    let mut observed_total: Option<u64> = known_total_bytes;
-
-    if let Some(stdout) = child.stdout.take() {
-        let reader = BufReader::new(stdout);
-        for line in reader.lines().map_while(Result::ok) {
-            let trimmed = line.trim();
-            if let Some((dl, maybe_total)) = crate::helpers::parse_update_progress_line(trimmed) {
-                last_downloaded = dl;
-                let total = maybe_total.or(known_total_bytes);
-                observed_total = total;
-                let pct = crate::helpers::compute_download_stage_percent(dl, total);
-                emit(
-                    on_progress,
-                    UpdateProgressStage::DownloadingAsset,
-                    Some(pct),
-                    dl,
-                    total,
-                );
+        if let Some(stdout) = child.stdout.take() {
+            let reader = BufReader::new(stdout);
+            for line in reader.lines().map_while(Result::ok) {
+                if let Some((dl, maybe_total)) =
+                    crate::helpers::parse_update_progress_line(line.trim())
+                {
+                    on_bytes(dl, maybe_total);
+                }
             }
         }
-    }
 
-    let status = match child.wait() {
-        Ok(s) => s,
-        Err(err) => {
-            cleanup(&temp_dir);
-            return Err(CoreError::Host(format!(
-                "failed waiting for update download: {err}"
-            )));
-        }
-    };
+        let status = child
+            .wait()
+            .map_err(|err| CoreError::Host(format!("failed waiting for update download: {err}")))?;
 
-    if !status.success() {
-        let mut stderr_msg = String::new();
-        if let Some(mut stderr) = child.stderr.take() {
-            use std::io::Read;
-            let _ = stderr.read_to_string(&mut stderr_msg);
-        }
-        cleanup(&temp_dir);
-        let detail = stderr_msg.trim();
-        return Err(CoreError::Host(if detail.is_empty() {
-            format!("update download failed (exit {status})")
-        } else {
-            format!("update download failed: {detail}")
-        }));
-    }
-
-    emit(
-        on_progress,
-        UpdateProgressStage::VerifyingChecksum,
-        Some(90),
-        last_downloaded,
-        observed_total,
-    );
-
-    let actual_hash = match sha256_file(&asset_path) {
-        Ok(h) => h,
-        Err(err) => {
-            cleanup(&temp_dir);
-            return Err(CoreError::Host(format!(
-                "fail-closed: could not compute SHA-256 for `{}`: {err}",
-                request.asset_name
-            )));
-        }
-    };
-
-    let sums_content = match fs::read_to_string(&sums_path) {
-        Ok(c) => c,
-        Err(err) => {
-            cleanup(&temp_dir);
-            return Err(CoreError::Host(format!(
-                "fail-closed: could not read SHA256SUMS.txt: {err}"
-            )));
-        }
-    };
-
-    let expected_hash = match parse_sha256_sums_for_asset(&sums_content, &request.asset_name) {
-        Ok(h) => h,
-        Err(err) => {
-            cleanup(&temp_dir);
-            return Err(err);
-        }
-    };
-
-    if actual_hash != expected_hash {
-        cleanup(&temp_dir);
-        return Err(CoreError::Host(format!(
-            "fail-closed: SHA-256 mismatch for `{}` (expected {expected_hash}, got {actual_hash})",
-            request.asset_name
-        )));
-    }
-
-    if request.edition == InstallEdition::FullInstalled {
-        use windows::core::{HSTRING, PCWSTR};
-        use windows::Win32::System::Com::{
-            CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
-        };
-        use windows::Win32::UI::Shell::ShellExecuteW;
-        use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-
-        emit(
-            on_progress,
-            UpdateProgressStage::Launching,
-            Some(97),
-            last_downloaded,
-            observed_total,
-        );
-
-        let params = crate::helpers::build_nsis_update_args(request.launched_from_gui);
-        let verb = if !request.launched_from_gui && is_elevated_boottime_gui_running() {
-            "runas"
-        } else {
-            "open"
-        };
-        let com_hr =
-            unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };
-        let op = HSTRING::from(verb);
-        let file = HSTRING::from(asset_path.as_os_str());
-        let parameters = HSTRING::from(params);
-        let res =
-            unsafe { ShellExecuteW(None, &op, &file, &parameters, PCWSTR::null(), SW_SHOWNORMAL) };
-        if com_hr.is_ok() {
-            unsafe {
-                CoUninitialize();
+        if !status.success() {
+            let mut stderr_msg = String::new();
+            if let Some(mut stderr) = child.stderr.take() {
+                let _ = stderr.read_to_string(&mut stderr_msg);
             }
+            let detail = stderr_msg.trim();
+            return Err(CoreError::Host(if detail.is_empty() {
+                format!("update download failed (exit {status})")
+            } else {
+                format!("update download failed: {detail}")
+            }));
         }
-        if (res.0 as isize) <= 32 {
-            cleanup(&temp_dir);
-            return Err(CoreError::Host(format!(
-                "ShellExecuteW({verb}) failed to launch installer `{}` (code {})",
-                request.asset_name, res.0 as isize
-            )));
-        }
 
-        emit(
-            on_progress,
-            UpdateProgressStage::Completed,
-            Some(100),
-            last_downloaded,
-            observed_total,
-        );
-
-        let message = if request.launched_from_gui {
-            format!(
-                "Verified {} and started one-click in-place update to v{}. BootTime will restart automatically.",
-                request.asset_name, request.release.version
-            )
-        } else {
-            format!(
-                "Verified {} and launched one-click in-place updater for v{} (progress window auto-closes in a few seconds).",
-                request.asset_name, request.release.version
-            )
-        };
-
-        return Ok(UpdateApplyOutcome {
-            applied_version: request.release.version.clone(),
-            edition: request.edition,
-            asset_name: request.asset_name.clone(),
-            sha256: expected_hash,
-            requires_restart: true,
-            message,
-        });
+        Ok(())
     }
 
-    let extract_dir = temp_dir.join("extracted");
-    emit(
-        on_progress,
-        UpdateProgressStage::Extracting,
-        Some(94),
-        last_downloaded,
-        observed_total,
-    );
-
-    let extract_str = extract_dir.to_string_lossy().into_owned();
-    let extract_script = match request.edition {
-        InstallEdition::FullPortable => {
-            r#"
+    fn extract_and_verify_archive(
+        &self,
+        edition: boottime_core::InstallEdition,
+        archive_path: &Path,
+        extract_dir: &Path,
+    ) -> Result<(), CoreError> {
+        let asset_str = archive_path.to_string_lossy().into_owned();
+        let extract_str = extract_dir.to_string_lossy().into_owned();
+        let extract_script = match edition {
+            boottime_core::InstallEdition::FullPortable => {
+                r#"
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 if (Test-Path -LiteralPath $env:BOOTTIME_EXTRACT_DIR) {
     Remove-Item -LiteralPath $env:BOOTTIME_EXTRACT_DIR -Recurse -Force
@@ -2220,9 +1855,9 @@ if (-not (Test-Path -LiteralPath $gui) -or -not (Test-Path -LiteralPath $cli)) {
     throw 'Downloaded portable archive is missing BootTime.exe or bin\boottime.exe.'
 }
 "#
-        }
-        InstallEdition::CliOnly => {
-            r#"
+            }
+            boottime_core::InstallEdition::CliOnly => {
+                r#"
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 if (Test-Path -LiteralPath $env:BOOTTIME_EXTRACT_DIR) {
     Remove-Item -LiteralPath $env:BOOTTIME_EXTRACT_DIR -Recurse -Force
@@ -2233,101 +1868,102 @@ if (-not $cli) {
     throw 'Downloaded CLI archive is missing boottime.exe.'
 }
 "#
-        }
-        InstallEdition::FullInstalled => "",
-    };
-    if let Err(err) = run_powershell(
-        extract_script,
-        &[
-            ("BOOTTIME_ASSET_PATH", asset_str.as_str()),
-            ("BOOTTIME_EXTRACT_DIR", extract_str.as_str()),
-        ],
-    ) {
-        cleanup(&temp_dir);
-        return Err(err);
+            }
+            boottime_core::InstallEdition::FullInstalled => return Ok(()),
+        };
+        run_powershell(
+            extract_script,
+            &[
+                ("BOOTTIME_ASSET_PATH", asset_str.as_str()),
+                ("BOOTTIME_EXTRACT_DIR", extract_str.as_str()),
+            ],
+        )?;
+        Ok(())
     }
 
-    let script_path = temp_dir.join("apply-update.ps1");
-    let script_body = crate::helpers::build_update_swapper_script(request.edition);
-    if let Err(err) = fs::write(&script_path, script_body) {
-        cleanup(&temp_dir);
-        return Err(CoreError::Host(format!(
-            "failed to write update helper script: {err}"
-        )));
+    fn launch_installed_updater(
+        &self,
+        installer_path: &Path,
+        request: &boottime_core::UpdateApplyRequest,
+    ) -> Result<(), CoreError> {
+        let params = crate::helpers::build_nsis_update_args(request.launched_from_gui);
+        let verb = if !request.launched_from_gui && is_elevated_boottime_gui_running() {
+            "runas"
+        } else {
+            "open"
+        };
+        win32_shell::shell_execute(verb, installer_path.as_os_str(), Some(OsStr::new(&params)))
+            .map_err(|err| match err {
+                ShellExecuteError::Win32Code(code) => CoreError::Host(format!(
+                    "ShellExecuteW({verb}) failed to launch installer `{}` (code {code})",
+                    request.asset_name
+                )),
+                ShellExecuteError::ThreadPanicked => CoreError::Host(format!(
+                    "ShellExecuteW({verb}) thread panicked while launching installer `{}`",
+                    request.asset_name
+                )),
+            })
     }
 
-    emit(
-        on_progress,
-        UpdateProgressStage::Launching,
-        Some(97),
-        last_downloaded,
-        observed_total,
-    );
+    fn launch_portable_swapper(
+        &self,
+        asset_path: &Path,
+        extract_dir: &Path,
+        temp_dir: &Path,
+        request: &boottime_core::UpdateApplyRequest,
+    ) -> Result<(), CoreError> {
+        use std::process::Stdio;
 
-    // Use CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP (never DETACHED_PROCESS, which Win32
-    // forbids combining with CREATE_NO_WINDOW and breaks powershell.exe execution).
-    const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
-    let mut cmd = new_powershell_command();
-    cmd.args([
-        "-NoProfile",
-        "-NonInteractive",
-        "-WindowStyle",
-        "Hidden",
-        "-ExecutionPolicy",
-        "Bypass",
-        "-File",
-    ])
-    .arg(&script_path)
-    .creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP)
-    .stdin(Stdio::null())
-    .stdout(Stdio::null())
-    .stderr(Stdio::null())
-    .env("BOOTTIME_PARENT_PID", request.current_pid.to_string())
-    .env("BOOTTIME_ASSET_PATH", &asset_path)
-    .env("BOOTTIME_EXTRACT_DIR", &extract_dir)
-    .env("BOOTTIME_TARGET_DIR", &request.target_dir)
-    .env("BOOTTIME_TEMP_DIR", &temp_dir)
-    .env(
-        "BOOTTIME_RELAUNCH_GUI",
-        if request.launched_from_gui { "1" } else { "0" },
-    );
+        let script_path = temp_dir.join("apply-update.ps1");
+        let script_body = crate::helpers::build_update_swapper_script(request.edition);
+        fs::write(&script_path, script_body).map_err(|err| {
+            CoreError::Host(format!("failed to write update helper script: {err}"))
+        })?;
 
-    if let Err(err) = cmd.spawn() {
-        cleanup(&temp_dir);
-        return Err(CoreError::Host(format!(
-            "failed to launch update helper: {err}"
-        )));
+        // Use CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP (never DETACHED_PROCESS, which Win32
+        // forbids combining with CREATE_NO_WINDOW and breaks powershell.exe execution).
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+        let mut cmd = new_powershell_command();
+        cmd.args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-WindowStyle",
+            "Hidden",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+        ])
+        .arg(&script_path)
+        .creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .env("BOOTTIME_PARENT_PID", request.current_pid.to_string())
+        .env("BOOTTIME_ASSET_PATH", asset_path)
+        .env("BOOTTIME_EXTRACT_DIR", extract_dir)
+        .env("BOOTTIME_TARGET_DIR", &request.target_dir)
+        .env("BOOTTIME_TEMP_DIR", temp_dir)
+        .env(
+            "BOOTTIME_RELAUNCH_GUI",
+            if request.launched_from_gui { "1" } else { "0" },
+        );
+
+        cmd.spawn()
+            .map_err(|err| CoreError::Host(format!("failed to launch update helper: {err}")))?;
+        Ok(())
     }
+}
 
-    emit(
-        on_progress,
-        UpdateProgressStage::Completed,
-        Some(100),
-        last_downloaded,
-        observed_total,
-    );
+pub(crate) fn apply_update(
+    request: &boottime_core::UpdateApplyRequest,
+) -> Result<boottime_core::UpdateApplyOutcome, CoreError> {
+    boottime_core::UpdateRunner::new(WindowsUpdateTransport).apply(request)
+}
 
-    let message = match request.edition {
-        InstallEdition::FullPortable => format!(
-            "Verified {} and scheduled portable in-place update to v{}.",
-            request.asset_name, request.release.version
-        ),
-        InstallEdition::CliOnly => format!(
-            "Verified {} and scheduled CLI + MCP update to v{}.",
-            request.asset_name, request.release.version
-        ),
-        InstallEdition::FullInstalled => format!(
-            "Verified {} and launched installer for v{}.",
-            request.asset_name, request.release.version
-        ),
-    };
-
-    Ok(UpdateApplyOutcome {
-        applied_version: request.release.version.clone(),
-        edition: request.edition,
-        asset_name: request.asset_name.clone(),
-        sha256: expected_hash,
-        requires_restart: true,
-        message,
-    })
+pub(crate) fn apply_update_with_progress(
+    request: &boottime_core::UpdateApplyRequest,
+    on_progress: &mut dyn FnMut(boottime_core::UpdateProgress),
+) -> Result<boottime_core::UpdateApplyOutcome, CoreError> {
+    boottime_core::UpdateRunner::new(WindowsUpdateTransport)
+        .apply_with_progress(request, on_progress)
 }

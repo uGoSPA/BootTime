@@ -326,12 +326,7 @@ impl boottime_core::AppIntegrationHost for WindowsHost {
     fn reveal_file_in_explorer(&self, path: &std::path::Path) -> Result<(), CoreError> {
         #[cfg(windows)]
         {
-            let arg = format!("/select,{}", path.display());
-            std::process::Command::new("explorer.exe")
-                .arg(arg)
-                .spawn()
-                .map_err(|err| CoreError::Host(format!("failed to open File Explorer: {err}")))?;
-            Ok(())
+            crate::win32_shell::reveal_in_explorer(path)
         }
         #[cfg(not(windows))]
         {

@@ -30,6 +30,8 @@ mod host;
 pub mod ps_decode;
 
 #[cfg(windows)]
+mod win32_shell;
+#[cfg(windows)]
 mod windows_impl;
 
 pub use host::{set_current_process_aumid, WindowsHost};

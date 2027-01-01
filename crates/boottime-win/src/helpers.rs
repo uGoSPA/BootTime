@@ -222,20 +222,11 @@ pub fn build_nsis_update_args(launched_from_gui: bool) -> &'static str {
 /// - Non-Windows: `$XDG_DATA_HOME/boottime/eventlog-acl-backup.txt` or
 ///   `$HOME/.local/share/boottime/eventlog-acl-backup.txt`
 pub fn default_acl_backup_path() -> PathBuf {
-    let local_appdata = std::env::var("LOCALAPPDATA").ok();
-    let user_profile = std::env::var("USERPROFILE").ok();
-    let xdg_data_home = std::env::var("XDG_DATA_HOME").ok();
-    let home = std::env::var("HOME").ok();
-    resolve_acl_backup_path(
-        cfg!(windows),
-        local_appdata.as_deref(),
-        user_profile.as_deref(),
-        xdg_data_home.as_deref(),
-        home.as_deref(),
-    )
+    boottime_core::default_app_data_dir().join("eventlog-acl-backup.txt")
 }
 
-/// Pure helper that resolves the ACL backup path from explicit environment values.
+/// Pure helper that resolves the ACL backup path from explicit environment values, delegating
+/// directory resolution to [`boottime_core::resolve_app_data_dir`].
 pub fn resolve_acl_backup_path(
     is_windows: bool,
     local_appdata: Option<&str>,
@@ -243,42 +234,18 @@ pub fn resolve_acl_backup_path(
     xdg_data_home: Option<&str>,
     home: Option<&str>,
 ) -> PathBuf {
-    fn non_empty(v: Option<&str>) -> Option<&str> {
-        v.map(str::trim).filter(|s| !s.is_empty())
-    }
+    use std::ffi::OsStr;
 
-    if is_windows {
-        if let Some(dir) = non_empty(local_appdata) {
-            return PathBuf::from(dir)
-                .join("BootTime")
-                .join("eventlog-acl-backup.txt");
-        }
-        if let Some(profile) = non_empty(user_profile) {
-            return PathBuf::from(profile)
-                .join("AppData")
-                .join("Local")
-                .join("BootTime")
-                .join("eventlog-acl-backup.txt");
-        }
-        PathBuf::from("BootTime").join("eventlog-acl-backup.txt")
-    } else {
-        if let Some(xdg) = non_empty(xdg_data_home) {
-            return PathBuf::from(xdg)
-                .join("boottime")
-                .join("eventlog-acl-backup.txt");
-        }
-        if let Some(home_dir) = non_empty(home) {
-            return PathBuf::from(home_dir)
-                .join(".local")
-                .join("share")
-                .join("boottime")
-                .join("eventlog-acl-backup.txt");
-        }
-        PathBuf::from(".local")
-            .join("share")
-            .join("boottime")
-            .join("eventlog-acl-backup.txt")
-    }
+    let fallback = std::env::temp_dir();
+    boottime_core::resolve_app_data_dir(
+        is_windows,
+        local_appdata.map(OsStr::new),
+        user_profile.map(OsStr::new),
+        xdg_data_home.map(OsStr::new),
+        home.map(OsStr::new),
+        &fallback,
+    )
+    .join("eventlog-acl-backup.txt")
 }
 
 /// Classifies a Windows event-log command or PowerShell error message into a [`ReadStatus`].
@@ -998,14 +965,7 @@ pub fn parse_update_progress_line(line: &str) -> Option<(u64, Option<u64>)> {
 }
 
 /// Maps downloaded byte ratio (`0.0..=1.0`) smoothly onto the `10..=85` overall percent band.
-pub fn compute_download_stage_percent(downloaded: u64, total: Option<u64>) -> u8 {
-    let Some(total_bytes) = total.filter(|&t| t > 0) else {
-        return 10;
-    };
-    let ratio = (downloaded.min(total_bytes) as f64) / (total_bytes as f64);
-    let pct = 10.0 + (ratio * 75.0).round();
-    pct.clamp(10.0, 85.0) as u8
-}
+pub use boottime_core::compute_download_stage_percent;
 
 /// Returns a PowerShell swapper script tailored to the detected [`boottime_core::InstallEdition`].
 ///

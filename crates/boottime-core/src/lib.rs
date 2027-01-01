@@ -8,10 +8,12 @@ pub mod host;
 pub mod locale;
 pub mod model;
 pub mod notification;
+pub mod paths;
 pub mod privacy;
 pub mod sha256;
 pub mod startup;
 pub mod update;
+pub mod update_runner;
 pub mod xml;
 
 pub use attribution::{
@@ -31,6 +33,7 @@ pub use model::*;
 pub use notification::{
     build_boot_notification_payload, format_toast_xml, parse_boottime_launch_uri,
 };
+pub use paths::{default_app_data_dir, resolve_app_data_dir};
 pub use privacy::{redact_command_args, sanitize_path, PrivacyContext};
 pub use sha256::{sha256_bytes, sha256_file, sha256_reader, Sha256};
 pub use startup::{
@@ -47,6 +50,7 @@ pub use update::{
     UpdateCheckResult, UpdateProgress, UpdateProgressStage, UpdateSettings, GITHUB_DOWNLOAD_PREFIX,
     GITHUB_RELEASES_API_LATEST, GITHUB_RELEASES_URL, GITHUB_REPO, GITHUB_REPO_URL,
 };
+pub use update_runner::{compute_download_stage_percent, UpdateRunner, UpdateTransport};
 pub use xml::{
     apply_kernel_boot_types, parse_boot_event_100, parse_event_data, parse_event_xml,
     parse_kernel_boot_firmware_event, parse_kernel_boot_type_event,
