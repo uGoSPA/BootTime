@@ -5,13 +5,13 @@ TAURI_MANIFEST := $(DESKTOP_DIR)/src-tauri/Cargo.toml
 CARGO ?= cargo
 PNPM ?= pnpm
 
-# Detect whether GNU Make is using a POSIX shell (Linux/macOS/WSL/Git Bash/MSYS2)
-# or Windows cmd.exe so clean targets work cleanly everywhere.
+# Detect whether we are in a POSIX environment (Linux/macOS/WSL/Git Bash/MSYS2)
+# vs native Windows (PowerShell/cmd.exe). On Windows, GNU Make defaults $(SHELL)
+# to sh.exe even when no POSIX shell or rm.exe is in PATH, so only treat
+# Windows as POSIX when running inside MSYS2/Git Bash (MSYSTEM set).
 ifeq ($(OS),Windows_NT)
   IS_WINDOWS := 1
-  ifneq ($(findstring sh,$(notdir $(SHELL))),)
-    POSIX_SHELL := 1
-  else ifneq ($(MSYSTEM),)
+  ifneq ($(MSYSTEM),)
     POSIX_SHELL := 1
   else
     POSIX_SHELL := 0
@@ -24,7 +24,7 @@ endif
 ifeq ($(POSIX_SHELL),1)
   RM_PATHS = rm -rf $(1)
 else
-  RM_PATHS = powershell -NoProfile -Command "foreach ($$p in '$(1)'.Split(' ', [System.StringSplitOptions]::RemoveEmptyEntries)) { Remove-Item -LiteralPath $$p -Recurse -Force -ErrorAction SilentlyContinue }"
+  RM_PATHS = powershell -NoProfile -Command "$(foreach p,$(1),if (Test-Path -LiteralPath '$(p)') { Remove-Item -LiteralPath '$(p)' -Recurse -Force };)"
 endif
 
 .PHONY: help \
