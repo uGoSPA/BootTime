@@ -13,6 +13,7 @@ import {
   SourceBadge,
   TriggerChip,
 } from '../components/ui/Badges';
+import { SegmentedControl } from '../components/ui/SegmentedControl';
 import { t, type Lang, type TranslationKeys } from '../i18n';
 import type {
   StartupInventory,
@@ -223,28 +224,17 @@ export function StartupManagerPage({
             />
           </div>
 
-          <div className="win-segmented inline-flex text-[12px]">
-            {(
-              [
-                ['all', t(lang, 'filterAllStates')],
-                ['enabled', t(lang, 'filterStateEnabled')],
-                ['disabled', t(lang, 'filterStateDisabled')],
-              ] as const
-            ).map(([val, label]) => (
-              <button
-                key={val}
-                type="button"
-                onClick={() => setStateFilter(val)}
-                className={`rounded-[4px] px-2.5 py-1 font-medium transition ${
-                  stateFilter === val
-                    ? 'win-segmented-active'
-                    : 'text-[var(--win-ink-2)] hover:text-[var(--win-ink)]'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          <SegmentedControl
+            ariaLabel={t(lang, 'filterAllStates')}
+            size="sm"
+            value={stateFilter}
+            onChange={setStateFilter}
+            options={[
+              { value: 'all', label: t(lang, 'filterAllStates') },
+              { value: 'enabled', label: t(lang, 'filterStateEnabled') },
+              { value: 'disabled', label: t(lang, 'filterStateDisabled') },
+            ]}
+          />
 
           <button
             type="button"
@@ -348,7 +338,7 @@ export function StartupManagerPage({
                       data-highlighted={isHighlighted ? 'true' : undefined}
                       className={`relative transition ${
                         isHighlighted
-                          ? 'bg-[var(--win-accent-subtle)] shadow-[inset_3px_0_0_var(--win-accent)] ring-1 ring-inset ring-[var(--win-accent-stroke)]'
+                          ? 'win-highlight-pulse bg-[var(--win-accent-subtle)] shadow-[inset_3px_0_0_var(--win-accent)] ring-1 ring-inset ring-[var(--win-accent-stroke)]'
                           : 'win-row-hover'
                       }`}
                     >
@@ -431,7 +421,7 @@ export function StartupManagerPage({
                       <td className="px-3 py-2.5 text-right">
                         <div className="inline-flex items-center justify-end gap-2">
                           <CapabilityIcon capability={item.control_capability} lang={lang} />
-                          {/* Authentic Windows 11 WinUI 3 ToggleSwitch */}
+                          {/* Authentic Windows 11 WinUI 3 / Argus ToggleSwitch */}
                           <button
                             type="button"
                             role="switch"
@@ -440,19 +430,9 @@ export function StartupManagerPage({
                             disabled={locked || isBusy}
                             title={tooltip}
                             onClick={() => onToggleItem(item, !enabled)}
-                            className={`relative inline-flex h-5 w-10 shrink-0 items-center rounded-full border transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--win-accent)] ${
-                              enabled
-                                ? 'border-[var(--win-accent)] bg-[var(--win-accent)]'
-                                : 'border-[var(--win-ink-2)]/70 bg-transparent hover:bg-[var(--win-hover)]'
-                            } ${locked || isBusy ? 'cursor-not-allowed opacity-40' : 'cursor-pointer'}`}
+                            className={`win-switch ${locked || isBusy ? 'cursor-not-allowed' : 'cursor-pointer'}`}
                           >
-                            <span
-                              className={`pointer-events-none inline-block h-3 w-3 rounded-full transition-transform ${
-                                enabled
-                                  ? 'translate-x-[22px] bg-[var(--win-on-accent)]'
-                                  : 'translate-x-[3px] bg-[var(--win-ink-2)]'
-                              }`}
-                            />
+                            <span className="win-switch-thumb" />
                           </button>
                           {item.control_capability === 'elevation_required' && !locked && (
                             <span className="sr-only">{t(lang, 'capElevationTooltip')}</span>

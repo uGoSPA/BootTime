@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   Activity,
   BarChart3,
@@ -11,8 +11,13 @@ import logoUrl from '../assets/boottime.svg?inline';
 import { APP_VERSION } from '../data/whatsNew';
 import { t, type Lang } from '../i18n';
 import { formatDateTime, formatRefreshTime } from '../utils/format';
+import { handleIconPointerOver, type IconMotionKind } from '../utils/iconMotion';
+
+const useIsoLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
 export type NavPage = 'overview' | 'waterfall' | 'startup' | 'settings' | 'about';
+
+const PAGE_ORDER: readonly NavPage[] = ['overview', 'waterfall', 'startup', 'settings', 'about'];
 
 interface LayoutProps {
   activePage: NavPage;
@@ -42,26 +47,72 @@ export function Layout({
   children,
 }: LayoutProps) {
   const isSpinning = Boolean(refreshSpinning ?? refreshing);
+  const asideRef = useRef<HTMLElement>(null);
+  const desktopNavRefs = useRef<Partial<Record<NavPage, HTMLButtonElement | null>>>({});
+  const indicatorMeasuredOnceRef = useRef(false);
+  const [navIndicator, setNavIndicator] = useState<{ top: number; moving: boolean } | null>(null);
+
+  // Track vertical navigation direction for subtle directional page entrance (#10)
+  const [navTransition, setNavTransition] = useState<{ page: NavPage; dir: 'up' | 'down' }>({
+    page: activePage,
+    dir: 'up',
+  });
+  if (navTransition.page !== activePage) {
+    const prevIdx = PAGE_ORDER.indexOf(navTransition.page);
+    const nextIdx = PAGE_ORDER.indexOf(activePage);
+    setNavTransition({
+      page: activePage,
+      dir: nextIdx < prevIdx ? 'down' : 'up',
+    });
+  }
+  const pageDir = navTransition.dir;
+
+  useIsoLayoutEffect(() => {
+    const aside = asideRef.current;
+    if (!aside) return;
+
+    const measure = (moving: boolean) => {
+      const btn = desktopNavRefs.current[activePage];
+      if (!btn || btn.offsetHeight <= 0) return;
+      const asideRect = aside.getBoundingClientRect();
+      const btnRect = btn.getBoundingClientRect();
+      if (asideRect.height <= 0 || btnRect.height <= 0) return;
+      const top = Math.round(btnRect.top - asideRect.top + (btnRect.height - 16) / 2);
+      setNavIndicator((prev) =>
+        prev && prev.top === top ? prev : { top, moving },
+      );
+    };
+
+    measure(indicatorMeasuredOnceRef.current);
+    indicatorMeasuredOnceRef.current = true;
+
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => measure(false));
+    observer.observe(aside);
+    return () => observer.disconnect();
+  }, [activePage, lang, isDemo, Boolean(onRefresh)]);
 
   const mainNavItems: Array<{
     id: NavPage;
     label: string;
     shortcut: string;
-    icon: React.ComponentType<{ className?: string }>;
+    icon: React.ComponentType<{ className?: string; 'data-icon-motion'?: IconMotionKind }>;
+    motion: IconMotionKind;
   }> = [
-    { id: 'overview', label: t(lang, 'navOverview'), shortcut: 'Ctrl+1', icon: BarChart3 },
-    { id: 'waterfall', label: t(lang, 'navWaterfall'), shortcut: 'Ctrl+2', icon: Activity },
-    { id: 'startup', label: t(lang, 'navStartup'), shortcut: 'Ctrl+3', icon: Layers },
+    { id: 'overview', label: t(lang, 'navOverview'), shortcut: 'Ctrl+1', icon: BarChart3, motion: 'pop' },
+    { id: 'waterfall', label: t(lang, 'navWaterfall'), shortcut: 'Ctrl+2', icon: Activity, motion: 'pop' },
+    { id: 'startup', label: t(lang, 'navStartup'), shortcut: 'Ctrl+3', icon: Layers, motion: 'pop' },
   ];
 
   const footerNavItems: Array<{
     id: NavPage;
     label: string;
     shortcut: string;
-    icon: React.ComponentType<{ className?: string }>;
+    icon: React.ComponentType<{ className?: string; 'data-icon-motion'?: IconMotionKind }>;
+    motion: IconMotionKind;
   }> = [
-    { id: 'settings', label: t(lang, 'navSettings'), shortcut: 'Ctrl+4', icon: Settings2 },
-    { id: 'about', label: t(lang, 'navAbout'), shortcut: 'Ctrl+5', icon: Info },
+    { id: 'settings', label: t(lang, 'navSettings'), shortcut: 'Ctrl+4', icon: Settings2, motion: 'settings' },
+    { id: 'about', label: t(lang, 'navAbout'), shortcut: 'Ctrl+5', icon: Info, motion: 'pop' },
   ];
 
   const renderNavButton = (
@@ -69,15 +120,24 @@ export function Layout({
       id: NavPage;
       label: string;
       shortcut: string;
-      icon: React.ComponentType<{ className?: string }>;
+      icon: React.ComponentType<{ className?: string; 'data-icon-motion'?: IconMotionKind }>;
+      motion: IconMotionKind;
     },
-    extraClassName = '',
+    options: { extraClassName?: string; trackDesktopRef?: boolean } = {},
   ) => {
+    const { extraClassName = '', trackDesktopRef = false } = options;
     const Icon = item.icon;
     const active = activePage === item.id;
     return (
       <button
         key={item.id}
+        ref={
+          trackDesktopRef
+            ? (el) => {
+                desktopNavRefs.current[item.id] = el;
+              }
+            : undefined
+        }
         type="button"
         title={`${item.label} (${item.shortcut})`}
         onClick={() => onNavigate(item.id)}
@@ -89,10 +149,11 @@ export function Layout({
         {active && (
           <span
             aria-hidden="true"
-            className="hidden h-4 w-[3px] rounded-full bg-[var(--win-accent)] md:block md:absolute md:left-0.5 md:top-1/2 md:-translate-y-1/2"
+            className="win-nav-indicator-fallback hidden h-4 w-[3px] rounded-full bg-[var(--win-accent)] md:block md:absolute md:left-0.5 md:top-1/2 md:-translate-y-1/2"
           />
         )}
         <Icon
+          data-icon-motion={item.motion}
           className={`h-4 w-4 shrink-0 ${
             active ? 'text-[var(--win-accent)]' : 'text-[var(--win-ink-2)]'
           }`}
@@ -119,9 +180,25 @@ export function Layout({
     : t(lang, 'refresh');
 
   return (
-    <div className="flex min-h-screen flex-col bg-[var(--win-mica)] text-[var(--win-ink)] md:flex-row">
+    <div
+      onPointerOver={handleIconPointerOver}
+      className="flex min-h-screen flex-col bg-[var(--win-mica)] text-[var(--win-ink)] md:flex-row"
+    >
       {/* Windows 11 NavigationView Rail */}
-      <aside className="flex w-full shrink-0 flex-col bg-[var(--win-mica)] md:sticky md:top-0 md:h-screen md:w-[228px]">
+      <aside
+        ref={asideRef}
+        data-nav-ready={navIndicator ? 'true' : undefined}
+        className="relative flex w-full shrink-0 flex-col bg-[var(--win-mica)] md:sticky md:top-0 md:h-screen md:w-[228px]"
+      >
+        {/* Gliding Argus/WinUI 3 active page indicator across primary & footer nav items */}
+        {navIndicator && (
+          <span
+            aria-hidden="true"
+            className={`win-nav-indicator hidden md:block ${navIndicator.moving ? 'is-moving' : ''}`}
+            style={{ transform: `translateY(${navIndicator.top}px)` }}
+          />
+        )}
+
         <div className="flex items-center justify-between px-4 pt-4 pb-3 md:block">
           <div className="flex items-center gap-2.5">
             <img
@@ -157,9 +234,13 @@ export function Layout({
 
         {/* Primary Navigation */}
         <nav className="flex gap-1 overflow-x-auto px-2.5 pb-2.5 md:flex-1 md:flex-col md:overflow-visible md:pb-0">
-          {mainNavItems.map((item) => renderNavButton(item, 'w-auto'))}
+          {mainNavItems.map((item) =>
+            renderNavButton(item, { extraClassName: 'w-auto', trackDesktopRef: true }),
+          )}
           {/* On narrow screens (< md), expose Settings and About in the horizontal nav */}
-          {footerNavItems.map((item) => renderNavButton(item, 'w-auto md:hidden'))}
+          {footerNavItems.map((item) =>
+            renderNavButton(item, { extraClassName: 'w-auto md:hidden' }),
+          )}
         </nav>
 
         {/* Bottom-left Sidebar Footer: Refresh, Settings, and About ONLY */}
@@ -173,6 +254,7 @@ export function Layout({
               className="win-nav-item flex w-full items-center gap-2.5 px-3 py-[7px] text-left text-[13px] font-normal disabled:opacity-70"
             >
               <RefreshCw
+                data-icon-motion="refresh"
                 className={`h-4 w-4 shrink-0 ${
                   isSpinning
                     ? 'animate-spin text-[var(--win-accent)]'
@@ -187,13 +269,20 @@ export function Layout({
               </span>
             </button>
           )}
-          {footerNavItems.map((item) => renderNavButton(item))}
+          {footerNavItems.map((item) =>
+            renderNavButton(item, { trackDesktopRef: true }),
+          )}
         </div>
       </aside>
 
       {/* Windows 11 Layered Page Surface */}
       <main className="min-w-0 flex-1 border-t border-[var(--win-stroke)] bg-[var(--win-surface)] px-5 py-6 sm:px-7 lg:px-8 md:mt-2 md:rounded-tl-lg md:border-l">
-        <div key={activePage} className="win-motion-page mx-auto max-w-[1160px] space-y-5">
+        <div
+          key={activePage}
+          className={`${
+            pageDir === 'down' ? 'win-motion-page-down' : 'win-motion-page'
+          } mx-auto max-w-[1160px] space-y-5`}
+        >
           {children}
         </div>
       </main>

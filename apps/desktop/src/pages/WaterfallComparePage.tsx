@@ -17,6 +17,7 @@ import {
   SourceBadge,
   bootTypeLabel,
 } from '../components/ui/Badges';
+import { SegmentedControl } from '../components/ui/SegmentedControl';
 import { t, type Lang, type TranslationKeys } from '../i18n';
 import type {
   AttributionPart,
@@ -122,35 +123,23 @@ export function WaterfallComparePage({
         </div>
 
         {/* WinUI 3 Mode Segmented Switch */}
-        <div className="win-segmented inline-flex">
-          <button
-            type="button"
-            onClick={() => onModeChange('single')}
-            className={`rounded-[4px] px-3 py-1.5 text-[12px] font-medium transition ${
-              mode === 'single'
-                ? 'win-segmented-active'
-                : 'text-[var(--win-ink-2)] hover:text-[var(--win-ink)]'
-            }`}
-          >
-            {t(lang, 'modeSingle')}
-          </button>
-          <button
-            type="button"
-            onClick={() => onModeChange('compare')}
-            className={`inline-flex items-center gap-1.5 rounded-[4px] px-3 py-1.5 text-[12px] font-medium transition ${
-              mode === 'compare'
-                ? 'win-segmented-active'
-                : 'text-[var(--win-ink-2)] hover:text-[var(--win-ink)]'
-            }`}
-          >
-            <GitCompareArrows className="h-3.5 w-3.5 text-[var(--win-accent)]" />
-            {t(lang, 'modeCompare')}
-          </button>
-        </div>
+        <SegmentedControl
+          ariaLabel={t(lang, 'waterfallTitle')}
+          value={mode}
+          onChange={onModeChange}
+          options={[
+            { value: 'single', label: t(lang, 'modeSingle') },
+            {
+              value: 'compare',
+              label: t(lang, 'modeCompare'),
+              icon: <GitCompareArrows className="h-3.5 w-3.5 text-[var(--win-accent)]" />,
+            },
+          ]}
+        />
       </header>
 
       {mode === 'single' ? (
-        <div className="space-y-5">
+        <div key="mode-single" className="win-motion-page space-y-5">
           {/* Boot Selector */}
           <section className="win-card flex flex-wrap items-center justify-between gap-3 p-3.5">
             <div className="flex flex-wrap items-center gap-2.5">
@@ -374,7 +363,7 @@ export function WaterfallComparePage({
         </div>
       ) : (
         /* A/B Compare Mode */
-        <div className="space-y-5">
+        <div key="mode-compare" className="win-motion-page space-y-5">
           <section className="win-card space-y-4 p-5">
             <div className="flex flex-wrap items-center gap-2">
               <button

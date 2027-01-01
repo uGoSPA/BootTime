@@ -110,7 +110,7 @@ export function PhaseWaterfallChart({ boot, phases, lang }: PhaseWaterfallChartP
                       width: `${Math.min(100 - leftPct, widthPct)}%`,
                       backgroundColor: PHASE_COLORS[entry.phase] ?? 'var(--win-accent)',
                     }}
-                    className={`absolute top-[3px] bottom-[3px] rounded-[2px] transition-all ${
+                    className={`win-chart-bar absolute top-[3px] bottom-[3px] rounded-[2px] ${
                       entry.is_firmware ? 'opacity-75' : ''
                     }`}
                     title={`${localizedLabel}: ${formatDuration(duration)}${

@@ -239,6 +239,8 @@ export function App() {
                   onLangChange: shell.handleLangChange,
                   theme: shell.theme,
                   onThemeChange: shell.setTheme,
+                  motion: shell.motion,
+                  onMotionChange: shell.setMotion,
                   accent: shell.accent,
                   onAccentChange: shell.setAccent,
                   systemAppearance: shell.systemAppearance,

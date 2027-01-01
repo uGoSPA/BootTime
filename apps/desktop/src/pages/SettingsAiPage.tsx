@@ -20,6 +20,8 @@ import {
   Upload,
   Wrench,
 } from 'lucide-react';
+import { CollapsibleSection } from '../components/ui/CollapsibleSection';
+import { SegmentedControl } from '../components/ui/SegmentedControl';
 import {
   MAX_HISTORY_IMPORT_BYTES,
   type LastImportRecord,
@@ -42,6 +44,7 @@ import {
   type AccentPreference,
 } from '../utils/accent';
 import { formatBytes, formatDateTime } from '../utils/format';
+import type { MotionPreference } from '../utils/motion';
 import type { ThemePreference } from '../utils/theme';
 
 export interface SettingsBackgroundSection {
@@ -69,6 +72,8 @@ export interface SettingsAppearanceSection {
   onLangChange: (lang: Lang) => void;
   theme: ThemePreference;
   onThemeChange: (theme: ThemePreference) => void;
+  motion?: MotionPreference;
+  onMotionChange?: (motion: MotionPreference) => void;
   accent?: AccentPreference;
   onAccentChange?: (accent: AccentPreference) => void;
   systemAppearance?: SystemAppearance | null;
@@ -160,6 +165,8 @@ export function SettingsAiPage({
     onLangChange,
     theme,
     onThemeChange,
+    motion = 'system',
+    onMotionChange,
     accent = DEFAULT_ACCENT,
     onAccentChange,
     systemAppearance = null,
@@ -223,50 +230,50 @@ export function SettingsAiPage({
               <span className="mb-1.5 block text-[11.5px] font-medium text-[var(--win-ink-2)]">
                 {t(lang, 'prefLanguage')}
               </span>
-              <div className="win-segmented inline-flex text-[12px]">
-                {SUPPORTED_LOCALES.map((meta) => (
-                  <button
-                    key={meta.id}
-                    type="button"
-                    onClick={() => onLangChange(meta.id)}
-                    className={`rounded-[4px] px-3.5 py-1.5 font-medium transition ${
-                      lang === meta.id
-                        ? 'win-segmented-active'
-                        : 'text-[var(--win-ink-2)] hover:text-[var(--win-ink)]'
-                    }`}
-                  >
-                    {meta.nativeName}
-                  </button>
-                ))}
-              </div>
+              <SegmentedControl
+                ariaLabel={t(lang, 'prefLanguage')}
+                value={lang}
+                onChange={onLangChange}
+                options={SUPPORTED_LOCALES.map((meta) => ({
+                  value: meta.id,
+                  label: meta.nativeName,
+                }))}
+              />
             </div>
 
             <div>
               <span className="mb-1.5 block text-[11.5px] font-medium text-[var(--win-ink-2)]">
                 {t(lang, 'prefTheme')}
               </span>
-              <div className="win-segmented inline-flex text-[12px]">
-                {(
-                  [
-                    ['system', t(lang, 'themeSystem')],
-                    ['light', t(lang, 'themeLight')],
-                    ['dark', t(lang, 'themeDark')],
-                  ] as const
-                ).map(([value, label]) => (
-                  <button
-                    key={value}
-                    type="button"
-                    onClick={() => onThemeChange(value)}
-                    className={`rounded-[4px] px-3.5 py-1.5 font-medium transition ${
-                      theme === value
-                        ? 'win-segmented-active'
-                        : 'text-[var(--win-ink-2)] hover:text-[var(--win-ink)]'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
+              <SegmentedControl
+                ariaLabel={t(lang, 'prefTheme')}
+                value={theme}
+                onChange={onThemeChange}
+                options={[
+                  { value: 'system', label: t(lang, 'themeSystem') },
+                  { value: 'light', label: t(lang, 'themeLight') },
+                  { value: 'dark', label: t(lang, 'themeDark') },
+                ]}
+              />
+            </div>
+
+            <div>
+              <span className="mb-1.5 block text-[11.5px] font-medium text-[var(--win-ink-2)]">
+                {t(lang, 'prefMotion')}
+              </span>
+              <SegmentedControl
+                ariaLabel={t(lang, 'prefMotion')}
+                value={motion}
+                onChange={(next) => onMotionChange?.(next)}
+                options={[
+                  { value: 'system', label: t(lang, 'motionSystem') },
+                  { value: 'on', label: t(lang, 'motionOn') },
+                  { value: 'off', label: t(lang, 'motionOff') },
+                ]}
+              />
+              <p className="mt-1.5 text-[11px] leading-relaxed text-[var(--win-ink-3)]">
+                {t(lang, 'prefMotionHint')}
+              </p>
             </div>
 
             <div>
@@ -540,8 +547,8 @@ export function SettingsAiPage({
               </div>
             </div>
 
-            {/* Child Rows connected with vertical rail (hidden when parent startup check is disabled, #18) */}
-            {backgroundSettings.startup_task_enabled && (
+            {/* Child Rows connected with vertical rail (smoothly expands/collapses when parent toggles, #18, #10) */}
+            <CollapsibleSection open={backgroundSettings.startup_task_enabled}>
               <div
                 data-bg-child-settings="true"
                 className="ml-5 space-y-3 border-l-2 border-[var(--win-stroke-strong)] pt-3 pl-5"
@@ -640,7 +647,7 @@ export function SettingsAiPage({
                   </div>
                 </div>
               </div>
-            )}
+            </CollapsibleSection>
           </div>
 
           {/* Windows Integration Footer */}
@@ -836,7 +843,7 @@ export function SettingsAiPage({
                   {importingHistory ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--win-accent)]" />
                   ) : (
-                    <Upload className="h-3.5 w-3.5" />
+                    <Upload data-icon-motion="upload" className="h-3.5 w-3.5" />
                   )}
                   {importingHistory ? t(lang, 'dbImporting') : t(lang, 'dbImportBtn')}
                 </button>
@@ -866,7 +873,7 @@ export function SettingsAiPage({
               {exportingHistory ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--win-accent)]" />
               ) : (
-                <Download className="h-3.5 w-3.5" />
+                <Download data-icon-motion="download" className="h-3.5 w-3.5" />
               )}
               {exportingHistory ? t(lang, 'dbExporting') : t(lang, 'dbExportBtn')}
             </button>
@@ -1183,19 +1190,9 @@ function FluentSwitch({
       aria-label={label}
       disabled={disabled}
       onClick={() => onChange(!checked)}
-      className={`relative inline-flex h-[22px] w-[42px] shrink-0 items-center rounded-full border transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--win-accent)] disabled:cursor-not-allowed disabled:opacity-45 ${
-        checked
-          ? 'border-[var(--win-accent)] bg-[var(--win-accent)]'
-          : 'border-[var(--win-stroke-strong)] bg-[var(--win-control)]'
-      }`}
+      className="win-switch"
     >
-      <span
-        className={`inline-block h-[14px] w-[14px] rounded-full transition-transform ${
-          checked
-            ? 'translate-x-[22px] bg-[var(--win-on-accent)]'
-            : 'translate-x-[3px] bg-[var(--win-ink-2)]'
-        }`}
-      />
+      <span className="win-switch-thumb" />
     </button>
   );
 }

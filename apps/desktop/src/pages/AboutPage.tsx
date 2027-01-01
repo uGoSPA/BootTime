@@ -141,7 +141,7 @@ export function AboutPage({
             >
               <GitBranch className="h-3.5 w-3.5 text-[var(--win-accent)]" />
               {t(lang, 'aboutRepoBtn')}
-              <ExternalLink className="h-3 w-3 text-[var(--win-ink-3)]" />
+              <ExternalLink data-icon-motion="external" className="h-3 w-3 text-[var(--win-ink-3)]" />
             </a>
             <a
               href={RELEASES_URL}
@@ -151,7 +151,7 @@ export function AboutPage({
               className="win-control inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium no-underline"
             >
               {t(lang, 'aboutReleasesBtn')}
-              <ExternalLink className="h-3 w-3 text-[var(--win-ink-3)]" />
+              <ExternalLink data-icon-motion="external" className="h-3 w-3 text-[var(--win-ink-3)]" />
             </a>
             <a
               href={ISSUES_URL}
@@ -161,7 +161,7 @@ export function AboutPage({
               className="win-control inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium no-underline"
             >
               {t(lang, 'aboutIssuesBtn')}
-              <ExternalLink className="h-3 w-3 text-[var(--win-ink-3)]" />
+              <ExternalLink data-icon-motion="external" className="h-3 w-3 text-[var(--win-ink-3)]" />
             </a>
           </div>
         </div>
@@ -255,7 +255,7 @@ export function AboutPage({
                 {applyingUpdate ? (
                   <RefreshCw className="h-3.5 w-3.5 animate-spin" />
                 ) : (
-                  <Download className="h-3.5 w-3.5" />
+                  <Download data-icon-motion="download" className="h-3.5 w-3.5" />
                 )}
                 {applyingUpdate ? t(lang, 'updateApplyingBtn') : t(lang, 'updateNowBtn')}
               </button>
@@ -268,7 +268,10 @@ export function AboutPage({
                 incomingRelease ? 'win-control' : 'win-btn-accent'
               } inline-flex items-center gap-1.5 px-3.5 py-1.5 text-[12px] font-medium disabled:cursor-not-allowed disabled:opacity-55`}
             >
-              <RefreshCw className={`h-3.5 w-3.5 ${checkingUpdate ? 'animate-spin' : ''}`} />
+              <RefreshCw
+                data-icon-motion="refresh"
+                className={`h-3.5 w-3.5 ${checkingUpdate ? 'animate-spin' : ''}`}
+              />
               {checkingUpdate ? t(lang, 'updateCheckingBtn') : t(lang, 'updateCheckBtn')}
             </button>
           </div>
@@ -324,7 +327,7 @@ export function AboutPage({
           })}
         </div>
 
-        <div className="win-card-subtle mt-3.5 p-4">
+        <div key={selectedTab} className="win-card-subtle win-motion-page mt-3.5 p-4">
           {activeIncoming && incomingRelease ? (
             <div>
               <div className="mb-2.5 flex flex-wrap items-center gap-2 text-[12px]">

@@ -16,6 +16,7 @@ import {
   type NavEntry,
   type NavHistoryState,
 } from '../utils/navigation';
+import { applyMotion, getInitialMotion, type MotionPreference } from '../utils/motion';
 import { applyTheme, getInitialTheme, resolveDarkMode, type ThemePreference } from '../utils/theme';
 import { closeMainWindow, minimizeMainWindow } from '../utils/windowControl';
 
@@ -40,6 +41,7 @@ export function useAppShell(
   const [activePage, setActivePage] = useState<NavPage>('overview');
   const [lang, setLang] = useState<Lang>(() => detectInitialLang());
   const [theme, setTheme] = useState<ThemePreference>(() => getInitialTheme());
+  const [motion, setMotion] = useState<MotionPreference>(() => getInitialMotion());
   const [accent, setAccent] = useState<AccentPreference>(() => getInitialAccent());
   const [systemAppearance, setSystemAppearance] = useState<SystemAppearance | null>(null);
 
@@ -163,6 +165,16 @@ export function useAppShell(
     media.addEventListener?.('change', handler);
     return () => media.removeEventListener?.('change', handler);
   }, [theme, accent, systemAppearance]);
+
+  // Interface animation preference + OS reduced-motion listener (#10)
+  useEffect(() => {
+    applyMotion(motion);
+    if (motion !== 'system' || typeof window === 'undefined' || !window.matchMedia) return;
+    const media = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const handler = () => applyMotion('system', false);
+    media.addEventListener?.('change', handler);
+    return () => media.removeEventListener?.('change', handler);
+  }, [motion]);
 
   // Disable default browser/WebView2 right-click context menu outside editable inputs (#12)
   useEffect(() => {
@@ -299,6 +311,8 @@ export function useAppShell(
     handleLangChange,
     theme,
     setTheme,
+    motion,
+    setMotion,
     accent,
     setAccent,
     systemAppearance,

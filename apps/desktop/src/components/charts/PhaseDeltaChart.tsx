@@ -35,7 +35,7 @@ export function PhaseDeltaChart({ deltas, lang }: PhaseDeltaChartProps) {
           return (
             <div
               key={d.phase}
-              className={`grid grid-cols-[170px_1fr_140px] items-center gap-3 px-3 py-2 text-[12px] sm:grid-cols-[195px_1fr_240px] ${
+              className={`win-row-hover grid grid-cols-[170px_1fr_140px] items-center gap-3 px-3 py-2 text-[12px] sm:grid-cols-[195px_1fr_240px] ${
                 isSummary ? 'bg-[var(--win-layer-subtle)] font-medium' : ''
               }`}
             >
@@ -50,7 +50,7 @@ export function PhaseDeltaChart({ deltas, lang }: PhaseDeltaChartProps) {
                       right: '50%',
                       width: `${Math.max(1, barPct)}%`,
                     }}
-                    className="absolute top-[3px] bottom-[3px] rounded-l-[2px] bg-[var(--win-success)]"
+                    className="win-chart-bar absolute top-[3px] bottom-[3px] rounded-l-[2px] bg-[var(--win-success)]"
                     title={`${label}: ${formatSignedDuration(d.delta_ms)} (${formatSignedPct(d.delta_pct)})`}
                   />
                 )}
@@ -60,7 +60,7 @@ export function PhaseDeltaChart({ deltas, lang }: PhaseDeltaChartProps) {
                       left: '50%',
                       width: `${Math.max(1, barPct)}%`,
                     }}
-                    className="absolute top-[3px] bottom-[3px] rounded-r-[2px] bg-[var(--win-danger)]"
+                    className="win-chart-bar absolute top-[3px] bottom-[3px] rounded-r-[2px] bg-[var(--win-danger)]"
                     title={`${label}: ${formatSignedDuration(d.delta_ms)} (${formatSignedPct(d.delta_pct)})`}
                   />
                 )}

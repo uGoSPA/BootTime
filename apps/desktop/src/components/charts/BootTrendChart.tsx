@@ -373,7 +373,7 @@ export function BootTrendChart({
                     height={plotH}
                     rx="4"
                     fill="var(--win-hover-strong)"
-                    className="pointer-events-none"
+                    className="win-chart-hover-highlight pointer-events-none"
                   />
                   <line
                     x1={cx}
@@ -383,7 +383,7 @@ export function BootTrendChart({
                     stroke="var(--win-stroke-strong)"
                     strokeWidth="1"
                     strokeDasharray="2 2"
-                    className="pointer-events-none"
+                    className="win-chart-hover-highlight pointer-events-none"
                   />
                 </>
               )}
@@ -397,6 +397,8 @@ export function BootTrendChart({
                   height={bar.mainH}
                   rx={barRx}
                   fill={isHovered ? 'var(--win-chart-main-hover)' : 'var(--win-chart-main)'}
+                  className="win-chart-svg-bar win-chart-svg-bar-enter"
+                  style={{ animationDelay: `${Math.min(idx * 14, 180)}ms` }}
                 />
               )}
 
@@ -410,6 +412,8 @@ export function BootTrendChart({
                     height={bar.postH}
                     rx={barRx}
                     fill={isHovered ? 'var(--win-chart-post-hover)' : 'var(--win-chart-post)'}
+                    className="win-chart-svg-bar win-chart-svg-bar-enter"
+                    style={{ animationDelay: `${Math.min(idx * 14 + 25, 205)}ms` }}
                   />
                   <rect
                     x={x}
@@ -418,7 +422,8 @@ export function BootTrendChart({
                     height={bar.postH}
                     rx={barRx}
                     fill="url(#bt-post-boot-hatch)"
-                    className="pointer-events-none"
+                    className="win-chart-svg-bar win-chart-svg-bar-enter pointer-events-none"
+                    style={{ animationDelay: `${Math.min(idx * 14 + 25, 205)}ms` }}
                   />
                 </>
               )}
@@ -535,7 +540,7 @@ export function BootTrendChart({
           ref={tooltipRef}
           data-floating-tooltip="boot"
           style={{ left: tooltipPos.left, top: tooltipPos.top }}
-          className="pointer-events-none absolute z-20 w-[272px] rounded-lg border border-[var(--win-stroke-strong)] bg-[var(--win-flyout)] p-3 text-[12px] shadow-md backdrop-blur"
+          className="win-motion-tooltip pointer-events-none absolute z-20 w-[272px] rounded-lg border border-[var(--win-stroke-strong)] bg-[var(--win-flyout)] p-3 text-[12px] shadow-md backdrop-blur"
         >
           <div className="mb-1.5 flex items-center justify-between gap-2">
             <span className="font-semibold text-[var(--win-ink)]">
@@ -613,7 +618,7 @@ export function BootTrendChart({
           ref={tooltipRef}
           data-floating-tooltip="baseline"
           style={{ left: tooltipPos.left, top: tooltipPos.top }}
-          className="pointer-events-none absolute z-20 w-64 rounded-lg border border-[var(--win-warning-stroke)] bg-[var(--win-flyout)] p-3 text-[12px] shadow-md backdrop-blur"
+          className="win-motion-tooltip pointer-events-none absolute z-20 w-64 rounded-lg border border-[var(--win-warning-stroke)] bg-[var(--win-flyout)] p-3 text-[12px] shadow-md backdrop-blur"
         >
           <div className="mb-1 flex items-center justify-between">
             <span className="font-semibold text-[var(--win-warning)]">

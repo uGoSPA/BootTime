@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { BootTrendChart } from '../components/charts/BootTrendChart';
 import { BootTypeBadge, SlowdownKindBadge } from '../components/ui/Badges';
+import { SegmentedControl } from '../components/ui/SegmentedControl';
 import { t, type Lang } from '../i18n';
 import type {
   BootOverviewDto,
@@ -178,28 +179,17 @@ export function OverviewPage({
               {t(lang, 'trendSubtitle')}
             </p>
           </div>
-          <div className="win-segmented inline-flex text-[12px]">
-            {(
-              [
-                ['7', t(lang, 'trendWindow7')],
-                ['12', t(lang, 'trendWindow12')],
-                ['all', t(lang, 'trendWindowAll')],
-              ] as const
-            ).map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => setTrendWindow(key)}
-                className={`rounded-[4px] px-2.5 py-1 font-medium transition ${
-                  trendWindow === key
-                    ? 'win-segmented-active'
-                    : 'text-[var(--win-ink-2)] hover:text-[var(--win-ink)]'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          <SegmentedControl
+            ariaLabel={t(lang, 'trendTitle')}
+            size="sm"
+            value={trendWindow}
+            onChange={setTrendWindow}
+            options={[
+              { value: '7', label: t(lang, 'trendWindow7') },
+              { value: '12', label: t(lang, 'trendWindow12') },
+              { value: 'all', label: t(lang, 'trendWindowAll') },
+            ]}
+          />
         </div>
 
         <BootTrendChart
@@ -236,7 +226,7 @@ export function OverviewPage({
                   </span>
                   <span className="inline-flex items-center gap-0.5 font-medium text-[var(--win-accent)] group-hover:underline">
                     {t(lang, 'baselineCompareBtn')}
-                    <ArrowRight className="h-3 w-3" />
+                    <ArrowRight data-icon-motion="arrow-right" className="h-3 w-3" />
                   </span>
                 </button>
               ))}

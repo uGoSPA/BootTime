@@ -66,12 +66,15 @@
   --win-chart-degraded: #c42b1c;
   --win-chart-grid: rgba(0, 0, 0, 0.065);
 
-  /* WinUI 3 / Fluent 2 motion tokens */
-  --motion-fast: 120ms;
-  --motion-normal: 180ms;
-  --motion-slow: 260ms;
+  /* WinUI 3 / Fluent 2 / Argus motion tokens */
+  --motion-micro: 83ms;
+  --motion-fast: 140ms;
+  --motion-normal: 220ms;
+  --motion-move: 250ms;
+  --motion-slow: 280ms;
   --ease-fluent-decelerate: cubic-bezier(0.1, 0.9, 0.2, 1);
   --ease-fluent-accelerate: cubic-bezier(0.7, 0, 1, 0.5);
+  --ease-fluent-move: cubic-bezier(0.33, 0, 0.1, 1);
   --ease-fluent-standard: cubic-bezier(0.2, 0, 0, 1);
 }
 
@@ -196,7 +199,11 @@
   border: 1px solid var(--win-control-stroke);
   border-bottom-color: var(--win-control-stroke-bottom);
   border-radius: 5px;
-  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+  transition:
+    background-color var(--motion-micro) linear,
+    border-color var(--motion-micro) linear,
+    color var(--motion-micro) linear,
+    transform var(--motion-micro) var(--ease-fluent-decelerate);
 }
 
 .dark .win-control {
@@ -210,6 +217,7 @@
 
 .win-control:active:not(:disabled) {
   background-color: var(--win-control-active);
+  transform: scale(0.985);
 }
 
 .win-control:focus-visible {
@@ -222,7 +230,10 @@
   color: var(--win-on-accent);
   border: 1px solid transparent;
   border-radius: 5px;
-  transition: background-color 120ms ease, opacity 120ms ease;
+  transition:
+    background-color var(--motion-micro) linear,
+    opacity var(--motion-micro) linear,
+    transform var(--motion-micro) var(--ease-fluent-decelerate);
 }
 
 .win-btn-accent:hover:not(:disabled) {
@@ -231,6 +242,7 @@
 
 .win-btn-accent:active:not(:disabled) {
   background-color: var(--win-accent-press);
+  transform: scale(0.985);
 }
 
 .win-btn-accent:focus-visible {
@@ -245,21 +257,65 @@
   border-bottom-color: var(--win-stroke-strong);
   border-radius: 5px;
   outline: none;
-  transition: border-color 120ms ease, background-color 120ms ease;
+  transition:
+    border-color var(--motion-fast) var(--ease-fluent-standard),
+    background-color var(--motion-fast) var(--ease-fluent-standard),
+    box-shadow var(--motion-fast) var(--ease-fluent-standard);
 }
 
 .win-input:focus {
   border-color: var(--win-accent);
-  border-bottom-width: 2px;
+  box-shadow: inset 0 -1px 0 var(--win-accent);
 }
 
+/* Argus / WinUI 3 segmented control with sliding raised pill */
 .win-segmented {
+  position: relative;
+  align-items: center;
+  gap: 2px;
   background-color: var(--win-layer-subtle);
   border: 1px solid var(--win-stroke);
   border-radius: 6px;
   padding: 2px;
 }
 
+.win-segmented-pill {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 0;
+  border-radius: 4px;
+  background-color: var(--win-card);
+  border: 1px solid var(--win-stroke);
+  box-shadow: 0 1px 1.5px rgba(0, 0, 0, 0.05);
+  pointer-events: none;
+  will-change: transform, width;
+}
+
+.dark .win-segmented-pill {
+  background-color: rgba(255, 255, 255, 0.11);
+  border-color: rgba(255, 255, 255, 0.08);
+  box-shadow: none;
+}
+
+.win-segmented-pill.is-moving {
+  transition:
+    transform var(--motion-move) var(--ease-fluent-move),
+    width var(--motion-move) var(--ease-fluent-move);
+}
+
+.win-segmented-option {
+  transition:
+    color var(--motion-micro) linear,
+    background-color var(--motion-micro) linear;
+}
+
+.win-segmented-option:not(.is-active):hover {
+  background-color: var(--win-hover);
+}
+
+/* Pre-measurement / SSR fallback so first paint has zero flash */
+.win-segmented:not([data-ready]) .win-segmented-option.is-active,
 .win-segmented-active {
   background-color: var(--win-card);
   color: var(--win-ink);
@@ -267,16 +323,100 @@
   box-shadow: 0 1px 1.5px rgba(0, 0, 0, 0.05);
 }
 
+.dark .win-segmented:not([data-ready]) .win-segmented-option.is-active,
 .dark .win-segmented-active {
   background-color: rgba(255, 255, 255, 0.11);
   border-color: rgba(255, 255, 255, 0.08);
   box-shadow: none;
 }
 
+/* Authentic WinUI 3 / Argus ToggleSwitch with thumb hover-grow & press-stretch */
+.win-switch {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  width: 40px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--win-stroke-strong);
+  border-radius: 9999px;
+  background-color: var(--win-control);
+  transition:
+    background-color var(--motion-micro) linear,
+    border-color var(--motion-micro) linear;
+}
+
+.win-switch:hover:not(:disabled) {
+  background-color: var(--win-hover);
+}
+
+.win-switch:focus-visible {
+  outline: 2px solid var(--win-accent);
+  outline-offset: 2px;
+}
+
+.win-switch:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.win-switch-thumb {
+  position: absolute;
+  top: 50%;
+  left: 3px;
+  width: 12px;
+  height: 12px;
+  margin-top: -6px;
+  border-radius: 9999px;
+  background-color: var(--win-ink-2);
+  pointer-events: none;
+  transition:
+    transform 167ms var(--ease-fluent-move),
+    width var(--motion-micro) linear,
+    height var(--motion-micro) linear,
+    margin var(--motion-micro) linear,
+    background-color var(--motion-micro) linear;
+}
+
+.win-switch:hover:not(:disabled) .win-switch-thumb {
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -1px;
+}
+
+.win-switch:active:not(:disabled) .win-switch-thumb {
+  width: 17px;
+  height: 14px;
+  margin: -7px 0 0 -1px;
+}
+
+.win-switch[aria-checked='true'] {
+  border-color: var(--win-accent);
+  background-color: var(--win-accent);
+}
+
+.win-switch[aria-checked='true']:hover:not(:disabled) {
+  background-color: var(--win-accent-hover);
+}
+
+.win-switch[aria-checked='true'] .win-switch-thumb {
+  background-color: var(--win-on-accent);
+  transform: translateX(20px);
+}
+
+.win-switch[aria-checked='true']:active:not(:disabled) .win-switch-thumb {
+  margin-left: -4px;
+}
+
 .win-table-head {
   background-color: var(--win-layer-subtle);
   color: var(--win-ink-2);
   border-bottom: 1px solid var(--win-stroke);
+}
+
+.win-row-hover {
+  transition: background-color var(--motion-micro) linear;
 }
 
 .win-row-hover:hover {
@@ -287,12 +427,18 @@
   position: relative;
   border-radius: 5px;
   color: var(--win-ink-2);
-  transition: background-color 120ms ease, color 120ms ease;
+  transition:
+    background-color var(--motion-micro) linear,
+    color var(--motion-micro) linear;
 }
 
 .win-nav-item:hover {
   background-color: var(--win-hover);
   color: var(--win-ink);
+}
+
+.win-nav-item:active {
+  background-color: var(--win-hover-strong);
 }
 
 .win-nav-item:focus-visible {
@@ -303,6 +449,29 @@
 .win-nav-active {
   background-color: var(--win-hover-strong);
   color: var(--win-ink);
+}
+
+/* Gliding WinUI 3 / Argus vertical navigation selection indicator */
+.win-nav-indicator {
+  position: absolute;
+  left: 12px;
+  top: 0;
+  width: 3px;
+  height: 16px;
+  border-radius: 9999px;
+  background-color: var(--win-accent);
+  pointer-events: none;
+  z-index: 2;
+  will-change: transform;
+}
+
+.win-nav-indicator.is-moving {
+  transition: transform var(--motion-move) var(--ease-fluent-move);
+}
+
+/* Hide per-button static fallback indicator once the gliding rail indicator is measured */
+aside[data-nav-ready='true'] .win-nav-indicator-fallback {
+  opacity: 0;
 }
 
 /* Slim Windows 11 scrollbars */
@@ -324,7 +493,7 @@
   background-color: rgba(128, 128, 128, 0.45);
 }
 
-/* Shared Fluent motion primitives (foundation for #10) */
+/* Shared Fluent / Argus motion primitives (#10) */
 @keyframes win-fade-in {
   from {
     opacity: 0;
@@ -337,7 +506,18 @@
 @keyframes win-page-enter {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes win-page-enter-down {
+  from {
+    opacity: 0;
+    transform: translateY(-10px);
   }
   to {
     opacity: 1;
@@ -359,7 +539,7 @@
 @keyframes win-toast-enter {
   from {
     opacity: 0;
-    transform: translateY(8px) scale(0.98);
+    transform: translateY(8px) scale(0.97);
   }
   to {
     opacity: 1;
@@ -367,8 +547,46 @@
   }
 }
 
+@keyframes win-tooltip-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes win-chart-rise {
+  from {
+    opacity: 0.25;
+    transform: scaleY(0.12);
+  }
+  to {
+    opacity: 1;
+    transform: scaleY(1);
+  }
+}
+
+@keyframes win-highlight-pulse {
+  0% {
+    box-shadow: inset 3px 0 0 var(--win-accent), 0 0 0 0 var(--win-accent-stroke);
+  }
+  40% {
+    box-shadow: inset 4px 0 0 var(--win-accent), inset 0 0 0 1px var(--win-accent);
+  }
+  100% {
+    box-shadow: inset 3px 0 0 var(--win-accent), inset 0 0 0 1px var(--win-accent-stroke);
+  }
+}
+
 .win-motion-page {
   animation: win-page-enter var(--motion-normal) var(--ease-fluent-decelerate) both;
+}
+
+.win-motion-page-down {
+  animation: win-page-enter-down var(--motion-normal) var(--ease-fluent-decelerate) both;
 }
 
 .win-motion-backdrop {
@@ -383,18 +601,98 @@
   animation: win-toast-enter var(--motion-normal) var(--ease-fluent-decelerate) both;
 }
 
+.win-motion-tooltip {
+  animation: win-tooltip-enter var(--motion-fast) var(--ease-fluent-decelerate) both;
+}
+
+.win-highlight-pulse {
+  animation: win-highlight-pulse 900ms var(--ease-fluent-decelerate) 1 both;
+}
+
+/* Smooth dependent-settings disclosure collapse */
+.win-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transform: translateY(-4px);
+  transition:
+    grid-template-rows var(--motion-normal) var(--ease-fluent-move),
+    opacity 180ms var(--ease-fluent-decelerate),
+    transform var(--motion-normal) var(--ease-fluent-decelerate);
+}
+
+.win-collapse.is-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.win-collapse-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+
+/* Smooth chart geometry & hover transitions */
+.win-chart-bar {
+  transition:
+    left var(--motion-slow) var(--ease-fluent-move),
+    width var(--motion-slow) var(--ease-fluent-move),
+    opacity var(--motion-fast) linear;
+}
+
+.win-chart-svg-bar {
+  transition:
+    y var(--motion-slow) var(--ease-fluent-move),
+    height var(--motion-slow) var(--ease-fluent-move),
+    x var(--motion-slow) var(--ease-fluent-move),
+    width var(--motion-slow) var(--ease-fluent-move),
+    fill var(--motion-micro) linear;
+  transform-box: fill-box;
+  transform-origin: center bottom;
+}
+
+.win-chart-svg-bar-enter {
+  animation: win-chart-rise 300ms var(--ease-fluent-decelerate) both;
+}
+
+.win-chart-hover-highlight {
+  animation: win-fade-in var(--motion-micro) linear both;
+}
+
+/* Global reduced-motion guard: OS preference (when not explicitly overridden) + in-app Off toggle */
+:root[data-motion='reduced'] *,
+:root[data-motion='reduced'] *::before,
+:root[data-motion='reduced'] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .win-motion-page,
-  .win-motion-backdrop,
-  .win-motion-dialog,
-  .win-motion-toast {
+  :root:not([data-motion='active']) .win-motion-page,
+  :root:not([data-motion='active']) .win-motion-page-down,
+  :root:not([data-motion='active']) .win-motion-backdrop,
+  :root:not([data-motion='active']) .win-motion-dialog,
+  :root:not([data-motion='active']) .win-motion-toast,
+  :root:not([data-motion='active']) .win-motion-tooltip,
+  :root:not([data-motion='active']) .win-highlight-pulse,
+  :root:not([data-motion='active']) .win-chart-svg-bar-enter,
+  :root:not([data-motion='active']) .win-chart-hover-highlight {
     animation: none !important;
   }
 
-  .win-control,
-  .win-btn-accent,
-  .win-input,
-  .win-nav-item {
+  :root:not([data-motion='active']) .win-control,
+  :root:not([data-motion='active']) .win-btn-accent,
+  :root:not([data-motion='active']) .win-input,
+  :root:not([data-motion='active']) .win-nav-item,
+  :root:not([data-motion='active']) .win-nav-indicator,
+  :root:not([data-motion='active']) .win-segmented-pill,
+  :root:not([data-motion='active']) .win-switch,
+  :root:not([data-motion='active']) .win-switch-thumb,
+  :root:not([data-motion='active']) .win-collapse,
+  :root:not([data-motion='active']) .win-chart-bar,
+  :root:not([data-motion='active']) .win-chart-svg-bar {
     transition-duration: 0.01ms !important;
   }
 }
