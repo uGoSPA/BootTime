@@ -2,7 +2,8 @@ use std::time::Duration as StdDuration;
 
 use boottime_app::{
     build_mcp_config, export_logs_to_dir, reveal_exported_file, should_auto_elevate, AppError,
-    AppPaths, BootTimeApp, PostRunConfig, PostRunMode, SyncPolicy,
+    AppPaths, BootTimeApp, ConflictPolicy, PostRunConfig, PostRunMode, SyncPolicy,
+    LATEST_ARCHIVE_FORMAT_VERSION,
 };
 use boottime_core::{
     AclState, AclStatus, AppIntegrationHost, BootEventRead, BootPhaseBreakdown, BootRecord,
@@ -669,7 +670,13 @@ fn export_history_and_logs_write_valid_files_and_avoid_overwrite() {
     let content = std::fs::read_to_string(&first.path).unwrap();
     assert_eq!(content.len(), first.bytes);
     let parsed: serde_json::Value = serde_json::from_str(&content).unwrap();
+    assert_eq!(
+        parsed["format_version"].as_u64(),
+        Some(u64::from(LATEST_ARCHIVE_FORMAT_VERSION))
+    );
     assert_eq!(parsed["boots"].as_array().unwrap().len(), 2);
+    assert!(parsed["attributions_by_boot"].is_object());
+    assert!(parsed["startup_snapshots"].is_array());
 
     let second = app
         .export_history_to_dir(
@@ -1009,4 +1016,104 @@ fn should_auto_elevate_respects_flags_and_elevation_state() {
         false,
         &["--unregister-app".to_string()]
     ));
+}
+
+#[test]
+fn export_plan_and_apply_history_import_round_trip_across_apps() {
+    let (host1, b1, b2) = make_host();
+    let app1 = BootTimeApp::in_memory(host1).unwrap();
+    // Toggle a startup item so app1 holds boots, slowdowns, attributions, baselines, and 2 snapshots.
+    let toggle = app1
+        .toggle_startup_item("run:chatapp", false, Some("disable for test".into()))
+        .unwrap();
+
+    let dir = std::env::temp_dir().join(format!(
+        "boottime-app-import-test-{}-{}",
+        std::process::id(),
+        Utc::now().timestamp_nanos_opt().unwrap_or(0)
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+
+    let exported = app1
+        .export_history_to_dir(
+            SyncPolicy::SyncBeforeRead,
+            &dir,
+            "boottime-history-roundtrip",
+        )
+        .unwrap();
+    assert_eq!(exported.boot_count, 2);
+
+    // Prepare app2 with one modified conflicting copy of b1 and one local-only boot b3.
+    let mut b1_local = b1.clone();
+    b1_local.phases.main_path_ms = 99_999;
+    let b3_local = make_boot(
+        Utc.with_ymd_and_hms(2026, 12, 22, 8, 0, 0).unwrap(),
+        BootType::Cold,
+        15_000,
+        7_000,
+    );
+    let host2 = InMemoryHost::new()
+        .with_boot_events(BootEventRead::ok(vec![b1_local.clone(), b3_local.clone()]));
+    let app2 = BootTimeApp::in_memory(host2).unwrap();
+    app2.sync_telemetry(10).unwrap();
+
+    let export_path = std::path::Path::new(&exported.path);
+    let plan = app2.plan_history_import_file(export_path).unwrap();
+    assert_eq!(plan.archive_format_version, LATEST_ARCHIVE_FORMAT_VERSION);
+    assert_eq!(plan.new_boots, 1);
+    assert_eq!(plan.conflicting_boot_ids, vec![b1.boot_id.clone()]);
+    assert_eq!(plan.new_baselines, 1);
+    assert_eq!(plan.new_snapshots, 2);
+    assert!(plan.has_conflicts());
+
+    // KeepLocal inserts b2, baseline, and snapshots while leaving b1_local and b3_local intact.
+    let keep = app2
+        .apply_history_import_file(export_path, ConflictPolicy::KeepLocal)
+        .unwrap();
+    assert_eq!(keep.boots_inserted, 1);
+    assert_eq!(keep.boots_skipped, 1);
+    assert_eq!(keep.baselines_inserted, 1);
+    assert_eq!(keep.snapshots_inserted, 2);
+
+    let b1_after_keep = app2
+        .get_boot_detail(Some(&b1.boot_id), SyncPolicy::CacheFirst)
+        .unwrap();
+    assert_eq!(b1_after_keep.boot.phases.main_path_ms, 99_999);
+    let b2_after_keep = app2
+        .get_boot_detail(Some(&b2.boot_id), SyncPolicy::CacheFirst)
+        .unwrap();
+    assert_eq!(b2_after_keep.boot.boot_id, b2.boot_id);
+    assert_eq!(
+        app2.list_change_history(Some(10)).unwrap()[0].id,
+        toggle.baseline.id
+    );
+
+    // OverwriteWithImported replaces b1_local with app1's b1 and keeps b3_local untouched.
+    let overwrite = app2
+        .apply_history_import_file(export_path, ConflictPolicy::OverwriteWithImported)
+        .unwrap();
+    assert_eq!(overwrite.boots_overwritten, 1);
+    assert_eq!(overwrite.boots_skipped, 1);
+    assert_eq!(
+        app2.get_boot_detail(Some(&b1.boot_id), SyncPolicy::CacheFirst)
+            .unwrap()
+            .boot
+            .phases
+            .main_path_ms,
+        b1.phases.main_path_ms
+    );
+    assert_eq!(
+        app2.get_boot_detail(Some(&b3_local.boot_id), SyncPolicy::CacheFirst)
+            .unwrap()
+            .boot
+            .boot_id,
+        b3_local.boot_id
+    );
+
+    let final_plan = app2.plan_history_import_file(export_path).unwrap();
+    assert_eq!(final_plan.total_new(), 0);
+    assert_eq!(final_plan.total_conflicts(), 0);
+
+    let _ = std::fs::remove_dir_all(&dir);
 }

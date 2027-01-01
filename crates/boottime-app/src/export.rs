@@ -1,13 +1,12 @@
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use boottime_storage::{ConflictPolicy, HistoryArchive, ImportPlan, ImportReport};
 use chrono::Utc;
 
 use crate::error::AppError;
-use crate::types::{ExportHistoryResult, ExportLogResult, HistoryExportPayload, SyncPolicy};
+use crate::types::{ExportHistoryResult, ExportLogResult, SyncPolicy};
 use crate::{BootTimeApp, BootTimeHost};
 
-const MAX_EXPORT_LIMIT: usize = 1000;
 const DEFAULT_EXPORT_SYNC_BOOTS: usize = 100;
 
 pub(crate) fn resolve_export_dir(db_path: &str) -> PathBuf {
@@ -109,9 +108,9 @@ pub fn export_logs_to_dir(
 }
 
 impl<H: BootTimeHost> BootTimeApp<H> {
-    /// Serializes local history to pretty JSON (syncing first only when `sync` requests it or
-    /// the database is empty).
-    pub fn export_history_json(&self, sync: SyncPolicy) -> Result<String, AppError> {
+    /// Exports local diagnostic history as a lossless versioned [`HistoryArchive`] (syncing first
+    /// only when `sync` requests it or the database is empty).
+    pub fn export_history_archive(&self, sync: SyncPolicy) -> Result<HistoryArchive, AppError> {
         let should_sync = match sync {
             SyncPolicy::SyncBeforeRead => true,
             SyncPolicy::CacheFirst => {
@@ -123,44 +122,25 @@ impl<H: BootTimeHost> BootTimeApp<H> {
             let _ = self.sync_telemetry(DEFAULT_EXPORT_SYNC_BOOTS);
         }
 
-        let dump = {
-            let store = self.lock_store()?;
-            let stats = store.stats()?;
-            let boots = store.list_boots(MAX_EXPORT_LIMIT)?;
-            let mut slowdowns_by_boot = BTreeMap::new();
-            for boot in &boots {
-                let items = store.get_slowdowns(&boot.boot_id)?;
-                if !items.is_empty() {
-                    slowdowns_by_boot.insert(boot.boot_id.clone(), items);
-                }
-            }
-            let baselines = store.list_change_baselines(MAX_EXPORT_LIMIT)?;
-            let latest_startup_snapshot = store.latest_startup_snapshot()?;
-            HistoryExportPayload {
-                exported_at_utc: Utc::now(),
-                stats,
-                boots,
-                slowdowns_by_boot,
-                baselines,
-                latest_startup_snapshot,
-            }
-        };
-
-        Ok(serde_json::to_string_pretty(&dump)?)
+        let store = self.lock_store()?;
+        Ok(store.export_archive()?)
     }
 
-    /// Writes a history JSON dump into `dir` with collision-avoiding naming.
+    /// Serializes local history as a pretty-printed versioned JSON [`HistoryArchive`].
+    pub fn export_history_json(&self, sync: SyncPolicy) -> Result<String, AppError> {
+        Ok(self.export_history_archive(sync)?.to_json_pretty()?)
+    }
+
+    /// Writes a history JSON archive into `dir` with collision-avoiding naming.
     pub fn export_history_to_dir(
         &self,
         sync: SyncPolicy,
         dir: &Path,
         stem: &str,
     ) -> Result<ExportHistoryResult, AppError> {
-        let json = self.export_history_json(sync)?;
-        let boot_count = {
-            let store = self.lock_store()?;
-            store.stats()?.boot_count as usize
-        };
+        let archive = self.export_history_archive(sync)?;
+        let json = archive.to_json_pretty()?;
+        let boot_count = archive.boots.len();
         let (dest, file_name) = build_unique_export_path(dir, stem, "json");
         std::fs::write(&dest, json.as_bytes()).map_err(|err| {
             AppError::Internal(format!(
@@ -187,6 +167,51 @@ impl<H: BootTimeHost> BootTimeApp<H> {
             chrono::Local::now().format("%Y%m%d-%H%M%S")
         );
         self.export_history_to_dir(sync, &dir, &stem)
+    }
+
+    /// Parses a JSON [`HistoryArchive`] and computes a read-only dry-run [`ImportPlan`] against
+    /// the local database without modifying any rows.
+    pub fn plan_history_import_json(&self, raw_json: &str) -> Result<ImportPlan, AppError> {
+        let archive = HistoryArchive::from_json_str(raw_json)?;
+        let store = self.lock_store()?;
+        Ok(store.plan_import(&archive)?)
+    }
+
+    /// Parses and atomically imports a JSON [`HistoryArchive`] under `policy`.
+    pub fn apply_history_import_json(
+        &self,
+        raw_json: &str,
+        policy: ConflictPolicy,
+    ) -> Result<ImportReport, AppError> {
+        let archive = HistoryArchive::from_json_str(raw_json)?;
+        let store = self.lock_store()?;
+        Ok(store.apply_import(&archive, policy)?)
+    }
+
+    /// Reads a history JSON archive file from disk and computes a dry-run [`ImportPlan`].
+    pub fn plan_history_import_file(&self, path: &Path) -> Result<ImportPlan, AppError> {
+        let raw_json = std::fs::read_to_string(path).map_err(|err| {
+            AppError::Internal(format!(
+                "failed to read history archive `{}`: {err}",
+                path.display()
+            ))
+        })?;
+        self.plan_history_import_json(&raw_json)
+    }
+
+    /// Reads a history JSON archive file from disk and atomically imports it under `policy`.
+    pub fn apply_history_import_file(
+        &self,
+        path: &Path,
+        policy: ConflictPolicy,
+    ) -> Result<ImportReport, AppError> {
+        let raw_json = std::fs::read_to_string(path).map_err(|err| {
+            AppError::Internal(format!(
+                "failed to read history archive `{}`: {err}",
+                path.display()
+            ))
+        })?;
+        self.apply_history_import_json(&raw_json, policy)
     }
 
     /// Bundles diagnostic logs and saves them to Downloads (falling back to DB dir / temp dir).

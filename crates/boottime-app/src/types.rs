@@ -1,4 +1,3 @@
-use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -155,17 +154,6 @@ pub struct McpConfig {
     pub json_config: String,
     pub ai_prompt: String,
     pub tools: Vec<String>,
-}
-
-/// JSON export envelope for local history archives.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct HistoryExportPayload {
-    pub exported_at_utc: DateTime<Utc>,
-    pub stats: HistoryStats,
-    pub boots: Vec<BootRecord>,
-    pub slowdowns_by_boot: BTreeMap<String, Vec<SlowdownItem>>,
-    pub baselines: Vec<ChangeBaseline>,
-    pub latest_startup_snapshot: Option<StartupInventory>,
 }
 
 /// Metadata returned after writing a history JSON archive to disk.

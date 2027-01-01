@@ -5,7 +5,10 @@ use boottime_core::{
     StartupItem, StartupScope, StartupSourceKind, StartupSourceResult, StartupState, StartupTier,
     StartupTrigger,
 };
-use boottime_storage::{default_db_path, HistoryStats, HistoryStore, StorageError};
+use boottime_storage::{
+    default_db_path, BatchIngestReport, BootTelemetryEntry, ConflictPolicy, HistoryArchive,
+    HistoryStats, HistoryStore, SnapshotConflictKey, StorageError, LATEST_ARCHIVE_FORMAT_VERSION,
+};
 use chrono::{DateTime, Utc};
 use tempfile::tempdir;
 
@@ -857,4 +860,557 @@ fn storage_enriches_and_preserves_boot_degradation_info() {
         store.get_boot(&boot.boot_id).unwrap().unwrap().degradation,
         enriched.degradation
     );
+}
+
+#[test]
+fn ingest_telemetry_batch_is_atomic_and_preserves_enrichment() {
+    let store = HistoryStore::open_in_memory().unwrap();
+
+    let mut b1 = sample_boot(
+        "2026-12-25T08:00:00.000Z",
+        "2026-12-25T08:01:00.000Z",
+        BootType::Cold,
+        24_000,
+    );
+    b1.degradation = Some(BootDegradationInfo {
+        delta_ms: Some(9_000),
+        is_step: true,
+        is_gradual: false,
+        root_cause_identified: true,
+    });
+    let b2 = sample_boot(
+        "2026-12-26T08:00:00.000Z",
+        "2026-12-26T08:01:00.000Z",
+        BootType::FastStartup,
+        12_000,
+    );
+
+    let s1 = sample_slowdown("2026-12-25T08:00:00.000Z", 101, "sync.exe", 2_000, 3_500);
+    let a1 = sample_attribution("2026-12-25T08:00:10.000Z");
+
+    assert_eq!(
+        store.ingest_telemetry_batch(&[]).unwrap(),
+        BatchIngestReport::default()
+    );
+
+    let first = store
+        .ingest_telemetry_batch(&[
+            BootTelemetryEntry {
+                boot: b1.clone(),
+                slowdowns: Some(vec![s1.clone()]),
+                attribution: Some(a1.clone()),
+            },
+            BootTelemetryEntry {
+                boot: b2.clone(),
+                slowdowns: None,
+                attribution: None,
+            },
+        ])
+        .unwrap();
+    assert_eq!(
+        first,
+        BatchIngestReport {
+            boots_upserted: 2,
+            slowdowns_written: 1,
+            attributions_upserted: 1,
+        }
+    );
+
+    // Re-ingesting b1 with Unknown boot_type, missing degradation, and slowdowns=None must
+    // preserve enriched boot metadata, previously archived slowdowns, and attribution.
+    let mut b1_rolled = b1.clone();
+    b1_rolled.boot_type = BootType::Unknown;
+    b1_rolled.degradation = None;
+    let second = store
+        .ingest_telemetry_batch(&[BootTelemetryEntry {
+            boot: b1_rolled,
+            slowdowns: None,
+            attribution: None,
+        }])
+        .unwrap();
+    assert_eq!(second.boots_upserted, 1);
+    assert_eq!(second.slowdowns_written, 0);
+    assert_eq!(second.attributions_upserted, 0);
+
+    let loaded_b1 = store.get_boot(&b1.boot_id).unwrap().unwrap();
+    assert_eq!(loaded_b1.boot_type, BootType::Cold);
+    assert_eq!(loaded_b1.degradation, b1.degradation);
+    assert_eq!(store.get_slowdowns(&b1.boot_id).unwrap(), vec![s1]);
+    assert_eq!(store.get_attribution(&b1.boot_id).unwrap(), Some(a1));
+    assert_eq!(store.get_boot(&b2.boot_id).unwrap(), Some(b2));
+}
+
+#[test]
+fn export_archive_is_lossless_versioned_excludes_preferences_and_round_trips_idempotently() {
+    let source = HistoryStore::open_in_memory().unwrap();
+
+    let b1 = sample_boot(
+        "2026-12-20T08:00:00.000Z",
+        "2026-12-20T08:01:00.000Z",
+        BootType::Cold,
+        18_000,
+    );
+    let b2 = sample_boot(
+        "2026-12-21T08:00:00.000Z",
+        "2026-12-21T08:01:00.000Z",
+        BootType::FastStartup,
+        11_000,
+    );
+    let s1 = sample_slowdown("2026-12-20T08:00:00.000Z", 102, "drv.sys", 1_500, 2_800);
+    let a1 = sample_attribution("2026-12-20T08:00:12.000Z");
+    let snap1 = sample_inventory("2026-12-20T09:00:00Z", "app-a", StartupState::Enabled);
+    let snap2 = sample_inventory("2026-12-21T09:00:00Z", "app-a", StartupState::Disabled);
+    let snap3 = sample_inventory("2026-12-22T09:00:00Z", "app-a", StartupState::Enabled);
+    let base1 = sample_baseline("chg-1", "2026-12-21T08:59:59Z", "app-a");
+
+    source
+        .ingest_telemetry_batch(&[
+            BootTelemetryEntry {
+                boot: b1.clone(),
+                slowdowns: Some(vec![s1.clone()]),
+                attribution: Some(a1.clone()),
+            },
+            BootTelemetryEntry {
+                boot: b2.clone(),
+                slowdowns: None,
+                attribution: None,
+            },
+        ])
+        .unwrap();
+    source.save_startup_snapshot(&snap1).unwrap();
+    source.save_startup_snapshot(&snap2).unwrap();
+    source.save_startup_snapshot(&snap3).unwrap();
+    source.record_change_baseline(&base1).unwrap();
+
+    // Machine-local preferences must never leak into portable archives.
+    source.set_always_run_as_admin(true).unwrap();
+    source.set_wpn_handler_primed(true).unwrap();
+    source.set_preferred_language("zh-CN").unwrap();
+    source.set_last_notified_boot_id(&b2.boot_id).unwrap();
+
+    let archive = source.export_archive().unwrap();
+    assert_eq!(archive.format_version, LATEST_ARCHIVE_FORMAT_VERSION);
+    assert_eq!(archive.boots.len(), 2);
+    assert_eq!(
+        archive.slowdowns_by_boot.get(&b1.boot_id),
+        Some(&vec![s1.clone()])
+    );
+    assert_eq!(
+        archive
+            .attributions_by_boot
+            .as_ref()
+            .and_then(|m| m.get(&b1.boot_id)),
+        Some(&a1)
+    );
+    assert_eq!(archive.baselines, vec![base1.clone()]);
+    assert_eq!(
+        archive.startup_snapshots,
+        vec![snap3.clone(), snap2.clone(), snap1.clone()]
+    );
+    assert_eq!(archive.latest_startup_snapshot, Some(snap3.clone()));
+
+    let json = archive.to_json_pretty().unwrap();
+    assert!(!json.contains("always_run_as_admin"));
+    assert!(!json.contains("wpn_handler_primed"));
+    assert!(!json.contains("preferred_language"));
+    assert!(!json.contains("last_notified_boot_id"));
+
+    let parsed = HistoryArchive::from_json_str(&json).unwrap();
+    assert_eq!(parsed, archive);
+
+    // Import into a fresh destination with different local preferences.
+    let dest = HistoryStore::open_in_memory().unwrap();
+    dest.set_always_run_as_admin(false).unwrap();
+    dest.set_preferred_language("en-US").unwrap();
+
+    let plan = dest.plan_import(&parsed).unwrap();
+    assert_eq!(plan.new_boots, 2);
+    assert_eq!(plan.new_baselines, 1);
+    assert_eq!(plan.new_snapshots, 3);
+    assert!(!plan.has_conflicts());
+
+    let report = dest
+        .apply_import(&parsed, ConflictPolicy::KeepLocal)
+        .unwrap();
+    assert_eq!(report.boots_inserted, 2);
+    assert_eq!(report.baselines_inserted, 1);
+    assert_eq!(report.snapshots_inserted, 3);
+    assert_eq!(dest.stats().unwrap().snapshot_count, 3);
+    assert_eq!(dest.get_boot(&b1.boot_id).unwrap(), Some(b1.clone()));
+    assert_eq!(dest.get_slowdowns(&b1.boot_id).unwrap(), vec![s1]);
+    assert_eq!(dest.get_attribution(&b1.boot_id).unwrap(), Some(a1));
+    assert_eq!(dest.get_change_baseline("chg-1").unwrap(), Some(base1));
+    assert_eq!(dest.latest_startup_snapshot().unwrap(), Some(snap3));
+    assert_eq!(
+        dest.startup_snapshot_before(ts("2026-12-20T12:00:00Z"))
+            .unwrap(),
+        Some(snap1)
+    );
+    // Destination preferences stay intact.
+    assert!(!dest.get_always_run_as_admin().unwrap());
+    assert_eq!(
+        dest.get_preferred_language().unwrap().as_deref(),
+        Some("en-US")
+    );
+
+    // Re-importing the exact same archive is strictly idempotent with zero conflicts or duplicates.
+    let second_plan = dest.plan_import(&parsed).unwrap();
+    assert_eq!(second_plan.total_new(), 0);
+    assert_eq!(second_plan.total_conflicts(), 0);
+    assert_eq!(second_plan.identical_boots, 2);
+    assert_eq!(second_plan.identical_baselines, 1);
+    assert_eq!(second_plan.identical_snapshots, 3);
+
+    let second_report = dest
+        .apply_import(&parsed, ConflictPolicy::OverwriteWithImported)
+        .unwrap();
+    assert_eq!(second_report.boots_skipped, 2);
+    assert_eq!(second_report.baselines_skipped, 1);
+    assert_eq!(second_report.snapshots_skipped, 3);
+    assert_eq!(dest.stats().unwrap().snapshot_count, 3);
+}
+
+#[test]
+fn import_detects_conflicts_and_applies_keep_local_vs_overwrite() {
+    let local = HistoryStore::open_in_memory().unwrap();
+
+    // Boot A: identical across local and archive (even with different JSON slowdown ordering).
+    let boot_a = sample_boot(
+        "2026-12-10T08:00:00.000Z",
+        "2026-12-10T08:01:00.000Z",
+        BootType::Cold,
+        15_000,
+    );
+    let sa1 = sample_slowdown("2026-12-10T08:00:00.000Z", 101, "a1.exe", 1_000, 2_000);
+    let sa2 = sample_slowdown("2026-12-10T08:00:00.000Z", 102, "a2.sys", 3_000, 4_000);
+
+    // Boot B: local is Cold, archive is Unknown (verifies OverwriteWithImported overwrites faithfully).
+    let boot_b_local = sample_boot(
+        "2026-12-11T08:00:00.000Z",
+        "2026-12-11T08:01:00.000Z",
+        BootType::Cold,
+        16_000,
+    );
+    let mut boot_b_imported = boot_b_local.clone();
+    boot_b_imported.boot_type = BootType::Unknown;
+    boot_b_imported.phases.main_path_ms = 17_500;
+
+    // Boot C: BootRecord identical, but local has attribution while v1 archive has None.
+    let boot_c = sample_boot(
+        "2026-12-12T08:00:00.000Z",
+        "2026-12-12T08:01:00.000Z",
+        BootType::FastStartup,
+        10_000,
+    );
+    let attr_c_local = sample_attribution("2026-12-12T08:00:09.000Z");
+
+    // Boot D: new in archive.
+    let boot_d = sample_boot(
+        "2026-12-13T08:00:00.000Z",
+        "2026-12-13T08:01:00.000Z",
+        BootType::Cold,
+        14_000,
+    );
+
+    let base_same = sample_baseline("chg-same", "2026-12-10T09:00:00Z", "item-1");
+    let base_conflict_local = sample_baseline("chg-diff", "2026-12-11T09:00:00Z", "item-2");
+    let mut base_conflict_imported = base_conflict_local.clone();
+    base_conflict_imported.note = Some("imported note".to_string());
+    let base_new = sample_baseline("chg-new", "2026-12-13T09:00:00Z", "item-3");
+
+    let snap_same = sample_inventory("2026-12-10T10:00:00Z", "item-1", StartupState::Enabled);
+    let snap_conflict_local =
+        sample_inventory("2026-12-11T10:00:00Z", "item-2", StartupState::Enabled);
+    let snap_conflict_imported =
+        sample_inventory("2026-12-11T10:00:00Z", "item-2", StartupState::Disabled);
+    let snap_new = sample_inventory("2026-12-13T10:00:00Z", "item-3", StartupState::Enabled);
+
+    local
+        .ingest_telemetry_batch(&[
+            BootTelemetryEntry {
+                boot: boot_a.clone(),
+                slowdowns: Some(vec![sa2.clone(), sa1.clone()]),
+                attribution: None,
+            },
+            BootTelemetryEntry {
+                boot: boot_b_local.clone(),
+                slowdowns: None,
+                attribution: None,
+            },
+            BootTelemetryEntry {
+                boot: boot_c.clone(),
+                slowdowns: None,
+                attribution: Some(attr_c_local.clone()),
+            },
+        ])
+        .unwrap();
+    local.record_change_baseline(&base_same).unwrap();
+    local.record_change_baseline(&base_conflict_local).unwrap();
+    local.save_startup_snapshot(&snap_same).unwrap();
+    local.save_startup_snapshot(&snap_conflict_local).unwrap();
+
+    let mut slowdowns_by_boot = std::collections::BTreeMap::new();
+    // Reversed order relative to SQLite sort order: must still classify as Identical.
+    slowdowns_by_boot.insert(boot_a.boot_id.clone(), vec![sa1, sa2]);
+
+    let archive = HistoryArchive {
+        format_version: LATEST_ARCHIVE_FORMAT_VERSION,
+        exported_at_utc: ts("2026-12-14T00:00:00Z"),
+        stats: HistoryStats::default(),
+        boots: vec![
+            boot_d.clone(),
+            boot_c.clone(),
+            boot_b_imported.clone(),
+            boot_a.clone(),
+        ],
+        slowdowns_by_boot,
+        attributions_by_boot: Some(std::collections::BTreeMap::new()),
+        baselines: vec![
+            base_new.clone(),
+            base_conflict_imported.clone(),
+            base_same.clone(),
+        ],
+        startup_snapshots: vec![
+            snap_new.clone(),
+            snap_conflict_imported.clone(),
+            snap_same.clone(),
+        ],
+        latest_startup_snapshot: Some(snap_new.clone()),
+    };
+
+    // Dry-run plan reports exact conflicts without mutating local DB.
+    let plan = local.plan_import(&archive).unwrap();
+    assert_eq!(plan.new_boots, 1);
+    assert_eq!(plan.identical_boots, 1);
+    assert_eq!(
+        plan.conflicting_boot_ids,
+        vec![boot_c.boot_id.clone(), boot_b_local.boot_id.clone()]
+    );
+    assert_eq!(plan.new_baselines, 1);
+    assert_eq!(plan.identical_baselines, 1);
+    assert_eq!(plan.conflicting_baseline_ids, vec!["chg-diff".to_string()]);
+    assert_eq!(plan.new_snapshots, 1);
+    assert_eq!(plan.identical_snapshots, 1);
+    assert_eq!(
+        plan.conflicting_snapshots,
+        vec![SnapshotConflictKey::from_inventory(&snap_conflict_local)]
+    );
+    assert!(plan.has_conflicts());
+    assert_eq!(local.get_boot(&boot_d.boot_id).unwrap(), None);
+
+    // Policy 1: KeepLocal inserts only new records and preserves all conflicting local data.
+    let keep = local
+        .apply_import(&archive, ConflictPolicy::KeepLocal)
+        .unwrap();
+    assert_eq!(keep.boots_inserted, 1);
+    assert_eq!(keep.boots_overwritten, 0);
+    assert_eq!(keep.boots_skipped, 3);
+    assert_eq!(keep.baselines_inserted, 1);
+    assert_eq!(keep.baselines_skipped, 2);
+    assert_eq!(keep.snapshots_inserted, 1);
+    assert_eq!(keep.snapshots_skipped, 2);
+    assert_eq!(local.get_boot(&boot_d.boot_id).unwrap(), Some(boot_d));
+    assert_eq!(
+        local.get_boot(&boot_b_local.boot_id).unwrap(),
+        Some(boot_b_local.clone())
+    );
+    assert_eq!(
+        local.get_attribution(&boot_c.boot_id).unwrap(),
+        Some(attr_c_local)
+    );
+    assert_eq!(
+        local.get_change_baseline("chg-diff").unwrap(),
+        Some(base_conflict_local)
+    );
+    assert_eq!(local.stats().unwrap().snapshot_count, 3);
+
+    // Policy 2: OverwriteWithImported replaces all conflicting records cleanly (no duplicate snapshots).
+    let overwrite = local
+        .apply_import(&archive, ConflictPolicy::OverwriteWithImported)
+        .unwrap();
+    assert_eq!(overwrite.boots_inserted, 0);
+    assert_eq!(overwrite.boots_overwritten, 2);
+    assert_eq!(overwrite.boots_skipped, 2);
+    assert_eq!(overwrite.baselines_overwritten, 1);
+    assert_eq!(overwrite.snapshots_overwritten, 1);
+
+    assert_eq!(
+        local.get_boot(&boot_b_imported.boot_id).unwrap(),
+        Some(boot_b_imported)
+    );
+    assert_eq!(local.get_attribution(&boot_c.boot_id).unwrap(), None);
+    assert_eq!(
+        local.get_change_baseline("chg-diff").unwrap(),
+        Some(base_conflict_imported)
+    );
+    assert_eq!(local.stats().unwrap().snapshot_count, 3);
+    assert_eq!(
+        local
+            .startup_snapshot_before(ts("2026-12-11T10:00:00Z"))
+            .unwrap(),
+        Some(snap_conflict_imported)
+    );
+
+    // Immediately re-planning must report zero new records and zero conflicts.
+    let after_plan = local.plan_import(&archive).unwrap();
+    assert_eq!(after_plan.total_new(), 0);
+    assert_eq!(after_plan.total_conflicts(), 0);
+}
+
+#[test]
+fn import_accepts_legacy_v0_json_and_preserves_local_attribution() {
+    let local = HistoryStore::open_in_memory().unwrap();
+    let boot = sample_boot(
+        "2026-12-15T08:00:00.000Z",
+        "2026-12-15T08:01:00.000Z",
+        BootType::Cold,
+        19_000,
+    );
+    let attr = sample_attribution("2026-12-15T08:00:11.000Z");
+    let snap = sample_inventory("2026-12-15T09:00:00Z", "legacy-item", StartupState::Enabled);
+    local
+        .ingest_telemetry_batch(&[BootTelemetryEntry {
+            boot: boot.clone(),
+            slowdowns: None,
+            attribution: Some(attr.clone()),
+        }])
+        .unwrap();
+
+    // Unversioned <= v3.8.0 export JSON: no format_version, no attributions_by_boot, no startup_snapshots.
+    let legacy_same_json = serde_json::json!({
+        "exported_at_utc": "2026-12-15T10:00:00Z",
+        "stats": {
+            "boot_count": 1,
+            "oldest_boot_utc": boot.boot_start_utc,
+            "newest_boot_utc": boot.boot_start_utc,
+            "snapshot_count": 1,
+            "baseline_count": 0
+        },
+        "boots": [boot],
+        "slowdowns_by_boot": {},
+        "baselines": [],
+        "latest_startup_snapshot": snap
+    })
+    .to_string();
+
+    let v0 = HistoryArchive::from_json_str(&legacy_same_json).unwrap();
+    assert_eq!(v0.format_version, 0);
+    assert!(v0.attributions_by_boot.is_none());
+    assert_eq!(v0.effective_snapshots().len(), 1);
+
+    // Matching boot in v0 must NOT be flagged as a conflict just because local has attribution.
+    let plan = local.plan_import(&v0).unwrap();
+    assert_eq!(plan.identical_boots, 1);
+    assert_eq!(plan.new_snapshots, 1);
+    assert!(!plan.has_conflicts());
+
+    // Even when v0 boot differs and user chooses OverwriteWithImported, local attribution survives.
+    let mut v0_modified = v0.clone();
+    v0_modified.boots[0].phases.main_path_ms = 21_000;
+    let conflict_plan = local.plan_import(&v0_modified).unwrap();
+    assert_eq!(
+        conflict_plan.conflicting_boot_ids,
+        vec![boot.boot_id.clone()]
+    );
+
+    let report = local
+        .apply_import(&v0_modified, ConflictPolicy::OverwriteWithImported)
+        .unwrap();
+    assert_eq!(report.boots_overwritten, 1);
+    assert_eq!(report.snapshots_inserted, 1);
+    assert_eq!(
+        local
+            .get_boot(&boot.boot_id)
+            .unwrap()
+            .unwrap()
+            .phases
+            .main_path_ms,
+        21_000
+    );
+    assert_eq!(local.get_attribution(&boot.boot_id).unwrap(), Some(attr));
+    assert_eq!(local.latest_startup_snapshot().unwrap(), Some(snap));
+}
+
+#[test]
+fn archive_validation_rejects_future_versions_duplicates_and_orphans() {
+    let store = HistoryStore::open_in_memory().unwrap();
+    let boot = sample_boot(
+        "2026-12-16T08:00:00.000Z",
+        "2026-12-16T08:01:00.000Z",
+        BootType::Cold,
+        15_000,
+    );
+
+    // Future archive version.
+    let future_json = serde_json::json!({
+        "format_version": LATEST_ARCHIVE_FORMAT_VERSION + 1,
+        "exported_at_utc": "2027-01-01T00:00:00Z",
+        "boots": []
+    })
+    .to_string();
+    assert!(matches!(
+        HistoryArchive::from_json_str(&future_json),
+        Err(StorageError::UnsupportedArchiveVersion {
+            found,
+            max_supported,
+        }) if found == LATEST_ARCHIVE_FORMAT_VERSION + 1
+            && max_supported == LATEST_ARCHIVE_FORMAT_VERSION
+    ));
+
+    // Duplicate boot_id.
+    let mut dup_boots = store.export_archive().unwrap();
+    dup_boots.boots = vec![boot.clone(), boot.clone()];
+    assert!(matches!(
+        store.plan_import(&dup_boots),
+        Err(StorageError::InvalidArchive(msg)) if msg.contains("duplicate boot_id")
+    ));
+
+    // Orphan slowdown entry.
+    let mut orphan_slowdown = store.export_archive().unwrap();
+    orphan_slowdown.slowdowns_by_boot.insert(
+        "missing-boot".to_string(),
+        vec![sample_slowdown(
+            "2026-12-16T08:00:00.000Z",
+            101,
+            "x.exe",
+            100,
+            200,
+        )],
+    );
+    assert!(matches!(
+        store.apply_import(&orphan_slowdown, ConflictPolicy::OverwriteWithImported),
+        Err(StorageError::InvalidArchive(msg)) if msg.contains("orphan slowdown")
+    ));
+    assert_eq!(store.stats().unwrap().boot_count, 0);
+
+    // Orphan attribution entry.
+    let mut orphan_attr = store.export_archive().unwrap();
+    orphan_attr.attributions_by_boot = Some(std::collections::BTreeMap::from([(
+        "missing-boot".to_string(),
+        sample_attribution("2026-12-16T08:00:08.000Z"),
+    )]));
+    assert!(matches!(
+        store.plan_import(&orphan_attr),
+        Err(StorageError::InvalidArchive(msg)) if msg.contains("orphan attribution")
+    ));
+
+    // Duplicate change baseline id.
+    let base = sample_baseline("dup-b", "2026-12-16T09:00:00Z", "app");
+    let mut dup_baselines = store.export_archive().unwrap();
+    dup_baselines.baselines = vec![base.clone(), base];
+    assert!(matches!(
+        store.plan_import(&dup_baselines),
+        Err(StorageError::InvalidArchive(msg)) if msg.contains("duplicate change baseline")
+    ));
+
+    // Conflicting duplicate snapshot at the same natural key.
+    let mut dup_snaps = store.export_archive().unwrap();
+    dup_snaps.startup_snapshots = vec![
+        sample_inventory("2026-12-16T10:00:00Z", "app", StartupState::Enabled),
+        sample_inventory("2026-12-16T10:00:00Z", "app", StartupState::Disabled),
+    ];
+    assert!(matches!(
+        store.plan_import(&dup_snaps),
+        Err(StorageError::InvalidArchive(msg)) if msg.contains("conflicting duplicate startup snapshot")
+    ));
 }

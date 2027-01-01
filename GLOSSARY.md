@@ -73,3 +73,9 @@ _Avoid_: snapshot (ambiguous with **Shell-Core Snapshot**), checkpoint, restore 
 A structured delta comparing **Boot Phase** timings and **Startup Item** changes either between two individual **Boot Records** or between multi-boot averages bracketing a **Change Baseline**. Valid comparisons account for boot type so cold boots and fast startups are not conflated.
 
 _Avoid_: diff, benchmark, regression report.
+
+## History Archive
+
+A portable, self-contained snapshot of locally preserved **Boot Records**, **Slowdown Items**, **Startup Item** inventories, and **Change Baselines** used for backup, migration, and conflict-aware import. It excludes machine-local runtime settings and is distinct from a short-lived **Shell-Core Snapshot**.
+
+_Avoid_: history dump, backup json, export payload.

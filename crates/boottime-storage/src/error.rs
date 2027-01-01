@@ -17,4 +17,10 @@ pub enum StorageError {
 
     #[error("unsupported database schema version {found} (max supported: {max_supported})")]
     UnsupportedSchemaVersion { found: i64, max_supported: i64 },
+
+    #[error("unsupported history archive version {found} (max supported: {max_supported})")]
+    UnsupportedArchiveVersion { found: u32, max_supported: u32 },
+
+    #[error("invalid history archive: {0}")]
+    InvalidArchive(String),
 }

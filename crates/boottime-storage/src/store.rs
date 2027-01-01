@@ -15,7 +15,7 @@ use crate::schema::apply_migrations;
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Summary statistics for the persisted archival history database.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct HistoryStats {
     pub boot_count: u64,
     pub oldest_boot_utc: Option<DateTime<Utc>>,
@@ -26,7 +26,7 @@ pub struct HistoryStats {
 
 /// On-demand WAL-mode SQLite archival store for BootTime telemetry and baselines.
 pub struct HistoryStore {
-    conn: Connection,
+    pub(crate) conn: Connection,
 }
 
 impl HistoryStore {
@@ -66,70 +66,7 @@ impl HistoryStore {
     /// Inserts or updates a boot record by `boot_id` without cascading deletes
     /// to existing slowdowns or attribution rows.
     pub fn upsert_boot(&self, record: &BootRecord) -> Result<(), StorageError> {
-        let mut effective_buf: Option<BootRecord> = None;
-        let needs_boot_type = record.boot_type == BootType::Unknown;
-        let needs_degradation = record.is_degraded && record.degradation.is_none();
-        if needs_boot_type || needs_degradation {
-            if let Some(existing) = self.get_boot(&record.boot_id)? {
-                let mut cloned = record.clone();
-                let mut modified = false;
-                if needs_boot_type && existing.boot_type != BootType::Unknown {
-                    cloned.boot_type = existing.boot_type;
-                    modified = true;
-                }
-                if needs_degradation && existing.degradation.is_some() {
-                    cloned.degradation = existing.degradation;
-                    modified = true;
-                }
-                if modified {
-                    effective_buf = Some(cloned);
-                }
-            }
-        }
-        let effective = effective_buf.as_ref().unwrap_or(record);
-        let boot_start_utc = format_utc(effective.boot_start_utc);
-        let recorded_at_utc = format_utc(effective.recorded_at_utc);
-        let boot_type = enum_label(&effective.boot_type)?;
-        let payload_json = serde_json::to_string(effective)?;
-
-        self.conn.execute(
-            r#"
-            INSERT INTO boots (
-                boot_id,
-                boot_start_utc,
-                recorded_at_utc,
-                start_known,
-                boot_type,
-                is_degraded,
-                main_path_ms,
-                total_ms,
-                payload_json
-            )
-            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
-            ON CONFLICT(boot_id) DO UPDATE SET
-                boot_start_utc = excluded.boot_start_utc,
-                recorded_at_utc = excluded.recorded_at_utc,
-                start_known = excluded.start_known,
-                boot_type = excluded.boot_type,
-                is_degraded = excluded.is_degraded,
-                main_path_ms = excluded.main_path_ms,
-                total_ms = excluded.total_ms,
-                payload_json = excluded.payload_json
-            "#,
-            params![
-                effective.boot_id,
-                boot_start_utc,
-                recorded_at_utc,
-                i64::from(effective.start_known),
-                boot_type,
-                i64::from(effective.is_degraded),
-                u64_to_i64(effective.phases.main_path_ms),
-                u64_to_i64(effective.phases.total_ms),
-                payload_json,
-            ],
-        )?;
-
-        Ok(())
+        upsert_boot_on_conn(&self.conn, record, true)
     }
 
     /// Lists up to `limit` boot records ordered newest-first by `boot_start_utc`.
@@ -160,17 +97,7 @@ impl HistoryStore {
 
     /// Fetches a single boot record by its deterministic `boot_id`.
     pub fn get_boot(&self, boot_id: &str) -> Result<Option<BootRecord>, StorageError> {
-        let json: Option<String> = self
-            .conn
-            .query_row(
-                "SELECT payload_json FROM boots WHERE boot_id = ?1",
-                params![boot_id],
-                |row| row.get(0),
-            )
-            .optional()?;
-
-        json.map(|raw| serde_json::from_str(&raw).map_err(StorageError::from))
-            .transpose()
+        get_boot_on_conn(&self.conn, boot_id)
     }
 
     /// Atomically replaces all slowdown items associated with `boot_id`.
@@ -182,61 +109,14 @@ impl HistoryStore {
         items: &[SlowdownItem],
     ) -> Result<(), StorageError> {
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
-        tx.execute("DELETE FROM slowdowns WHERE boot_id = ?1", params![boot_id])?;
-
-        {
-            let mut stmt = tx.prepare(
-                r#"
-                INSERT INTO slowdowns (
-                    boot_id,
-                    event_id,
-                    kind,
-                    name,
-                    degradation_ms,
-                    total_ms,
-                    payload_json
-                )
-                VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-                "#,
-            )?;
-
-            for item in items {
-                let kind = enum_label(&item.kind)?;
-                let payload_json = serde_json::to_string(item)?;
-                stmt.execute(params![
-                    boot_id,
-                    i64::from(item.event_id),
-                    kind,
-                    item.name,
-                    u64_to_i64(item.degradation_ms),
-                    u64_to_i64(item.total_ms),
-                    payload_json,
-                ])?;
-            }
-        }
-
+        replace_slowdowns_on_conn(&tx, boot_id, items)?;
         tx.commit()?;
         Ok(())
     }
 
     /// Returns all slowdown items for `boot_id` ordered by `degradation_ms` DESC.
     pub fn get_slowdowns(&self, boot_id: &str) -> Result<Vec<SlowdownItem>, StorageError> {
-        let mut stmt = self.conn.prepare(
-            r#"
-            SELECT payload_json
-            FROM slowdowns
-            WHERE boot_id = ?1
-            ORDER BY degradation_ms DESC, total_ms DESC, id ASC
-            "#,
-        )?;
-        let rows = stmt.query_map(params![boot_id], |row| row.get::<_, String>(0))?;
-
-        let mut items = Vec::new();
-        for row in rows {
-            let json = row?;
-            items.push(serde_json::from_str(&json)?);
-        }
-        Ok(items)
+        get_slowdowns_on_conn(&self.conn, boot_id)
     }
 
     /// Inserts or updates the Run-key startup attribution for `boot_id`.
@@ -247,17 +127,7 @@ impl HistoryStore {
         boot_id: &str,
         attribution: &StartupAttribution,
     ) -> Result<(), StorageError> {
-        let payload_json = serde_json::to_string(attribution)?;
-        self.conn.execute(
-            r#"
-            INSERT INTO attributions (boot_id, payload_json)
-            VALUES (?1, ?2)
-            ON CONFLICT(boot_id) DO UPDATE SET
-                payload_json = excluded.payload_json
-            "#,
-            params![boot_id, payload_json],
-        )?;
-        Ok(())
+        upsert_attribution_on_conn(&self.conn, boot_id, attribution)
     }
 
     /// Fetches the persisted startup attribution for `boot_id`, if present.
@@ -265,44 +135,12 @@ impl HistoryStore {
         &self,
         boot_id: &str,
     ) -> Result<Option<StartupAttribution>, StorageError> {
-        let json: Option<String> = self
-            .conn
-            .query_row(
-                "SELECT payload_json FROM attributions WHERE boot_id = ?1",
-                params![boot_id],
-                |row| row.get(0),
-            )
-            .optional()?;
-
-        json.map(|raw| serde_json::from_str(&raw).map_err(StorageError::from))
-            .transpose()
+        get_attribution_on_conn(&self.conn, boot_id)
     }
 
     /// Persists a startup inventory snapshot and returns its assigned row ID.
     pub fn save_startup_snapshot(&self, inventory: &StartupInventory) -> Result<i64, StorageError> {
-        let scanned_at_utc = format_utc(inventory.scanned_at_utc);
-        let payload_json = serde_json::to_string(inventory)?;
-        let item_count = i64::try_from(inventory.items.len()).unwrap_or(i64::MAX);
-
-        self.conn.execute(
-            r#"
-            INSERT INTO startup_snapshots (
-                scanned_at_utc,
-                include_advanced,
-                item_count,
-                payload_json
-            )
-            VALUES (?1, ?2, ?3, ?4)
-            "#,
-            params![
-                scanned_at_utc,
-                i64::from(inventory.include_advanced),
-                item_count,
-                payload_json,
-            ],
-        )?;
-
-        Ok(self.conn.last_insert_rowid())
+        insert_startup_snapshot_on_conn(&self.conn, inventory)
     }
 
     /// Returns the most recently scanned startup inventory snapshot, if any.
@@ -377,50 +215,7 @@ impl HistoryStore {
 
     /// Records or updates a change baseline by `id`.
     pub fn record_change_baseline(&self, baseline: &ChangeBaseline) -> Result<(), StorageError> {
-        let changed_at_utc = format_utc(baseline.changed_at_utc);
-        let source_kind = enum_label(&baseline.source_kind)?;
-        let previous_state = enum_label(&baseline.previous_state)?;
-        let new_state = enum_label(&baseline.new_state)?;
-        let payload_json = serde_json::to_string(baseline)?;
-
-        self.conn.execute(
-            r#"
-            INSERT INTO change_baselines (
-                id,
-                changed_at_utc,
-                startup_item_id,
-                startup_item_name,
-                source_kind,
-                previous_state,
-                new_state,
-                note,
-                payload_json
-            )
-            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
-            ON CONFLICT(id) DO UPDATE SET
-                changed_at_utc = excluded.changed_at_utc,
-                startup_item_id = excluded.startup_item_id,
-                startup_item_name = excluded.startup_item_name,
-                source_kind = excluded.source_kind,
-                previous_state = excluded.previous_state,
-                new_state = excluded.new_state,
-                note = excluded.note,
-                payload_json = excluded.payload_json
-            "#,
-            params![
-                baseline.id,
-                changed_at_utc,
-                baseline.startup_item_id,
-                baseline.startup_item_name,
-                source_kind,
-                previous_state,
-                new_state,
-                baseline.note,
-                payload_json,
-            ],
-        )?;
-
-        Ok(())
+        record_change_baseline_on_conn(&self.conn, baseline)
     }
 
     /// Lists up to `limit` change baselines ordered newest-first by `changed_at_utc`.
@@ -451,47 +246,12 @@ impl HistoryStore {
 
     /// Fetches a single change baseline by `id`, if present.
     pub fn get_change_baseline(&self, id: &str) -> Result<Option<ChangeBaseline>, StorageError> {
-        let json: Option<String> = self
-            .conn
-            .query_row(
-                "SELECT payload_json FROM change_baselines WHERE id = ?1",
-                params![id],
-                |row| row.get(0),
-            )
-            .optional()?;
-
-        json.map(|raw| serde_json::from_str(&raw).map_err(StorageError::from))
-            .transpose()
+        get_change_baseline_on_conn(&self.conn, id)
     }
 
     /// Returns row counts and boot timestamp bounds for the stored history.
     pub fn stats(&self) -> Result<HistoryStats, StorageError> {
-        let (boot_count_i64, oldest_raw, newest_raw): (i64, Option<String>, Option<String>) =
-            self.conn.query_row(
-                "SELECT COUNT(*), MIN(boot_start_utc), MAX(boot_start_utc) FROM boots",
-                [],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )?;
-
-        let snapshot_count_i64: i64 =
-            self.conn
-                .query_row("SELECT COUNT(*) FROM startup_snapshots", [], |row| {
-                    row.get(0)
-                })?;
-
-        let baseline_count_i64: i64 =
-            self.conn
-                .query_row("SELECT COUNT(*) FROM change_baselines", [], |row| {
-                    row.get(0)
-                })?;
-
-        Ok(HistoryStats {
-            boot_count: u64::try_from(boot_count_i64).unwrap_or(0),
-            oldest_boot_utc: oldest_raw.as_deref().map(parse_utc).transpose()?,
-            newest_boot_utc: newest_raw.as_deref().map(parse_utc).transpose()?,
-            snapshot_count: u64::try_from(snapshot_count_i64).unwrap_or(0),
-            baseline_count: u64::try_from(baseline_count_i64).unwrap_or(0),
-        })
+        stats_on_conn(&self.conn)
     }
 
     /// Reads a raw string preference value by key.
@@ -737,4 +497,321 @@ fn u64_to_i64(value: u64) -> i64 {
 
 fn usize_to_limit(limit: usize) -> i64 {
     i64::try_from(limit).unwrap_or(i64::MAX)
+}
+
+pub(crate) fn upsert_boot_on_conn(
+    conn: &Connection,
+    record: &BootRecord,
+    preserve_enrichment: bool,
+) -> Result<(), StorageError> {
+    let mut effective_buf: Option<BootRecord> = None;
+    if preserve_enrichment {
+        let needs_boot_type = record.boot_type == BootType::Unknown;
+        let needs_degradation = record.is_degraded && record.degradation.is_none();
+        if needs_boot_type || needs_degradation {
+            if let Some(existing) = get_boot_on_conn(conn, &record.boot_id)? {
+                let mut cloned = record.clone();
+                let mut modified = false;
+                if needs_boot_type && existing.boot_type != BootType::Unknown {
+                    cloned.boot_type = existing.boot_type;
+                    modified = true;
+                }
+                if needs_degradation && existing.degradation.is_some() {
+                    cloned.degradation = existing.degradation;
+                    modified = true;
+                }
+                if modified {
+                    effective_buf = Some(cloned);
+                }
+            }
+        }
+    }
+    let effective = effective_buf.as_ref().unwrap_or(record);
+    let boot_start_utc = format_utc(effective.boot_start_utc);
+    let recorded_at_utc = format_utc(effective.recorded_at_utc);
+    let boot_type = enum_label(&effective.boot_type)?;
+    let payload_json = serde_json::to_string(effective)?;
+
+    conn.execute(
+        r#"
+        INSERT INTO boots (
+            boot_id,
+            boot_start_utc,
+            recorded_at_utc,
+            start_known,
+            boot_type,
+            is_degraded,
+            main_path_ms,
+            total_ms,
+            payload_json
+        )
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+        ON CONFLICT(boot_id) DO UPDATE SET
+            boot_start_utc = excluded.boot_start_utc,
+            recorded_at_utc = excluded.recorded_at_utc,
+            start_known = excluded.start_known,
+            boot_type = excluded.boot_type,
+            is_degraded = excluded.is_degraded,
+            main_path_ms = excluded.main_path_ms,
+            total_ms = excluded.total_ms,
+            payload_json = excluded.payload_json
+        "#,
+        params![
+            effective.boot_id,
+            boot_start_utc,
+            recorded_at_utc,
+            i64::from(effective.start_known),
+            boot_type,
+            i64::from(effective.is_degraded),
+            u64_to_i64(effective.phases.main_path_ms),
+            u64_to_i64(effective.phases.total_ms),
+            payload_json,
+        ],
+    )?;
+
+    Ok(())
+}
+
+pub(crate) fn get_boot_on_conn(
+    conn: &Connection,
+    boot_id: &str,
+) -> Result<Option<BootRecord>, StorageError> {
+    let json: Option<String> = conn
+        .query_row(
+            "SELECT payload_json FROM boots WHERE boot_id = ?1",
+            params![boot_id],
+            |row| row.get(0),
+        )
+        .optional()?;
+
+    json.map(|raw| serde_json::from_str(&raw).map_err(StorageError::from))
+        .transpose()
+}
+
+pub(crate) fn replace_slowdowns_on_conn(
+    conn: &Connection,
+    boot_id: &str,
+    items: &[SlowdownItem],
+) -> Result<(), StorageError> {
+    conn.execute("DELETE FROM slowdowns WHERE boot_id = ?1", params![boot_id])?;
+
+    let mut stmt = conn.prepare(
+        r#"
+        INSERT INTO slowdowns (
+            boot_id,
+            event_id,
+            kind,
+            name,
+            degradation_ms,
+            total_ms,
+            payload_json
+        )
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+        "#,
+    )?;
+
+    for item in items {
+        let kind = enum_label(&item.kind)?;
+        let payload_json = serde_json::to_string(item)?;
+        stmt.execute(params![
+            boot_id,
+            i64::from(item.event_id),
+            kind,
+            item.name,
+            u64_to_i64(item.degradation_ms),
+            u64_to_i64(item.total_ms),
+            payload_json,
+        ])?;
+    }
+
+    Ok(())
+}
+
+pub(crate) fn get_slowdowns_on_conn(
+    conn: &Connection,
+    boot_id: &str,
+) -> Result<Vec<SlowdownItem>, StorageError> {
+    let mut stmt = conn.prepare(
+        r#"
+        SELECT payload_json
+        FROM slowdowns
+        WHERE boot_id = ?1
+        ORDER BY degradation_ms DESC, total_ms DESC, id ASC
+        "#,
+    )?;
+    let rows = stmt.query_map(params![boot_id], |row| row.get::<_, String>(0))?;
+
+    let mut items = Vec::new();
+    for row in rows {
+        let json = row?;
+        items.push(serde_json::from_str(&json)?);
+    }
+    Ok(items)
+}
+
+pub(crate) fn upsert_attribution_on_conn(
+    conn: &Connection,
+    boot_id: &str,
+    attribution: &StartupAttribution,
+) -> Result<(), StorageError> {
+    let payload_json = serde_json::to_string(attribution)?;
+    conn.execute(
+        r#"
+        INSERT INTO attributions (boot_id, payload_json)
+        VALUES (?1, ?2)
+        ON CONFLICT(boot_id) DO UPDATE SET
+            payload_json = excluded.payload_json
+        "#,
+        params![boot_id, payload_json],
+    )?;
+    Ok(())
+}
+
+pub(crate) fn delete_attribution_on_conn(
+    conn: &Connection,
+    boot_id: &str,
+) -> Result<(), StorageError> {
+    conn.execute(
+        "DELETE FROM attributions WHERE boot_id = ?1",
+        params![boot_id],
+    )?;
+    Ok(())
+}
+
+pub(crate) fn get_attribution_on_conn(
+    conn: &Connection,
+    boot_id: &str,
+) -> Result<Option<StartupAttribution>, StorageError> {
+    let json: Option<String> = conn
+        .query_row(
+            "SELECT payload_json FROM attributions WHERE boot_id = ?1",
+            params![boot_id],
+            |row| row.get(0),
+        )
+        .optional()?;
+
+    json.map(|raw| serde_json::from_str(&raw).map_err(StorageError::from))
+        .transpose()
+}
+
+pub(crate) fn insert_startup_snapshot_on_conn(
+    conn: &Connection,
+    inventory: &StartupInventory,
+) -> Result<i64, StorageError> {
+    let scanned_at_utc = format_utc(inventory.scanned_at_utc);
+    let payload_json = serde_json::to_string(inventory)?;
+    let item_count = i64::try_from(inventory.items.len()).unwrap_or(i64::MAX);
+
+    conn.execute(
+        r#"
+        INSERT INTO startup_snapshots (
+            scanned_at_utc,
+            include_advanced,
+            item_count,
+            payload_json
+        )
+        VALUES (?1, ?2, ?3, ?4)
+        "#,
+        params![
+            scanned_at_utc,
+            i64::from(inventory.include_advanced),
+            item_count,
+            payload_json,
+        ],
+    )?;
+
+    Ok(conn.last_insert_rowid())
+}
+
+pub(crate) fn record_change_baseline_on_conn(
+    conn: &Connection,
+    baseline: &ChangeBaseline,
+) -> Result<(), StorageError> {
+    let changed_at_utc = format_utc(baseline.changed_at_utc);
+    let source_kind = enum_label(&baseline.source_kind)?;
+    let previous_state = enum_label(&baseline.previous_state)?;
+    let new_state = enum_label(&baseline.new_state)?;
+    let payload_json = serde_json::to_string(baseline)?;
+
+    conn.execute(
+        r#"
+        INSERT INTO change_baselines (
+            id,
+            changed_at_utc,
+            startup_item_id,
+            startup_item_name,
+            source_kind,
+            previous_state,
+            new_state,
+            note,
+            payload_json
+        )
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+        ON CONFLICT(id) DO UPDATE SET
+            changed_at_utc = excluded.changed_at_utc,
+            startup_item_id = excluded.startup_item_id,
+            startup_item_name = excluded.startup_item_name,
+            source_kind = excluded.source_kind,
+            previous_state = excluded.previous_state,
+            new_state = excluded.new_state,
+            note = excluded.note,
+            payload_json = excluded.payload_json
+        "#,
+        params![
+            baseline.id,
+            changed_at_utc,
+            baseline.startup_item_id,
+            baseline.startup_item_name,
+            source_kind,
+            previous_state,
+            new_state,
+            baseline.note,
+            payload_json,
+        ],
+    )?;
+
+    Ok(())
+}
+
+pub(crate) fn get_change_baseline_on_conn(
+    conn: &Connection,
+    id: &str,
+) -> Result<Option<ChangeBaseline>, StorageError> {
+    let json: Option<String> = conn
+        .query_row(
+            "SELECT payload_json FROM change_baselines WHERE id = ?1",
+            params![id],
+            |row| row.get(0),
+        )
+        .optional()?;
+
+    json.map(|raw| serde_json::from_str(&raw).map_err(StorageError::from))
+        .transpose()
+}
+
+pub(crate) fn stats_on_conn(conn: &Connection) -> Result<HistoryStats, StorageError> {
+    let (boot_count_i64, oldest_raw, newest_raw): (i64, Option<String>, Option<String>) = conn
+        .query_row(
+            "SELECT COUNT(*), MIN(boot_start_utc), MAX(boot_start_utc) FROM boots",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )?;
+
+    let snapshot_count_i64: i64 =
+        conn.query_row("SELECT COUNT(*) FROM startup_snapshots", [], |row| {
+            row.get(0)
+        })?;
+
+    let baseline_count_i64: i64 =
+        conn.query_row("SELECT COUNT(*) FROM change_baselines", [], |row| {
+            row.get(0)
+        })?;
+
+    Ok(HistoryStats {
+        boot_count: u64::try_from(boot_count_i64).unwrap_or(0),
+        oldest_boot_utc: oldest_raw.as_deref().map(parse_utc).transpose()?,
+        newest_boot_utc: newest_raw.as_deref().map(parse_utc).transpose()?,
+        snapshot_count: u64::try_from(snapshot_count_i64).unwrap_or(0),
+        baseline_count: u64::try_from(baseline_count_i64).unwrap_or(0),
+    })
 }

@@ -28,13 +28,17 @@ use chrono::{Duration, Utc};
 use serde_json::json;
 
 pub use background::{prefer_zh_language, should_auto_elevate};
+pub use boottime_storage::{
+    ConflictPolicy, HistoryArchive, ImportPlan, ImportReport, SnapshotConflictKey,
+    LATEST_ARCHIVE_FORMAT_VERSION,
+};
 pub use error::AppError;
 pub use export::{export_logs_to_dir, reveal_exported_file};
 pub use sync::is_current_boot_pending;
 pub use types::{
     AppPaths, BootDetailData, BootOverviewData, DashboardSnapshot, ExportHistoryResult,
-    ExportLogResult, HistoryExportPayload, LoadProgress, McpConfig, PostRunConfig, PostRunMode,
-    SyncPolicy, SyncReport, ToggleStartupResult, MCP_READ_ONLY_TOOLS,
+    ExportLogResult, LoadProgress, McpConfig, PostRunConfig, PostRunMode, SyncPolicy, SyncReport,
+    ToggleStartupResult, MCP_READ_ONLY_TOOLS,
 };
 pub use update::resolve_update_target;
 

@@ -3,7 +3,7 @@ use boottime_core::{
     BootTelemetryHost, CurrentBootInfo, ReadStatus, ShellCoreSnapshot, SlowdownItem,
     SlowdownRankingEntry, StartupInventory, StartupItem,
 };
-use boottime_storage::HistoryStore;
+use boottime_storage::{BootTelemetryEntry, HistoryStore};
 use chrono::{DateTime, Utc};
 
 use crate::error::AppError;
@@ -120,11 +120,6 @@ pub(crate) fn persist_telemetry_bundle(
         return Ok(report);
     }
 
-    for boot in &boots {
-        store.upsert_boot(boot)?;
-        report.synced_boots += 1;
-    }
-
     report.current_boot_pending = is_current_boot_pending(current_boot.as_ref(), boots.first());
 
     let user_sid = current_boot
@@ -132,18 +127,22 @@ pub(crate) fn persist_telemetry_bundle(
         .map(|c| c.current_user_sid.as_str())
         .unwrap_or("");
 
+    let mut entries = Vec::with_capacity(boots.len());
     for (i, boot) in boots.iter().enumerate() {
-        if slowdown_status == ReadStatus::Ok || !slowdowns.is_empty() {
+        let matching_slowdowns = if slowdown_status == ReadStatus::Ok || !slowdowns.is_empty() {
             let matching: Vec<SlowdownItem> = slowdowns
                 .iter()
                 .filter(|s| slowdown_matches_boot(s, boot))
                 .cloned()
                 .collect();
-            if !matching.is_empty() {
-                store.upsert_slowdowns(&boot.boot_id, &matching)?;
-                report.synced_slowdowns += matching.len();
+            if matching.is_empty() {
+                None
+            } else {
+                Some(matching)
             }
-        }
+        } else {
+            None
+        };
 
         let next_boot_utc = if i > 0 {
             boots[i - 1].boot_start_utc
@@ -158,8 +157,17 @@ pub(crate) fn persist_telemetry_bundle(
 
         let attribution =
             resolve_boot_startup_default(boot, next_boot_utc, &shell_snapshot, user_sid);
-        store.upsert_attribution(&boot.boot_id, &attribution)?;
+
+        entries.push(BootTelemetryEntry {
+            boot: boot.clone(),
+            slowdowns: matching_slowdowns,
+            attribution: Some(attribution),
+        });
     }
+
+    let batch = store.ingest_telemetry_batch(&entries)?;
+    report.synced_boots = batch.boots_upserted;
+    report.synced_slowdowns = batch.slowdowns_written;
 
     Ok(report)
 }
