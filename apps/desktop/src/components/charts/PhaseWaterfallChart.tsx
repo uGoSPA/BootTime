@@ -1,10 +1,11 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { t, type Lang, type TranslationKeys } from '../../i18n';
-import type { BootRecord } from '../../types/boottime';
-import { buildPhaseWaterfall, formatDuration } from '../../utils/format';
+import type { BootRecord, PhaseWaterfallEntry } from '../../types/boottime';
+import { formatDuration } from '../../utils/format';
 
 interface PhaseWaterfallChartProps {
   boot: BootRecord;
+  phases: PhaseWaterfallEntry[];
   lang: Lang;
 }
 
@@ -25,9 +26,8 @@ const PHASE_COLORS: Record<string, string> = {
   total_ms: 'var(--win-ink)',
 };
 
-export function PhaseWaterfallChart({ boot, lang }: PhaseWaterfallChartProps) {
+export function PhaseWaterfallChart({ boot, phases, lang }: PhaseWaterfallChartProps) {
   const [hoveredPhase, setHoveredPhase] = useState<string | null>(null);
-  const entries = useMemo(() => buildPhaseWaterfall(boot), [boot]);
 
   const maxSpan = Math.max(
     boot.phases.total_ms,
@@ -63,7 +63,7 @@ export function PhaseWaterfallChart({ boot, lang }: PhaseWaterfallChartProps) {
 
       {/* Rows */}
       <div className="divide-y divide-[var(--win-stroke)] overflow-hidden rounded-md border border-[var(--win-stroke)] bg-[var(--win-card)]">
-        {entries.map((entry) => {
+        {phases.map((entry) => {
           const labelKey = `phase_${entry.phase}` as TranslationKeys;
           const localizedLabel = t(lang, labelKey) ?? entry.label;
           const duration = entry.duration_ms;

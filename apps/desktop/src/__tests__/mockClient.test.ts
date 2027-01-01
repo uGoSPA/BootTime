@@ -39,10 +39,14 @@ describe('mockClient (all 13 IPC methods)', () => {
     expect(top3[0].boot_id).toBe(all[0].boot_id);
   });
 
-  it('returns boot detail with slowdowns split and Shell-Core attribution', async () => {
+  it('returns boot detail with precomputed phases, slowdowns split, and Shell-Core attribution', async () => {
     const client = createMockClient();
     const detail = await client.getBootDetail();
     expect(detail.boot).toBeDefined();
+    expect(detail.phases.length).toBeGreaterThan(0);
+    expect(detail.phases.some((p) => p.phase === 'firmware_ms' && p.is_firmware)).toBe(true);
+    expect(detail.phases.some((p) => p.phase === 'main_path_ms' && p.is_summary)).toBe(true);
+    expect(detail.phases[detail.phases.length - 1]?.phase).toBe('total_ms');
     expect(detail.slowdowns.some((s) => s.placement === 'before_desktop')).toBe(true);
     expect(detail.slowdowns.some((s) => s.placement === 'unknown')).toBe(true);
     expect(detail.attribution?.post_desktop.state).toBe('ok');
@@ -164,17 +168,27 @@ describe('mockClient (all 13 IPC methods)', () => {
     expect(mcp.ai_prompt).toContain('get_boot_overview');
   });
 
-  it('exports valid JSON history dump', async () => {
+  it('exports valid HistoryArchive v1 JSON dump', async () => {
     const client = createMockClient();
     const raw = await client.exportHistoryJson();
     const parsed = JSON.parse(raw) as {
-      boots: unknown[];
+      format_version: number;
+      boots: Array<{ boot_id: string }>;
+      slowdowns_by_boot: Record<string, unknown[]>;
+      attributions_by_boot: Record<string, unknown>;
       baselines: unknown[];
-      stats: { boot_count: number };
+      startup_snapshots: unknown[];
+      latest_startup_snapshot: unknown;
+      stats: { boot_count: number; snapshot_count: number };
     };
+    expect(parsed.format_version).toBe(1);
     expect(parsed.stats.boot_count).toBe(12);
     expect(parsed.boots).toHaveLength(12);
+    expect(Object.keys(parsed.slowdowns_by_boot).length).toBeGreaterThan(0);
+    expect(Object.keys(parsed.attributions_by_boot).length).toBeGreaterThan(0);
     expect(parsed.baselines.length).toBeGreaterThanOrEqual(2);
+    expect(parsed.startup_snapshots).toHaveLength(parsed.stats.snapshot_count);
+    expect(parsed.latest_startup_snapshot).not.toBeNull();
   });
 
   it('supports update check, skip/restore, auto-check toggle, and simulated apply', async () => {
@@ -238,13 +252,17 @@ describe('mockClient (all 13 IPC methods)', () => {
     expect(enabled.always_run_as_admin).toBe(true);
 
     const relaunched = await client.relaunchAsAdmin();
-    expect(relaunched).toBe(true);
+    expect(relaunched.status).toBe('simulated');
+    if (relaunched.status === 'simulated') {
+      expect(relaunched.settings.is_elevated).toBe(true);
+      expect(relaunched.settings.always_run_as_admin).toBe(true);
+    }
     const afterRelaunch = await client.getBackgroundSettings();
     expect(afterRelaunch.is_elevated).toBe(true);
     expect(afterRelaunch.always_run_as_admin).toBe(true);
 
     const secondRelaunch = await client.relaunchAsAdmin();
-    expect(secondRelaunch).toBe(false);
+    expect(secondRelaunch).toEqual({ status: 'already_elevated' });
   });
 
   it('returns cached dashboard immediately, supports emptyCache, and emits live refresh progress', async () => {
@@ -284,7 +302,13 @@ describe('mockClient (all 13 IPC methods)', () => {
     expect(res.path).toContain(res.file_name);
     expect(res.bytes).toBeGreaterThan(0);
     expect(res.boot_count).toBeGreaterThan(0);
-    await expect(client.revealExportedFile(res.path)).resolves.toBeUndefined();
+    await expect(client.revealExportedFile(res.path)).resolves.toEqual({ simulated: true });
+    await expect(client.openWindowsSettings('ms-settings:startupapps')).resolves.toEqual({
+      simulated: true,
+    });
+    await expect(client.openExternalUrl('https://github.com/uGoSPA/BootTime')).resolves.toEqual({
+      simulated: true,
+    });
   });
 
   it('exports diagnostic logs to a timestamped file metadata record via exportLogsToFile', async () => {
@@ -294,7 +318,7 @@ describe('mockClient (all 13 IPC methods)', () => {
     expect(res.path).toContain(res.file_name);
     expect(res.bytes).toBeGreaterThan(0);
     expect(res.line_count).toBeGreaterThan(0);
-    await expect(client.revealExportedFile(res.path)).resolves.toBeUndefined();
+    await expect(client.revealExportedFile(res.path)).resolves.toEqual({ simulated: true });
   });
 
   it('toggles hibernate resume notification in lockstep with parent startup task', async () => {

@@ -3,8 +3,8 @@ use boottime_app::{
     LoadProgress, McpConfig, ToggleStartupResult,
 };
 use boottime_core::{
-    AclStatus, BootRecord, ChangeBaseline, CurrentBootInfo, SlowdownItem, SlowdownRankingEntry,
-    StartupAttribution, StartupInventory, ToggleOutcome,
+    AclStatus, BootRecord, ChangeBaseline, CurrentBootInfo, PhaseWaterfallEntry, SlowdownItem,
+    SlowdownRankingEntry, StartupAttribution, StartupInventory, ToggleOutcome,
 };
 use boottime_storage::HistoryStats;
 use serde::{Deserialize, Serialize};
@@ -40,6 +40,7 @@ impl From<BootOverviewData> for BootOverviewDto {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BootDetailDto {
     pub boot: BootRecord,
+    pub phases: Vec<PhaseWaterfallEntry>,
     pub slowdowns: Vec<SlowdownItem>,
     pub attribution: Option<StartupAttribution>,
 }
@@ -48,6 +49,7 @@ impl From<BootDetailData> for BootDetailDto {
     fn from(data: BootDetailData) -> Self {
         Self {
             boot: data.boot,
+            phases: data.phases,
             slowdowns: data.slowdowns,
             attribution: data.attribution,
         }
@@ -206,5 +208,43 @@ mod tests {
         assert!(dto.pending_current_boot);
         assert_eq!(dto.firmware_ms, Some(3_400));
         assert_eq!(dto.db_path, "history.db");
+    }
+
+    #[test]
+    fn detail_dto_forwards_precomputed_phase_waterfall() {
+        use boottime_core::{build_phase_waterfall, parse_boot_event_100};
+
+        let xml = r#"<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+            <System>
+                <EventID>100</EventID>
+                <TimeCreated SystemTime="2026-12-28T08:21:00.000Z"/>
+            </System>
+            <EventData>
+                <Data Name="BootStartTime">2026-12-28T08:19:03.000Z</Data>
+                <Data Name="BootTime">17500</Data>
+                <Data Name="MainPathBootTime">9500</Data>
+                <Data Name="BootPostBootTime">8000</Data>
+                <Data Name="BootKernelInitTime">1100</Data>
+                <Data Name="BootDriverInitTime">1800</Data>
+                <Data Name="BootDevicesInitTime">900</Data>
+                <Data Name="BootPrefetchInitTime">500</Data>
+                <Data Name="BootSmssInitTime">1200</Data>
+                <Data Name="BootUserLogonTime">2300</Data>
+                <Data Name="BootExplorerInitTime">1700</Data>
+            </EventData>
+        </Event>"#;
+
+        let boot = parse_boot_event_100(xml, None, Some(4_200)).expect("valid Event 100 XML");
+        let phases = build_phase_waterfall(&boot);
+        let dto = BootDetailDto::from(BootDetailData {
+            boot,
+            phases: phases.clone(),
+            slowdowns: Vec::new(),
+            attribution: None,
+        });
+
+        assert_eq!(dto.phases, phases);
+        assert!(dto.phases.iter().any(|p| p.phase == "firmware_ms"));
+        assert!(!dto.phases.iter().any(|p| p.phase == "shell_startup_ms"));
     }
 }

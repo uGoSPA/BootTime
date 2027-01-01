@@ -859,12 +859,11 @@ export function App() {
   const handleRelaunchAsAdmin = useCallback(async () => {
     try {
       setBgBusy(true);
-      const relaunched = await client.relaunchAsAdmin();
-      if (client.isDemo) {
-        const refreshed = await client.getBackgroundSettings();
-        setBackgroundSettings(refreshed);
+      const outcome = await client.relaunchAsAdmin();
+      if (outcome.status === 'simulated') {
+        setBackgroundSettings(outcome.settings);
         pushToast('info', t(lang, 'adminDemoElevatedToast'));
-      } else if (relaunched) {
+      } else if (outcome.status === 'restarting') {
         pushToast('success', t(lang, 'adminRestartingToast'));
       } else {
         pushToast('info', t(lang, 'adminAlreadyElevatedToast'));
@@ -878,12 +877,11 @@ export function App() {
 
   const handleOpenWindowsSettings = useCallback(
     async (uri: string) => {
-      if (client.isDemo) {
-        pushToast('info', t(lang, 'bgDemoSettingsOpened', { uri }));
-        return;
-      }
       try {
-        await client.openWindowsSettings(uri);
+        const outcome = await client.openWindowsSettings(uri);
+        if (outcome.simulated) {
+          pushToast('info', t(lang, 'bgDemoSettingsOpened', { uri }));
+        }
       } catch (err) {
         pushToast('error', err instanceof Error ? err.message : String(err));
       }
@@ -893,12 +891,11 @@ export function App() {
 
   const handleOpenExternalUrl = useCallback(
     async (url: string) => {
-      if (client.isDemo) {
-        pushToast('info', t(lang, 'updateDemoExternalLinkToast', { url }));
-        return;
-      }
       try {
-        await client.openExternalUrl(url);
+        const outcome = await client.openExternalUrl(url);
+        if (outcome.simulated) {
+          pushToast('info', t(lang, 'updateDemoExternalLinkToast', { url }));
+        }
       } catch (err) {
         pushToast('error', err instanceof Error ? err.message : String(err));
       }
@@ -935,7 +932,7 @@ export function App() {
       const outcome = await client.applyUpdate(target, (progress) => {
         setUpdateProgress(progress);
       });
-      if (client.isDemo) {
+      if (!outcome.requires_restart) {
         pushToast(
           'info',
           t(lang, 'updateDemoAppliedToast', {
@@ -1027,18 +1024,6 @@ export function App() {
     setExportingHistory(true);
     try {
       const res = await client.exportHistoryToFile();
-      if (client.isDemo) {
-        const json = await client.exportHistoryJson();
-        const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = res.file_name;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        URL.revokeObjectURL(url);
-      }
       setLastExport(res);
       pushToast('success', t(lang, 'dbExportSuccessPath', { path: res.path }));
     } catch (err) {
@@ -1055,24 +1040,6 @@ export function App() {
     setExportingLogs(true);
     try {
       const res = await client.exportLogsToFile();
-      if (client.isDemo) {
-        const sample = [
-          'BootTime Diagnostic Logs (Demo Mode)',
-          `Exported: ${new Date().toISOString()}`,
-          `Version: v${APP_VERSION}`,
-          '',
-          `${new Date().toISOString()} [INFO] [app] launch v${APP_VERSION} elevated=false`,
-        ].join('\n');
-        const blob = new Blob([sample], { type: 'text/plain;charset=utf-8' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = res.file_name;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        URL.revokeObjectURL(url);
-      }
       setLastExport({ path: res.path, file_name: res.file_name, bytes: res.bytes });
       pushToast('success', t(lang, 'dbExportSuccessPath', { path: res.path }));
     } catch (err) {
@@ -1085,12 +1052,11 @@ export function App() {
 
   const handleRevealExportedFile = useCallback(
     async (path: string) => {
-      if (client.isDemo) {
-        pushToast('info', t(lang, 'dbDemoRevealToast', { path }));
-        return;
-      }
       try {
-        await client.revealExportedFile(path);
+        const outcome = await client.revealExportedFile(path);
+        if (outcome.simulated) {
+          pushToast('info', t(lang, 'dbDemoRevealToast', { path }));
+        }
       } catch (err) {
         pushToast('error', err instanceof Error ? err.message : String(err));
       }

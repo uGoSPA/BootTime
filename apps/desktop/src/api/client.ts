@@ -7,6 +7,7 @@ import type {
   BootRecord,
   BootTimeClient,
   ChangeBaseline,
+  ClientActionOutcome,
   CompareBootsArgs,
   DashboardSnapshotDto,
   ExportHistoryResultDto,
@@ -19,6 +20,7 @@ import type {
   ListStartupItemsArgs,
   LoadProgressDto,
   McpConfigDto,
+  RelaunchOutcome,
   ReleaseInfo,
   SlowdownRankingEntry,
   StartupInventory,
@@ -97,7 +99,10 @@ function createTauriClient(): BootTimeClient {
     exportHistoryJson: () => call<string>('export_history_json'),
     exportHistoryToFile: () => call<ExportHistoryResultDto>('export_history_to_file'),
     exportLogsToFile: () => call<ExportLogResultDto>('export_logs_to_file'),
-    revealExportedFile: (path: string) => call<void>('reveal_exported_file', { path }),
+    revealExportedFile: async (path: string): Promise<ClientActionOutcome> => {
+      await call<void>('reveal_exported_file', { path });
+      return { simulated: false };
+    },
     getBackgroundSettings: () => call<BackgroundSettings>('get_background_settings'),
     setStartupTaskEnabled: (enabled: boolean) =>
       call<BackgroundSettings>('set_startup_task_enabled', { enabled }),
@@ -111,8 +116,14 @@ function createTauriClient(): BootTimeClient {
     repairWindowsIdentity: () => call<BackgroundSettings>('repair_windows_identity'),
     setAlwaysRunAsAdmin: (enabled: boolean) =>
       call<BackgroundSettings>('set_always_run_as_admin', { enabled }),
-    relaunchAsAdmin: () => call<boolean>('relaunch_as_admin'),
-    openWindowsSettings: (uri: string) => call<void>('open_windows_settings', { uri }),
+    relaunchAsAdmin: async (): Promise<RelaunchOutcome> => {
+      const relaunched = await call<boolean>('relaunch_as_admin');
+      return { status: relaunched ? 'restarting' : 'already_elevated' };
+    },
+    openWindowsSettings: async (uri: string): Promise<ClientActionOutcome> => {
+      await call<void>('open_windows_settings', { uri });
+      return { simulated: false };
+    },
     getLaunchTarget: () => call<LaunchTarget | null>('get_launch_target'),
     getSystemAppearance: () => call<SystemAppearance>('get_system_appearance'),
     getUpdateSettings: () => call<UpdateSettings>('get_update_settings'),
@@ -143,7 +154,10 @@ function createTauriClient(): BootTimeClient {
         }
       }
     },
-    openExternalUrl: (url: string) => call<void>('open_external_url', { url }),
+    openExternalUrl: async (url: string): Promise<ClientActionOutcome> => {
+      await call<void>('open_external_url', { url });
+      return { simulated: false };
+    },
   };
 }
 

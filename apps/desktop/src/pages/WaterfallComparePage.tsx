@@ -232,7 +232,11 @@ export function WaterfallComparePage({
                     {t(lang, 'phaseWaterfallSubtitle')}
                   </p>
                 </div>
-                <PhaseWaterfallChart boot={bootDetail.boot} lang={lang} />
+                <PhaseWaterfallChart
+                  boot={bootDetail.boot}
+                  phases={bootDetail.phases}
+                  lang={lang}
+                />
               </section>
 
               {/* Slowdowns split into Before Desktop vs Unknown */}

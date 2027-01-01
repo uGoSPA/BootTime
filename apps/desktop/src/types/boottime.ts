@@ -271,6 +271,7 @@ export interface BootOverviewDto {
 
 export interface BootDetailDto {
   boot: BootRecord;
+  phases: PhaseWaterfallEntry[];
   slowdowns: SlowdownItem[];
   attribution: StartupAttribution | null;
 }
@@ -462,7 +463,29 @@ export interface ExportLogResultDto {
   line_count: number;
 }
 
+export interface HistoryArchiveDto {
+  format_version: number;
+  exported_at_utc: string;
+  stats: HistoryStats;
+  boots: BootRecord[];
+  slowdowns_by_boot: Record<string, SlowdownItem[]>;
+  attributions_by_boot?: Record<string, StartupAttribution>;
+  baselines: ChangeBaseline[];
+  startup_snapshots: StartupInventory[];
+  latest_startup_snapshot: StartupInventory | null;
+}
+
+export interface ClientActionOutcome {
+  simulated: boolean;
+}
+
+export type RelaunchOutcome =
+  | { status: 'restarting' }
+  | { status: 'already_elevated' }
+  | { status: 'simulated'; settings: BackgroundSettings };
+
 export interface BootTimeClient {
+  /** Purely presentational badge flag for Demo Mode UI; callers must not branch behavior on it. */
   isDemo: boolean;
   getCachedDashboard(): Promise<DashboardSnapshotDto>;
   refreshLiveDashboard(
@@ -483,7 +506,7 @@ export interface BootTimeClient {
   exportHistoryJson(): Promise<string>;
   exportHistoryToFile(): Promise<ExportHistoryResultDto>;
   exportLogsToFile(): Promise<ExportLogResultDto>;
-  revealExportedFile(path: string): Promise<void>;
+  revealExportedFile(path: string): Promise<ClientActionOutcome>;
   getBackgroundSettings(): Promise<BackgroundSettings>;
   setStartupTaskEnabled(enabled: boolean): Promise<BackgroundSettings>;
   setPostBootNotifyEnabled(enabled: boolean): Promise<BackgroundSettings>;
@@ -492,8 +515,8 @@ export interface BootTimeClient {
   sendTestBootNotification(lang?: string): Promise<void>;
   repairWindowsIdentity(): Promise<BackgroundSettings>;
   setAlwaysRunAsAdmin(enabled: boolean): Promise<BackgroundSettings>;
-  relaunchAsAdmin(): Promise<boolean>;
-  openWindowsSettings(uri: string): Promise<void>;
+  relaunchAsAdmin(): Promise<RelaunchOutcome>;
+  openWindowsSettings(uri: string): Promise<ClientActionOutcome>;
   getLaunchTarget(): Promise<LaunchTarget | null>;
   getSystemAppearance(): Promise<SystemAppearance>;
   getUpdateSettings(): Promise<UpdateSettings>;
@@ -504,5 +527,5 @@ export interface BootTimeClient {
     release: ReleaseInfo,
     onProgress?: (progress: UpdateProgress) => void,
   ): Promise<UpdateApplyOutcome>;
-  openExternalUrl(url: string): Promise<void>;
+  openExternalUrl(url: string): Promise<ClientActionOutcome>;
 }

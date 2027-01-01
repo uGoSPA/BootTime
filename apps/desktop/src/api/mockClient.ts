@@ -7,12 +7,14 @@ import type {
   BootRecord,
   BootTimeClient,
   ChangeBaseline,
+  ClientActionOutcome,
   CompareBootsArgs,
   DashboardSnapshotDto,
   ExportHistoryResultDto,
   ExportLogResultDto,
   GetBootDetailArgs,
   GetSlowdownRankingArgs,
+  HistoryArchiveDto,
   LaunchTarget,
   ListBootsArgs,
   ListChangeHistoryArgs,
@@ -20,6 +22,8 @@ import type {
   LoadProgressDto,
   McpConfigDto,
   PhaseDelta,
+  PhaseWaterfallEntry,
+  RelaunchOutcome,
   ReleaseInfo,
   SlowdownRankingEntry,
   StartupInventory,
@@ -43,6 +47,160 @@ import {
   groupStartupInventory,
   MCP_READ_ONLY_TOOLS,
 } from './mockData';
+
+function triggerBrowserDownload(fileName: string, content: string, mimeType: string): void {
+  if (
+    typeof document === 'undefined' ||
+    typeof URL === 'undefined' ||
+    typeof URL.createObjectURL !== 'function'
+  ) {
+    return;
+  }
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+/**
+ * Demo-only fixture helper mirroring `boottime_core::build_phase_waterfall`.
+ * Production Tauri builds receive precomputed `phases` directly from Rust `BootDetailDto`.
+ */
+function buildDemoPhaseWaterfall(record: BootRecord): PhaseWaterfallEntry[] {
+  const p = record.phases;
+  const entries: PhaseWaterfallEntry[] = [];
+  let cursor = 0;
+
+  const fw = record.firmware_ms ?? p.firmware_ms;
+  if (fw !== null && fw !== undefined) {
+    entries.push({
+      phase: 'firmware_ms',
+      label: 'Firmware (BIOS/UEFI POST)',
+      duration_ms: fw,
+      start_offset_ms: 0,
+      is_summary: false,
+      is_firmware: true,
+    });
+  }
+
+  const isResumeBreakdown =
+    p.hiber_read_ms !== null &&
+    p.hiber_read_ms !== undefined &&
+    p.kernel_init_ms === null &&
+    p.smss_init_ms === null &&
+    p.winlogon_init_ms === null &&
+    p.explorer_init_ms === null;
+
+  if (p.hiber_read_ms !== null && p.hiber_read_ms !== undefined) {
+    const startOffset = cursor;
+    cursor += p.hiber_read_ms;
+    entries.push({
+      phase: 'hiber_read_ms',
+      label: 'Hibernate image read',
+      duration_ms: p.hiber_read_ms,
+      start_offset_ms: startOffset,
+      is_summary: false,
+      is_firmware: false,
+    });
+  }
+
+  if (isResumeBreakdown) {
+    const resumePhases: Array<[string, string, number | null]> = [
+      ['driver_init_ms', 'Driver init', p.driver_init_ms],
+      ['devices_init_ms', 'Devices init', p.devices_init_ms],
+    ];
+    for (const [phase, label, duration] of resumePhases) {
+      if (duration !== null) {
+        const startOffset = cursor;
+        cursor += duration;
+        entries.push({
+          phase,
+          label,
+          duration_ms: duration,
+          start_offset_ms: startOffset,
+          is_summary: false,
+          is_firmware: false,
+        });
+      }
+    }
+  } else {
+    const preDesktop: Array<[string, string, number | null]> = [
+      ['kernel_init_ms', 'Kernel init', p.kernel_init_ms],
+      ['driver_init_ms', 'Driver init', p.driver_init_ms],
+      ['devices_init_ms', 'Devices init', p.devices_init_ms],
+      ['prefetch_init_ms', 'Prefetch init', p.prefetch_init_ms],
+      ['smss_init_ms', 'Session Manager (SMSS)', p.smss_init_ms],
+      ['winlogon_init_ms', 'Winlogon init', p.winlogon_init_ms],
+      ['explorer_init_ms', 'Explorer init', p.explorer_init_ms],
+      ['shell_startup_ms', 'Shell startup', p.shell_startup_ms],
+    ];
+
+    for (const [phase, label, duration] of preDesktop) {
+      if (phase === 'shell_startup_ms' && duration === null) {
+        continue;
+      }
+      const startOffset = duration !== null ? cursor : null;
+      if (duration !== null) {
+        cursor += duration;
+      }
+      entries.push({
+        phase,
+        label,
+        duration_ms: duration,
+        start_offset_ms: startOffset,
+        is_summary: false,
+        is_firmware: false,
+      });
+    }
+  }
+
+  entries.push({
+    phase: 'main_path_ms',
+    label: 'To desktop (MainPath)',
+    duration_ms: p.main_path_ms,
+    start_offset_ms: 0,
+    is_summary: true,
+    is_firmware: false,
+  });
+
+  if (!isResumeBreakdown || p.user_logon_wait_ms > 0) {
+    entries.push({
+      phase: 'user_logon_wait_ms',
+      label: 'User logon wait',
+      duration_ms: p.user_logon_wait_ms,
+      start_offset_ms: null,
+      is_summary: false,
+      is_firmware: false,
+    });
+  }
+
+  if (!isResumeBreakdown || p.post_boot_ms > 0) {
+    entries.push({
+      phase: 'post_boot_ms',
+      label: 'After desktop (PostBoot)',
+      duration_ms: p.post_boot_ms,
+      start_offset_ms: p.main_path_ms,
+      is_summary: true,
+      is_firmware: false,
+    });
+  }
+
+  entries.push({
+    phase: 'total_ms',
+    label: 'Total OS boot',
+    duration_ms: p.total_ms,
+    start_offset_ms: 0,
+    is_summary: true,
+    is_firmware: false,
+  });
+
+  return entries;
+}
 
 function avgRequired(boots: BootRecord[], pick: (b: BootRecord) => number): number | null {
   if (boots.length === 0) return null;
@@ -254,7 +412,6 @@ export function createMockClient(options?: MockClientOptions): BootTimeClient {
   }));
   let baselines: ChangeBaseline[] = DEMO_INITIAL_BASELINES.map((b) => ({ ...b }));
   let acl: AclStatus = { ...DEMO_INITIAL_ACL };
-  let snapshotCount = 6;
   let seqCounter = 3;
 
   // Snapshot before Baseline 1 (both OneDrive & Adobe CC enabled)
@@ -279,6 +436,13 @@ export function createMockClient(options?: MockClientOptions): BootTimeClient {
       '2026-12-20T10:00:01.000Z',
     );
 
+  // Chronological Startup Item snapshots matching HistoryArchive v1 (`startup_snapshots`)
+  const startupSnapshots: StartupInventory[] = [
+    snapshotInitial(),
+    snapshotAfterOneDrive(),
+    groupStartupInventory(startupItems, true, '2026-12-24T12:00:01.000Z'),
+  ];
+
   const sortedBootsDesc = () =>
     [...boots].sort(
       (a, b) => new Date(b.boot_start_utc).getTime() - new Date(a.boot_start_utc).getTime(),
@@ -288,9 +452,10 @@ export function createMockClient(options?: MockClientOptions): BootTimeClient {
     const desc = sortedBootsDesc();
     const asc = [...desc].reverse();
     const latestBoot = desc[0] ?? null;
+    // Matches crates/boottime-app/src/sync.rs `is_current_boot_pending`
     const pendingCurrentBoot = latestBoot
       ? new Date(DEMO_CURRENT_BOOT.last_boot_utc).getTime() >
-        new Date(latestBoot.boot_start_utc).getTime()
+        new Date(latestBoot.recorded_at_utc).getTime()
       : true;
 
     return {
@@ -302,7 +467,7 @@ export function createMockClient(options?: MockClientOptions): BootTimeClient {
         boot_count: boots.length,
         oldest_boot_utc: asc[0]?.boot_start_utc ?? null,
         newest_boot_utc: desc[0]?.boot_start_utc ?? null,
-        snapshot_count: snapshotCount,
+        snapshot_count: startupSnapshots.length,
         baseline_count: baselines.length,
       },
       latest_boot: latestBoot ? { ...latestBoot, phases: { ...latestBoot.phases } } : null,
@@ -324,10 +489,12 @@ export function createMockClient(options?: MockClientOptions): BootTimeClient {
     if (!boot) {
       throw new Error('No boot records available.');
     }
+    const bootCopy = { ...boot, phases: { ...boot.phases } };
     const slowdowns = (slowdownsMap[boot.boot_id] ?? []).map((s) => ({ ...s }));
     const attribution = attributionsMap[boot.boot_id] ?? null;
     return {
-      boot: { ...boot, phases: { ...boot.phases } },
+      boot: bootCopy,
+      phases: buildDemoPhaseWaterfall(bootCopy),
       slowdowns,
       attribution,
     };
@@ -514,9 +681,9 @@ export function createMockClient(options?: MockClientOptions): BootTimeClient {
     const previousState = item.state;
     const newState = args.enabled ? 'enabled' : 'disabled';
     startupItems = startupItems.map((it, i) => (i === idx ? { ...it, state: newState } : it));
-    snapshotCount += 1;
 
     const changedAt = new Date().toISOString();
+    startupSnapshots.push(groupStartupInventory(startupItems, true, changedAt));
     const baseline: ChangeBaseline = {
       id: `baseline-demo-${String(seqCounter++).padStart(3, '0')}`,
       changed_at_utc: changedAt,
@@ -602,20 +769,18 @@ export function createMockClient(options?: MockClientOptions): BootTimeClient {
 
   const exportHistoryJson = async (): Promise<string> => {
     const overview = await getBootOverview();
-    const inventory = await listStartupItems({ includeAdvanced: true });
-    return JSON.stringify(
-      {
-        exported_at_utc: new Date().toISOString(),
-        mode: 'demo',
-        stats: overview.stats,
-        boots: sortedBootsDesc(),
-        slowdowns: slowdownsMap,
-        baselines: await listChangeHistory(),
-        latest_startup_snapshot: inventory,
-      },
-      null,
-      2,
-    );
+    const archive: HistoryArchiveDto = {
+      format_version: 1,
+      exported_at_utc: new Date().toISOString(),
+      stats: overview.stats,
+      boots: sortedBootsDesc(),
+      slowdowns_by_boot: slowdownsMap,
+      attributions_by_boot: attributionsMap,
+      baselines: await listChangeHistory(),
+      startup_snapshots: [...startupSnapshots],
+      latest_startup_snapshot: startupSnapshots[startupSnapshots.length - 1] ?? null,
+    };
+    return JSON.stringify(archive, null, 2);
   };
 
   const exportHistoryToFile = async (): Promise<ExportHistoryResultDto> => {
@@ -624,6 +789,7 @@ export function createMockClient(options?: MockClientOptions): BootTimeClient {
     const pad = (n: number) => String(n).padStart(2, '0');
     const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
     const fileName = `boottime-history-${stamp}.json`;
+    triggerBrowserDownload(fileName, json, 'application/json;charset=utf-8');
     const bytes = new TextEncoder().encode(json).length;
     return {
       path: `Downloads\\${fileName}`,
@@ -646,6 +812,7 @@ export function createMockClient(options?: MockClientOptions): BootTimeClient {
       `${now.toISOString()} [INFO] [app] launch v3.8.0 elevated=false`,
       `${now.toISOString()} [INFO] [update.check] current=3.8.0 latest=3.9.0 available=true`,
     ].join('\n');
+    triggerBrowserDownload(fileName, sample, 'text/plain;charset=utf-8');
     const bytes = new TextEncoder().encode(sample).length;
     return {
       path: `Downloads\\${fileName}`,
@@ -655,8 +822,9 @@ export function createMockClient(options?: MockClientOptions): BootTimeClient {
     };
   };
 
-  const revealExportedFile = async (_path: string): Promise<void> => {
+  const revealExportedFile = async (_path: string): Promise<ClientActionOutcome> => {
     // Demo mode surfaces confirmation via toast stack.
+    return { simulated: true };
   };
 
   const ALWAYS_ADMIN_KEY = 'boottime.demo.alwaysRunAsAdmin';
@@ -774,19 +942,25 @@ export function createMockClient(options?: MockClientOptions): BootTimeClient {
     return { ...backgroundState };
   };
 
-  const relaunchAsAdmin = async (): Promise<boolean> => {
-    if (demoElevated) return false;
+  const relaunchAsAdmin = async (): Promise<RelaunchOutcome> => {
+    if (demoElevated) {
+      return { status: 'already_elevated' };
+    }
     demoElevated = true;
     backgroundState = {
       ...backgroundState,
       is_elevated: true,
       always_run_as_admin: demoAlwaysRunAsAdmin,
     };
-    return true;
+    return {
+      status: 'simulated',
+      settings: { ...backgroundState },
+    };
   };
 
-  const openWindowsSettings = async (_uri: string): Promise<void> => {
+  const openWindowsSettings = async (_uri: string): Promise<ClientActionOutcome> => {
     // Demo mode surfaces a toast describing the Windows Settings URI.
+    return { simulated: true };
   };
 
   const getLaunchTarget = async (): Promise<LaunchTarget | null> => null;
@@ -1000,8 +1174,9 @@ export function createMockClient(options?: MockClientOptions): BootTimeClient {
     };
   };
 
-  const openExternalUrl = async (_url: string): Promise<void> => {
+  const openExternalUrl = async (_url: string): Promise<ClientActionOutcome> => {
     // Demo mode surfaces confirmation via toast stack.
+    return { simulated: true };
   };
 
   const getSystemAppearance = async () => ({

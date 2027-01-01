@@ -7,14 +7,13 @@ import { UpdateModal } from '../components/UpdateModal';
 import { BootTypeBadge, bootTypeLabel } from '../components/ui/Badges';
 import { BootTrendChart } from '../components/charts/BootTrendChart';
 import { PhaseWaterfallChart } from '../components/charts/PhaseWaterfallChart';
-import { buildPhaseWaterfall } from '../utils/format';
 import { getLocalizedReleaseNotes, getReleaseHighlights } from '../data/whatsNew';
 import { AboutPage } from '../pages/AboutPage';
 import { OverviewPage } from '../pages/OverviewPage';
 import { SettingsAiPage } from '../pages/SettingsAiPage';
 import { StartupManagerPage } from '../pages/StartupManagerPage';
 import { WaterfallComparePage } from '../pages/WaterfallComparePage';
-import type { BootRecord } from '../types/boottime';
+import type { BootRecord, PhaseWaterfallEntry } from '../types/boottime';
 
 const noop = () => {};
 
@@ -1005,20 +1004,56 @@ describe('SSR rendering of all 4 core pages', () => {
       startup_apps_count: 0,
     };
 
-    const entries = buildPhaseWaterfall(resumeBoot);
-    expect(entries.map((e) => e.phase)).toEqual([
-      'firmware_ms',
-      'hiber_read_ms',
-      'driver_init_ms',
-      'main_path_ms',
-      'total_ms',
-    ]);
+    const resumePhases: PhaseWaterfallEntry[] = [
+      {
+        phase: 'firmware_ms',
+        label: 'Firmware (BIOS/UEFI POST)',
+        duration_ms: 2886,
+        start_offset_ms: 0,
+        is_summary: false,
+        is_firmware: true,
+      },
+      {
+        phase: 'hiber_read_ms',
+        label: 'Hibernate image read',
+        duration_ms: 2997,
+        start_offset_ms: 0,
+        is_summary: false,
+        is_firmware: false,
+      },
+      {
+        phase: 'driver_init_ms',
+        label: 'Driver init',
+        duration_ms: 1378,
+        start_offset_ms: 2997,
+        is_summary: false,
+        is_firmware: false,
+      },
+      {
+        phase: 'main_path_ms',
+        label: 'To desktop (MainPath)',
+        duration_ms: 5870,
+        start_offset_ms: 0,
+        is_summary: true,
+        is_firmware: false,
+      },
+      {
+        phase: 'total_ms',
+        label: 'Total OS boot',
+        duration_ms: 5870,
+        start_offset_ms: 0,
+        is_summary: true,
+        is_firmware: false,
+      },
+    ];
 
-    const zhHtml = renderToStaticMarkup(<PhaseWaterfallChart boot={resumeBoot} lang="zh-CN" />);
+    const zhHtml = renderToStaticMarkup(
+      <PhaseWaterfallChart boot={resumeBoot} phases={resumePhases} lang="zh-CN" />,
+    );
     expect(zhHtml).toContain('休眠镜像读取');
     expect(zhHtml).not.toContain('内核初始化');
 
-    // #4: Cold/Fast boot on Windows 10/11 omits absent shell_startup_ms instead of showing "Not reported".
+    // #4: Cold/Fast boot on Windows 10/11 renders precomputed phases without absent shell_startup_ms.
     const win11Boot: BootRecord = {
       ...resumeBoot,
       boot_type: 'cold',
@@ -1038,11 +1073,38 @@ describe('SSR rendering of all 4 core pages', () => {
         total_ms: 64773,
       },
     };
-    const win11Entries = buildPhaseWaterfall(win11Boot);
-    expect(win11Entries.some((e) => e.phase === 'winlogon_init_ms' && e.duration_ms === 1087)).toBe(
-      true,
+    const win11Phases: PhaseWaterfallEntry[] = [
+      {
+        phase: 'winlogon_init_ms',
+        label: 'Winlogon init',
+        duration_ms: 1087,
+        start_offset_ms: 23540,
+        is_summary: false,
+        is_firmware: false,
+      },
+      {
+        phase: 'main_path_ms',
+        label: 'To desktop (MainPath)',
+        duration_ms: 28829,
+        start_offset_ms: 0,
+        is_summary: true,
+        is_firmware: false,
+      },
+      {
+        phase: 'total_ms',
+        label: 'Total OS boot',
+        duration_ms: 64773,
+        start_offset_ms: 0,
+        is_summary: true,
+        is_firmware: false,
+      },
+    ];
+    const win11Html = renderToStaticMarkup(
+      <PhaseWaterfallChart boot={win11Boot} phases={win11Phases} lang="en-US" />,
     );
-    expect(win11Entries.some((e) => e.phase === 'shell_startup_ms')).toBe(false);
+    expect(win11Html).toContain('Winlogon');
+    expect(win11Html).toContain('1.09 s');
+    expect(win11Html).not.toContain('Shell startup');
   });
 
   it('renders Hibernate Resume notification child card in SettingsAiPage (active and paused)', async () => {
