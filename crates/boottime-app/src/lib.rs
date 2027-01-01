@@ -27,13 +27,13 @@ use boottime_storage::HistoryStore;
 use chrono::{Duration, Utc};
 use serde_json::json;
 
-pub use background::{prefer_zh_language, should_auto_elevate};
+pub use background::{resolve_preferred_locale, should_auto_elevate};
 pub use boottime_storage::{
     ConflictPolicy, HistoryArchive, ImportPlan, ImportReport, SnapshotConflictKey,
     LATEST_ARCHIVE_FORMAT_VERSION,
 };
 pub use error::AppError;
-pub use export::{export_logs_to_dir, reveal_exported_file};
+pub use export::export_logs_to_dir;
 pub use sync::is_current_boot_pending;
 pub use types::{
     AppPaths, BootDetailData, BootOverviewData, DashboardSnapshot, ExportHistoryResult,

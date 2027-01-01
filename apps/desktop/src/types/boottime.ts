@@ -363,6 +363,7 @@ export interface ReleaseInfo {
   version: string;
   name: string;
   body: string;
+  localized_notes?: Record<string, string>;
   html_url: string;
   published_at: string | null;
   prerelease: boolean;

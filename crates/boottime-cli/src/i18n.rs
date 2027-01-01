@@ -1,69 +1,34 @@
 use boottime_core::{
-    AclState, BootDegradationInfo, BootType, ControlCapability, SlowdownKind, StartupSourceKind,
-    StartupState,
+    AclState, BackgroundSettings, BootDegradationInfo, BootType, ControlCapability, InstallEdition,
+    Locale, SlowdownKind, StartupSourceKind, StartupState, UpdateApplyOutcome, UpdateCheckResult,
 };
 
-/// Supported UI languages for CLI text output.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Lang {
-    En,
-    Zh,
-}
+/// Canonical CLI locale type, unified directly with [`boottime_core::Locale`].
+pub type Lang = Locale;
 
-impl Lang {
-    /// Detects language from `LC_ALL`, `LC_MESSAGES`, or `LANG`, defaulting to English.
-    pub fn detect() -> Self {
-        for var in ["LC_ALL", "LC_MESSAGES", "LANG"] {
-            if let Ok(val) = std::env::var(var) {
-                let trimmed = val.trim().to_ascii_lowercase();
-                if !trimmed.is_empty() && trimmed != "c" && trimmed != "posix" {
-                    return if trimmed.starts_with("zh") {
-                        Self::Zh
-                    } else {
-                        Self::En
-                    };
-                }
-            }
-        }
-        Self::En
-    }
-
-    /// Parses an explicit `--lang` argument value.
-    pub fn parse_code(code: &str) -> Option<Self> {
-        match code.trim().to_ascii_lowercase().as_str() {
-            "en" | "en-us" | "en_us" => Some(Self::En),
-            "zh" | "zh-cn" | "zh_cn" | "zh-hans" => Some(Self::Zh),
-            _ => None,
-        }
-    }
-
-    pub fn code(self) -> &'static str {
-        match self {
-            Self::En => "en-US",
-            Self::Zh => "zh-CN",
-        }
-    }
-}
-
-/// Lightweight bilingual string table preserving BootTime's en-US and zh-CN phrasing.
+/// Localized CLI string catalog backed by [`boottime_core::Locale`].
 #[derive(Debug, Clone, Copy)]
 pub struct Text {
-    lang: Lang,
+    locale: Locale,
 }
 
 impl Text {
-    pub fn new(lang: Lang) -> Self {
-        Self { lang }
+    pub fn new(locale: Locale) -> Self {
+        Self { locale }
     }
 
-    pub fn lang(self) -> Lang {
-        self.lang
+    pub fn locale(self) -> Locale {
+        self.locale
+    }
+
+    pub fn lang(self) -> Locale {
+        self.locale
     }
 
     fn pick(self, en: &'static str, zh: &'static str) -> &'static str {
-        match self.lang {
-            Lang::En => en,
-            Lang::Zh => zh,
+        match self.locale {
+            Locale::EnUs => en,
+            Locale::ZhCn => zh,
         }
     }
 
@@ -82,23 +47,24 @@ impl Text {
     }
 
     pub fn read_failed(self, msg: &str) -> String {
-        match self.lang {
-            Lang::En => format!("Failed to read boot records: {msg}"),
-            Lang::Zh => format!("读取开机记录失败：{msg}"),
+        match self.locale {
+            Locale::EnUs => format!("Failed to read boot records: {msg}"),
+            Locale::ZhCn => format!("读取开机记录失败：{msg}"),
         }
     }
 
     pub fn last_boot(self, ts: &str) -> String {
-        match self.lang {
-            Lang::En => format!("Current boot started: {ts}"),
-            Lang::Zh => format!("本次开机时刻：{ts}"),
+        match self.locale {
+            Locale::EnUs => format!("Current boot started: {ts}"),
+            Locale::ZhCn => format!("本次开机时刻：{ts}"),
         }
     }
 
     pub fn bios_time(self, secs: f64) -> String {
-        match self.lang {
-            Lang::En => format!("Last BIOS time: {secs:.1} s"),
-            Lang::Zh => format!("本次 BIOS 用时：{secs:.1} 秒"),
+        let unit = self.locale.meta().seconds_unit;
+        match self.locale {
+            Locale::EnUs => format!("Last BIOS time: {secs:.1}{unit}"),
+            Locale::ZhCn => format!("本次 BIOS 用时：{secs:.1}{unit}"),
         }
     }
 
@@ -110,16 +76,16 @@ impl Text {
     }
 
     pub fn too_few(self, count: usize) -> String {
-        match self.lang {
-            Lang::En => format!("Only {count} record(s) found; the average uses {count}."),
-            Lang::Zh => format!("只找到 {count} 条记录，平均值按 {count} 次计算。"),
+        match self.locale {
+            Locale::EnUs => format!("Only {count} record(s) found; the average uses {count}."),
+            Locale::ZhCn => format!("只找到 {count} 条记录，平均值按 {count} 次计算。"),
         }
     }
 
     pub fn avg_label(self, count: usize) -> String {
-        match self.lang {
-            Lang::En => format!("Average (last {count})"),
-            Lang::Zh => format!("平均（最近 {count} 次）"),
+        match self.locale {
+            Locale::EnUs => format!("Average (last {count})"),
+            Locale::ZhCn => format!("平均（最近 {count} 次）"),
         }
     }
 
@@ -143,15 +109,15 @@ impl Text {
     }
 
     pub fn boot_type_badge(self, bt: BootType) -> &'static str {
-        match (self.lang, bt) {
-            (Lang::En, BootType::Cold) => "Cold",
-            (Lang::En, BootType::FastStartup) => "FastStartup",
-            (Lang::En, BootType::Hibernate) => "Hibernate",
-            (Lang::En, BootType::Unknown) => "Unknown",
-            (Lang::Zh, BootType::Cold) => "冷启动",
-            (Lang::Zh, BootType::FastStartup) => "快速启动",
-            (Lang::Zh, BootType::Hibernate) => "休眠恢复",
-            (Lang::Zh, BootType::Unknown) => "未知",
+        match (self.locale, bt) {
+            (Locale::EnUs, BootType::Cold) => "Cold",
+            (Locale::EnUs, BootType::FastStartup) => "FastStartup",
+            (Locale::EnUs, BootType::Hibernate) => "Hibernate",
+            (Locale::EnUs, BootType::Unknown) => "Unknown",
+            (Locale::ZhCn, BootType::Cold) => "冷启动",
+            (Locale::ZhCn, BootType::FastStartup) => "快速启动",
+            (Locale::ZhCn, BootType::Hibernate) => "休眠恢复",
+            (Locale::ZhCn, BootType::Unknown) => "未知",
         }
     }
 
@@ -166,20 +132,20 @@ impl Text {
                 .to_string();
         };
 
-        let kind = match (info.is_step, info.is_gradual, self.lang) {
-            (true, true, Lang::En) => Some("step + gradual"),
-            (true, true, Lang::Zh) => Some("突发+渐进变慢"),
-            (true, false, Lang::En) => Some("step increase"),
-            (true, false, Lang::Zh) => Some("突发变慢"),
-            (false, true, Lang::En) => Some("gradual slowdown"),
-            (false, true, Lang::Zh) => Some("渐进变慢"),
+        let kind = match (info.is_step, info.is_gradual, self.locale) {
+            (true, true, Locale::EnUs) => Some("step + gradual"),
+            (true, true, Locale::ZhCn) => Some("突发+渐进变慢"),
+            (true, false, Locale::EnUs) => Some("step increase"),
+            (true, false, Locale::ZhCn) => Some("突发变慢"),
+            (false, true, Locale::EnUs) => Some("gradual slowdown"),
+            (false, true, Locale::ZhCn) => Some("渐进变慢"),
             (false, false, _) => None,
         };
         let delta = info.delta_ms.filter(|&ms| ms > 0).map(|ms| {
             let secs = ms as f64 / 1000.0;
-            match self.lang {
-                Lang::En => format!("+{secs:.1}s vs Windows baseline"),
-                Lang::Zh => format!("较基线 +{secs:.1} 秒"),
+            match self.locale {
+                Locale::EnUs => format!("+{secs:.1}s vs Windows baseline"),
+                Locale::ZhCn => format!("较基线 +{secs:.1} 秒"),
             }
         });
 
@@ -200,23 +166,23 @@ impl Text {
         if parts.is_empty() {
             return self.degradation_note(None);
         }
-        match self.lang {
-            Lang::En => format!("Degraded ({})", parts.join(", ")),
-            Lang::Zh => format!("偏慢异常（{}）", parts.join("，")),
+        match self.locale {
+            Locale::EnUs => format!("Degraded ({})", parts.join(", ")),
+            Locale::ZhCn => format!("偏慢异常（{}）", parts.join("，")),
         }
     }
 
     pub fn v_header(self, start: &str) -> String {
-        match self.lang {
-            Lang::En => format!("> {start} boot"),
-            Lang::Zh => format!("▶ {start} 这次开机"),
+        match self.locale {
+            Locale::EnUs => format!("> {start} boot"),
+            Locale::ZhCn => format!("▶ {start} 这次开机"),
         }
     }
 
     pub fn v_header_at(self, start: &str, desktop: &str) -> String {
-        match self.lang {
-            Lang::En => format!("> {start} boot (desktop appeared at {desktop})"),
-            Lang::Zh => format!("▶ {start} 这次开机（桌面出现于 {desktop}）"),
+        match self.locale {
+            Locale::EnUs => format!("> {start} boot (desktop appeared at {desktop})"),
+            Locale::ZhCn => format!("▶ {start} 这次开机（桌面出现于 {desktop}）"),
         }
     }
 
@@ -236,11 +202,11 @@ impl Text {
         )
     }
     pub fn run_title_at(self, logon_time: &str) -> String {
-        match self.lang {
-            Lang::En => {
+        match self.locale {
+            Locale::EnUs => {
                 format!("Commands launched from logon Run registry keys (the {logon_time} logon):")
             }
-            Lang::Zh => format!("登录时 Run 注册表项启动的命令（{logon_time} 那次登录）："),
+            Locale::ZhCn => format!("登录时 Run 注册表项启动的命令（{logon_time} 那次登录）："),
         }
     }
     pub fn slow_title(self) -> &'static str {
@@ -268,9 +234,9 @@ impl Text {
         )
     }
     pub fn no_run_old(self, oldest: &str) -> String {
-        match self.lang {
-            Lang::En => format!("  This boot is older than the log retention (log only goes back to {oldest}); its startup commands cannot be confirmed, so none are listed."),
-            Lang::Zh => format!("  这次开机早于日志保存范围（日志里最早的记录是 {oldest}），无法确认它的启动命令，不列出。"),
+        match self.locale {
+            Locale::EnUs => format!("  This boot is older than the log retention (log only goes back to {oldest}); its startup commands cannot be confirmed, so none are listed."),
+            Locale::ZhCn => format!("  这次开机早于日志保存范围（日志里最早的记录是 {oldest}），无法确认它的启动命令，不列出。"),
         }
     }
     pub fn no_run_log(self) -> &'static str {
@@ -292,31 +258,31 @@ impl Text {
         )
     }
     pub fn late_only(self, time: &str) -> String {
-        match self.lang {
-            Lang::En => format!("  No logon record for the moment the desktop appeared on this boot; only a later logon at {time} (sign-out/in or user switch), which is not the boot logon, so none listed."),
-            Lang::Zh => format!("  日志里没有这次开机桌面出现时的登录记录，只有 {time} 一次后来的登录（注销后重新登录或切换用户），那不是开机时的登录，不列出。"),
+        match self.locale {
+            Locale::EnUs => format!("  No logon record for the moment the desktop appeared on this boot; only a later logon at {time} (sign-out/in or user switch), which is not the boot logon, so none listed."),
+            Locale::ZhCn => format!("  日志里没有这次开机桌面出现时的登录记录，只有 {time} 一次后来的登录（注销后重新登录或切换用户），那不是开机时的登录，不列出。"),
         }
     }
     pub fn ambiguous(self, count: usize, times: &str) -> String {
-        match self.lang {
-            Lang::En => format!("  {count} logons around the time the desktop appeared ({times}); cannot tell which one was the boot logon, so none listed."),
-            Lang::Zh => format!("  桌面出现前后有 {count} 次登录（{times}），分不清哪一次是开机时的登录，不列出。"),
+        match self.locale {
+            Locale::EnUs => format!("  {count} logons around the time the desktop appeared ({times}); cannot tell which one was the boot logon, so none listed."),
+            Locale::ZhCn => format!("  桌面出现前后有 {count} 次登录（{times}），分不清哪一次是开机时的登录，不列出。"),
         }
     }
     pub fn other_user(self, time: &str) -> String {
-        match self.lang {
-            Lang::En => format!("  The boot logon ({time}) was a different account; its startup commands are not listed."),
-            Lang::Zh => format!("  开机时登录的是另一个账户（{time} 登录），不列出别的账户的启动命令。"),
+        match self.locale {
+            Locale::EnUs => format!("  The boot logon ({time}) was a different account; its startup commands are not listed."),
+            Locale::ZhCn => format!("  开机时登录的是另一个账户（{time} 登录），不列出别的账户的启动命令。"),
         }
     }
     pub fn later_logons(self, count: usize) -> String {
-        match self.lang {
-            Lang::En => format!("  This boot had {count} later logon(s) (sign-out/in or user switch); commands they launched are not counted."),
-            Lang::Zh => format!("  这次开机后来还有 {count} 次登录（注销后重新登录或切换用户），它们启动的命令不算在内。"),
+        match self.locale {
+            Locale::EnUs => format!("  This boot had {count} later logon(s) (sign-out/in or user switch); commands they launched are not counted."),
+            Locale::ZhCn => format!("  这次开机后来还有 {count} 次登录（注销后重新登录或切换用户），它们启动的命令不算在内。"),
         }
     }
     pub fn list_separator(self) -> &'static str {
-        self.pick(", ", "、")
+        self.locale.meta().list_separator
     }
     pub fn no_slow(self) -> &'static str {
         self.pick(
@@ -348,27 +314,27 @@ impl Text {
     }
 
     pub fn slowdown_kind(self, kind: SlowdownKind) -> &'static str {
-        match (self.lang, kind) {
-            (Lang::En, SlowdownKind::App) => "App",
-            (Lang::En, SlowdownKind::Driver) => "Driver",
-            (Lang::En, SlowdownKind::Service) => "Service",
-            (Lang::En, SlowdownKind::CoreSystem) => "Core system",
-            (Lang::En, SlowdownKind::Prefetch) => "Prefetch",
-            (Lang::En, SlowdownKind::BackgroundPrefetch) => "Background prefetch",
-            (Lang::En, SlowdownKind::MachinePolicy) => "Machine policy",
-            (Lang::En, SlowdownKind::UserPolicy) => "User policy",
-            (Lang::En, SlowdownKind::Device) => "Device",
-            (Lang::En, SlowdownKind::SessionManager) => "Session manager",
-            (Lang::Zh, SlowdownKind::App) => "应用",
-            (Lang::Zh, SlowdownKind::Driver) => "驱动",
-            (Lang::Zh, SlowdownKind::Service) => "服务",
-            (Lang::Zh, SlowdownKind::CoreSystem) => "系统核心",
-            (Lang::Zh, SlowdownKind::Prefetch) => "预读",
-            (Lang::Zh, SlowdownKind::BackgroundPrefetch) => "后台预读",
-            (Lang::Zh, SlowdownKind::MachinePolicy) => "计算机策略",
-            (Lang::Zh, SlowdownKind::UserPolicy) => "用户策略",
-            (Lang::Zh, SlowdownKind::Device) => "设备",
-            (Lang::Zh, SlowdownKind::SessionManager) => "会话管理器",
+        match (self.locale, kind) {
+            (Locale::EnUs, SlowdownKind::App) => "App",
+            (Locale::EnUs, SlowdownKind::Driver) => "Driver",
+            (Locale::EnUs, SlowdownKind::Service) => "Service",
+            (Locale::EnUs, SlowdownKind::CoreSystem) => "Core system",
+            (Locale::EnUs, SlowdownKind::Prefetch) => "Prefetch",
+            (Locale::EnUs, SlowdownKind::BackgroundPrefetch) => "Background prefetch",
+            (Locale::EnUs, SlowdownKind::MachinePolicy) => "Machine policy",
+            (Locale::EnUs, SlowdownKind::UserPolicy) => "User policy",
+            (Locale::EnUs, SlowdownKind::Device) => "Device",
+            (Locale::EnUs, SlowdownKind::SessionManager) => "Session manager",
+            (Locale::ZhCn, SlowdownKind::App) => "应用",
+            (Locale::ZhCn, SlowdownKind::Driver) => "驱动",
+            (Locale::ZhCn, SlowdownKind::Service) => "服务",
+            (Locale::ZhCn, SlowdownKind::CoreSystem) => "系统核心",
+            (Locale::ZhCn, SlowdownKind::Prefetch) => "预读",
+            (Locale::ZhCn, SlowdownKind::BackgroundPrefetch) => "后台预读",
+            (Locale::ZhCn, SlowdownKind::MachinePolicy) => "计算机策略",
+            (Locale::ZhCn, SlowdownKind::UserPolicy) => "用户策略",
+            (Locale::ZhCn, SlowdownKind::Device) => "设备",
+            (Locale::ZhCn, SlowdownKind::SessionManager) => "会话管理器",
         }
     }
 
@@ -380,81 +346,81 @@ impl Text {
     }
 
     pub fn phase_label(self, phase: &str, fallback: &str) -> String {
-        let s = match (self.lang, phase) {
-            (Lang::Zh, "firmware_ms") => "固件自检 (BIOS/UEFI)",
-            (Lang::Zh, "hiber_read_ms") => "休眠镜像读取",
-            (Lang::Zh, "kernel_init_ms") => "内核初始化",
-            (Lang::Zh, "driver_init_ms") => "驱动加载",
-            (Lang::Zh, "devices_init_ms") => "设备初始化",
-            (Lang::Zh, "prefetch_init_ms") => "预读初始化",
-            (Lang::Zh, "smss_init_ms") => "会话管理器 (SMSS)",
-            (Lang::Zh, "winlogon_init_ms") => "Winlogon 初始化",
-            (Lang::Zh, "explorer_init_ms") => "Explorer 初始化",
-            (Lang::Zh, "shell_startup_ms") => "Shell 启动",
-            (Lang::Zh, "main_path_ms") => "进桌面前 (MainPath)",
-            (Lang::Zh, "user_logon_wait_ms") => "等待用户登录",
-            (Lang::Zh, "post_boot_ms") => "进桌面后 (PostBoot)",
-            (Lang::Zh, "total_ms") => "系统启动总计",
+        let s = match (self.locale, phase) {
+            (Locale::ZhCn, "firmware_ms") => "固件自检 (BIOS/UEFI)",
+            (Locale::ZhCn, "hiber_read_ms") => "休眠镜像读取",
+            (Locale::ZhCn, "kernel_init_ms") => "内核初始化",
+            (Locale::ZhCn, "driver_init_ms") => "驱动加载",
+            (Locale::ZhCn, "devices_init_ms") => "设备初始化",
+            (Locale::ZhCn, "prefetch_init_ms") => "预读初始化",
+            (Locale::ZhCn, "smss_init_ms") => "会话管理器 (SMSS)",
+            (Locale::ZhCn, "winlogon_init_ms") => "Winlogon 初始化",
+            (Locale::ZhCn, "explorer_init_ms") => "Explorer 初始化",
+            (Locale::ZhCn, "shell_startup_ms") => "Shell 启动",
+            (Locale::ZhCn, "main_path_ms") => "进桌面前 (MainPath)",
+            (Locale::ZhCn, "user_logon_wait_ms") => "等待用户登录",
+            (Locale::ZhCn, "post_boot_ms") => "进桌面后 (PostBoot)",
+            (Locale::ZhCn, "total_ms") => "系统启动总计",
             _ => fallback,
         };
         s.to_string()
     }
 
     pub fn source_kind(self, kind: StartupSourceKind) -> &'static str {
-        match (self.lang, kind) {
-            (Lang::En, StartupSourceKind::RegistryRun) => "Run",
-            (Lang::En, StartupSourceKind::RegistryRunOnce) => "RunOnce",
-            (Lang::En, StartupSourceKind::RegistryPolicyRun) => "PolicyRun",
-            (Lang::En, StartupSourceKind::StartupFolder) => "StartupFolder",
-            (Lang::En, StartupSourceKind::MsixStartupTask) => "MSIX",
-            (Lang::En, StartupSourceKind::ScheduledTask) => "Task",
-            (Lang::En, StartupSourceKind::WindowsService) => "Service",
-            (Lang::En, StartupSourceKind::AdvancedAutorun) => "Advanced",
-            (Lang::Zh, StartupSourceKind::RegistryRun) => "Run 注册表",
-            (Lang::Zh, StartupSourceKind::RegistryRunOnce) => "RunOnce",
-            (Lang::Zh, StartupSourceKind::RegistryPolicyRun) => "策略 Run",
-            (Lang::Zh, StartupSourceKind::StartupFolder) => "启动文件夹",
-            (Lang::Zh, StartupSourceKind::MsixStartupTask) => "MSIX 任务",
-            (Lang::Zh, StartupSourceKind::ScheduledTask) => "计划任务",
-            (Lang::Zh, StartupSourceKind::WindowsService) => "服务",
-            (Lang::Zh, StartupSourceKind::AdvancedAutorun) => "高级自启",
+        match (self.locale, kind) {
+            (Locale::EnUs, StartupSourceKind::RegistryRun) => "Run",
+            (Locale::EnUs, StartupSourceKind::RegistryRunOnce) => "RunOnce",
+            (Locale::EnUs, StartupSourceKind::RegistryPolicyRun) => "PolicyRun",
+            (Locale::EnUs, StartupSourceKind::StartupFolder) => "StartupFolder",
+            (Locale::EnUs, StartupSourceKind::MsixStartupTask) => "MSIX",
+            (Locale::EnUs, StartupSourceKind::ScheduledTask) => "Task",
+            (Locale::EnUs, StartupSourceKind::WindowsService) => "Service",
+            (Locale::EnUs, StartupSourceKind::AdvancedAutorun) => "Advanced",
+            (Locale::ZhCn, StartupSourceKind::RegistryRun) => "Run 注册表",
+            (Locale::ZhCn, StartupSourceKind::RegistryRunOnce) => "RunOnce",
+            (Locale::ZhCn, StartupSourceKind::RegistryPolicyRun) => "策略 Run",
+            (Locale::ZhCn, StartupSourceKind::StartupFolder) => "启动文件夹",
+            (Locale::ZhCn, StartupSourceKind::MsixStartupTask) => "MSIX 任务",
+            (Locale::ZhCn, StartupSourceKind::ScheduledTask) => "计划任务",
+            (Locale::ZhCn, StartupSourceKind::WindowsService) => "服务",
+            (Locale::ZhCn, StartupSourceKind::AdvancedAutorun) => "高级自启",
         }
     }
 
     pub fn startup_state(self, state: StartupState) -> &'static str {
-        match (self.lang, state) {
-            (Lang::En, StartupState::Enabled) => "Enabled",
-            (Lang::En, StartupState::Disabled) => "Disabled",
-            (Lang::En, StartupState::Unknown) => "Unknown",
-            (Lang::Zh, StartupState::Enabled) => "已启用",
-            (Lang::Zh, StartupState::Disabled) => "已禁用",
-            (Lang::Zh, StartupState::Unknown) => "未知",
+        match (self.locale, state) {
+            (Locale::EnUs, StartupState::Enabled) => "Enabled",
+            (Locale::EnUs, StartupState::Disabled) => "Disabled",
+            (Locale::EnUs, StartupState::Unknown) => "Unknown",
+            (Locale::ZhCn, StartupState::Enabled) => "已启用",
+            (Locale::ZhCn, StartupState::Disabled) => "已禁用",
+            (Locale::ZhCn, StartupState::Unknown) => "未知",
         }
     }
 
     pub fn capability(self, cap: ControlCapability) -> &'static str {
-        match (self.lang, cap) {
-            (Lang::En, ControlCapability::Toggleable) => "Toggleable",
-            (Lang::En, ControlCapability::ElevationRequired) => "UAC",
-            (Lang::En, ControlCapability::ReadOnly) => "ReadOnly",
-            (Lang::En, ControlCapability::SystemProtected) => "Protected",
-            (Lang::En, ControlCapability::PolicyManaged) => "Policy",
-            (Lang::Zh, ControlCapability::Toggleable) => "可切换",
-            (Lang::Zh, ControlCapability::ElevationRequired) => "需提权",
-            (Lang::Zh, ControlCapability::ReadOnly) => "只读",
-            (Lang::Zh, ControlCapability::SystemProtected) => "系统保护",
-            (Lang::Zh, ControlCapability::PolicyManaged) => "策略托管",
+        match (self.locale, cap) {
+            (Locale::EnUs, ControlCapability::Toggleable) => "Toggleable",
+            (Locale::EnUs, ControlCapability::ElevationRequired) => "UAC",
+            (Locale::EnUs, ControlCapability::ReadOnly) => "ReadOnly",
+            (Locale::EnUs, ControlCapability::SystemProtected) => "Protected",
+            (Locale::EnUs, ControlCapability::PolicyManaged) => "Policy",
+            (Locale::ZhCn, ControlCapability::Toggleable) => "可切换",
+            (Locale::ZhCn, ControlCapability::ElevationRequired) => "需提权",
+            (Locale::ZhCn, ControlCapability::ReadOnly) => "只读",
+            (Locale::ZhCn, ControlCapability::SystemProtected) => "系统保护",
+            (Locale::ZhCn, ControlCapability::PolicyManaged) => "策略托管",
         }
     }
 
     pub fn acl_state(self, state: AclState) -> &'static str {
-        match (self.lang, state) {
-            (Lang::En, AclState::Granted) => "Granted",
-            (Lang::En, AclState::NotGranted) => "Not granted",
-            (Lang::En, AclState::Unknown) => "Unknown",
-            (Lang::Zh, AclState::Granted) => "已授权",
-            (Lang::Zh, AclState::NotGranted) => "未授权",
-            (Lang::Zh, AclState::Unknown) => "未知",
+        match (self.locale, state) {
+            (Locale::EnUs, AclState::Granted) => "Granted",
+            (Locale::EnUs, AclState::NotGranted) => "Not granted",
+            (Locale::EnUs, AclState::Unknown) => "Unknown",
+            (Locale::ZhCn, AclState::Granted) => "已授权",
+            (Locale::ZhCn, AclState::NotGranted) => "未授权",
+            (Locale::ZhCn, AclState::Unknown) => "未知",
         }
     }
 
@@ -467,5 +433,153 @@ impl Text {
             "No change baselines recorded yet.",
             "还没有记录任何变更基线。",
         )
+    }
+
+    pub fn test_notify_sent(self, title: &str) -> String {
+        match self.locale {
+            Locale::EnUs => format!("Sent test boot briefing notification: {title}"),
+            Locale::ZhCn => format!("已发送测试开机简报通知：{title}"),
+        }
+    }
+
+    pub fn format_background_settings(self, settings: &BackgroundSettings) -> String {
+        match self.locale {
+            Locale::ZhCn => format!(
+                "开机后台检查：{:?} ({})\n开机时长简报通知：{}（实际生效：{}）\n休眠恢复通知：{}（计划任务：{:?}，实际生效：{}）\n休眠恢复任务命令：{}\nWindows 应用身份注册：{}\nWindows 系统通知开关：{:?}\n启动命令：{}\n最近运行：{:?}",
+                settings.startup_registration,
+                if settings.startup_task_enabled { "已开启" } else { "已关闭" },
+                if settings.post_boot_notify_enabled { "已开启" } else { "已关闭" },
+                if settings.effective_post_boot_notify { "是" } else { "否" },
+                if settings.hibernate_notify_enabled { "已开启" } else { "已关闭" },
+                settings.hibernate_task_registration,
+                if settings.effective_hibernate_notify { "是" } else { "否" },
+                settings.hibernate_task_command.as_deref().unwrap_or("-"),
+                if settings.windows_app_identity_registered { "已注册" } else { "未注册" },
+                settings.windows_notifications_enabled,
+                settings.startup_command.as_deref().unwrap_or("-"),
+                settings.last_post_boot_run_utc,
+            ),
+            Locale::EnUs => format!(
+                "Startup check: {:?} ({})\nPost-boot briefing notification: {} (effective: {})\nHibernate resume notification: {} (scheduled task: {:?}, effective: {})\nHibernate task command: {}\nWindows app identity registered: {}\nWindows notification setting: {:?}\nStartup command: {}\nLast run: {:?}",
+                settings.startup_registration,
+                if settings.startup_task_enabled { "enabled" } else { "disabled" },
+                if settings.post_boot_notify_enabled { "enabled" } else { "disabled" },
+                if settings.effective_post_boot_notify { "yes" } else { "no" },
+                if settings.hibernate_notify_enabled { "enabled" } else { "disabled" },
+                settings.hibernate_task_registration,
+                if settings.effective_hibernate_notify { "yes" } else { "no" },
+                settings.hibernate_task_command.as_deref().unwrap_or("-"),
+                if settings.windows_app_identity_registered { "yes" } else { "no" },
+                settings.windows_notifications_enabled,
+                settings.startup_command.as_deref().unwrap_or("-"),
+                settings.last_post_boot_run_utc,
+            ),
+        }
+    }
+
+    pub fn format_update_check_summary(
+        self,
+        check: &UpdateCheckResult,
+        latest_version: &str,
+        needs_apply: bool,
+        localized_notes: &str,
+    ) -> String {
+        let current_version = &check.current_version;
+        let edition_label = check.edition.display_label(self.locale);
+        let arch = check.arch.as_str();
+        let asset_name = check.asset_name.as_deref().unwrap_or("");
+        let mut out = match self.locale {
+            Locale::ZhCn => format!(
+                "当前版本：v{current_version}\n安装类型：{edition_label}\n架构：{arch}\n最新版本：v{latest_version}\n匹配产物：{asset_name}\n",
+            ),
+            Locale::EnUs => format!(
+                "Current version: v{current_version}\nEdition: {edition_label}\nArchitecture: {arch}\nLatest version: v{latest_version}\nTarget artifact: {asset_name}\n",
+            ),
+        };
+        if needs_apply {
+            match self.locale {
+                Locale::ZhCn => {
+                    out.push_str(&format!(
+                        "\n发现新版本：v{current_version} -> v{latest_version}\n"
+                    ));
+                    if !localized_notes.is_empty() {
+                        out.push_str(&format!("\n更新内容：\n{localized_notes}\n"));
+                    }
+                    out.push_str("\n运行 `boottime update` 即可校验并更新。\n");
+                }
+                Locale::EnUs => {
+                    out.push_str(&format!(
+                        "\nUpdate available: v{current_version} -> v{latest_version}\n"
+                    ));
+                    if !localized_notes.is_empty() {
+                        out.push_str(&format!("\nWhat's New:\n{localized_notes}\n"));
+                    }
+                    out.push_str(
+                        "\nRun `boottime update` to download, verify SHA-256, and update.\n",
+                    );
+                }
+            }
+        } else {
+            out.push_str(self.pick("\nYou are already up to date.\n", "\n当前已是最新版本。\n"));
+        }
+        out
+    }
+
+    pub fn format_update_confirm_prompt(
+        self,
+        current_version: &str,
+        edition: InstallEdition,
+        latest_version: &str,
+        asset_name: &str,
+        localized_notes: &str,
+    ) -> String {
+        let edition_label = edition.display_label(self.locale);
+        let mut out = match self.locale {
+            Locale::ZhCn => format!(
+                "准备更新 BootTime：v{current_version} -> v{latest_version}（{edition_label}）\n产物：{asset_name}\n"
+            ),
+            Locale::EnUs => format!(
+                "Update BootTime: v{current_version} -> v{latest_version} ({edition_label})\nArtifact: {asset_name}\n"
+            ),
+        };
+        if !localized_notes.is_empty() {
+            let heading = self.pick("What's New:", "更新内容：");
+            out.push_str(&format!("\n{heading}\n{localized_notes}\n"));
+        }
+        out.push_str(self.pick(
+            "\nDownload, verify SHA-256, and apply update now? [y/N] ",
+            "\n继续下载、校验 SHA-256 并更新吗？[y/N] ",
+        ));
+        out
+    }
+
+    pub fn update_cancelled(self) -> &'static str {
+        self.pick(
+            "Update cancelled (pass `--yes` in non-interactive shells).",
+            "已取消更新（非交互环境请附加 `--yes`）。",
+        )
+    }
+
+    pub fn format_update_applied(
+        self,
+        edition: InstallEdition,
+        outcome: &UpdateApplyOutcome,
+    ) -> String {
+        match self.locale {
+            Locale::ZhCn => format!(
+                "已校验 SHA-256（{}）并启动更新：\n{}\n{}",
+                outcome.sha256,
+                outcome.asset_name,
+                if matches!(edition, InstallEdition::FullInstalled) {
+                    "已启动一键原位更新（无向导、自动关闭），待进度窗口关闭后运行 `boottime --version` 即可验证。"
+                } else {
+                    "已启动后台替换脚本，本进程退出后将自动完成文件更新。"
+                }
+            ),
+            Locale::EnUs => format!(
+                "SHA-256 verified ({}).\n{}",
+                outcome.sha256, outcome.message
+            ),
+        }
     }
 }

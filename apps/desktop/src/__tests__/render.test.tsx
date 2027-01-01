@@ -8,7 +8,7 @@ import { BootTypeBadge, bootTypeLabel } from '../components/ui/Badges';
 import { BootTrendChart } from '../components/charts/BootTrendChart';
 import { PhaseWaterfallChart } from '../components/charts/PhaseWaterfallChart';
 import { buildPhaseWaterfall } from '../utils/format';
-import { selectLocalizedReleaseNotes } from '../data/whatsNew';
+import { getLocalizedReleaseNotes, getReleaseHighlights } from '../data/whatsNew';
 import { AboutPage } from '../pages/AboutPage';
 import { OverviewPage } from '../pages/OverviewPage';
 import { SettingsAiPage } from '../pages/SettingsAiPage';
@@ -426,36 +426,38 @@ describe('SSR rendering of all 4 core pages', () => {
     expect(zhHtml).toContain('最小化 BootTime');
   });
 
-  it('filters bilingual GitHub Release notes cleanly across languages', () => {
-    const v341 = [
-      '## Highlights',
-      '- Added refresh timestamp.',
-      '',
-      '## 更新说明（中文）',
-      '- 新增刷新时间小字。',
-      '',
-      '## Verification',
-      '- All 7 assets checksummed.',
-      '',
-      '**Full Changelog**: https://github.com/uGoSPA/BootTime/compare/v3.4.0...v3.4.1',
-    ].join('\n');
-    expect(selectLocalizedReleaseNotes(v341, 'en-US')).toBe('- Added refresh timestamp.');
-    expect(selectLocalizedReleaseNotes(v341, 'zh-CN')).toBe('- 新增刷新时间小字。');
+  it('selects pre-localized ReleaseInfo notes and What\'s New highlights with en-US fallback', () => {
+    const release = {
+      tag_name: 'v3.9.0',
+      version: '3.9.0',
+      name: 'BootTime 3.9.0',
+      body: '## Highlights\n- Raw fallback body',
+      localized_notes: {
+        'en-US': '- English notes',
+        'zh-CN': '- 中文更新说明',
+      },
+      html_url: 'https://github.com/uGoSPA/BootTime/releases/tag/v3.9.0',
+      published_at: null,
+      prerelease: false,
+      assets: [],
+    };
+    expect(getLocalizedReleaseNotes(release, 'en-US')).toBe('- English notes');
+    expect(getLocalizedReleaseNotes(release, 'zh-CN')).toBe('- 中文更新说明');
 
-    const v340EnOnly = [
-      '## Highlights',
-      '- Added Software Updates.',
-      '',
-      '## Verification & Checksums',
-      '- SHA256SUMS.txt included.',
-    ].join('\n');
-    expect(selectLocalizedReleaseNotes(v340EnOnly, 'zh-CN')).toBe('- Added Software Updates.');
-    expect(selectLocalizedReleaseNotes(v340EnOnly, 'en-US')).toBe('- Added Software Updates.');
+    const enOnlyRelease = { ...release, localized_notes: { 'en-US': '- English only' } };
+    expect(getLocalizedReleaseNotes(enOnlyRelease, 'zh-CN')).toBe('- English only');
 
-    const v320 = ['### Added', '- About page.', '', '### Fixed', '- Padding.'].join('\n');
-    expect(selectLocalizedReleaseNotes(v320, 'en-US')).toBe(
-      '### Added\n- About page.\n\n### Fixed\n- Padding.',
+    const legacyRelease = { ...release, localized_notes: undefined };
+    expect(getLocalizedReleaseNotes(legacyRelease, 'zh-CN')).toBe(
+      '## Highlights\n- Raw fallback body',
     );
+
+    const partialWhatsNew = {
+      version: '3.9.0',
+      date: '2027-01-01',
+      highlights: { 'en-US': ['English fallback highlight'] },
+    };
+    expect(getReleaseHighlights(partialWhatsNew, 'zh-CN')).toEqual(['English fallback highlight']);
   });
 
   it('renders UpdateModal in EN and ZH with parsed What\'s New, SHA-256 note, and skip action', async () => {

@@ -966,8 +966,12 @@ fn notification_payload_covers_deltas_languages_and_slowdowns() {
         placement: SlowdownPlacement::Unknown,
     };
 
-    let en_faster =
-        build_boot_notification_payload(&fast_boot, Some(&prev_cold), Some(&slowdown), false);
+    let en_faster = build_boot_notification_payload(
+        &fast_boot,
+        Some(&prev_cold),
+        Some(&slowdown),
+        boottime_core::Locale::EnUs,
+    );
     assert!(en_faster.title.contains("16.0 s"));
     assert!(en_faster.summary_line.contains("Firmware 4.5 s"));
     assert_eq!(
@@ -978,7 +982,12 @@ fn notification_payload_covers_deltas_languages_and_slowdowns() {
     assert!(detail.contains("-4.0 s faster"));
     assert!(detail.contains("Top delay: MyApp<Helper>&\"Test\" (+2.3 s)"));
 
-    let zh_slower = build_boot_notification_payload(&prev_cold, Some(&fast_boot), None, true);
+    let zh_slower = build_boot_notification_payload(
+        &prev_cold,
+        Some(&fast_boot),
+        None,
+        boottime_core::Locale::ZhCn,
+    );
     assert!(zh_slower.title.contains("开机完成"));
     assert!(zh_slower
         .detail_line
@@ -986,14 +995,20 @@ fn notification_payload_covers_deltas_languages_and_slowdowns() {
         .expect("zh detail")
         .contains("比上次冷启动慢 4.0 秒"));
 
-    let zh_same = build_boot_notification_payload(&prev_cold, Some(&prev_cold), None, true);
+    let zh_same = build_boot_notification_payload(
+        &prev_cold,
+        Some(&prev_cold),
+        None,
+        boottime_core::Locale::ZhCn,
+    );
     assert!(zh_same
         .detail_line
         .as_deref()
         .expect("same detail")
         .contains("耗时相同"));
 
-    let en_no_prev = build_boot_notification_payload(&fast_boot, None, None, false);
+    let en_no_prev =
+        build_boot_notification_payload(&fast_boot, None, None, boottime_core::Locale::EnUs);
     assert!(en_no_prev.detail_line.is_none());
 
     let xml = format_toast_xml(&en_faster);
@@ -1063,7 +1078,7 @@ fn in_memory_host_tracks_app_integration_state() {
     assert_eq!(host.query_notification_integration(), (true, Some(true)));
 
     let boot = sample_boot("2026-12-29T08:00:00.000Z", 9_000, 3_000, 1_000, None);
-    let payload = build_boot_notification_payload(&boot, None, None, false);
+    let payload = build_boot_notification_payload(&boot, None, None, boottime_core::Locale::EnUs);
     host.send_boot_notification(&payload).expect("send toast");
     assert_eq!(host.sent_notifications(), vec![payload]);
 
@@ -1310,7 +1325,7 @@ fn sha256_nist_vectors_and_file_helper() {
 
 #[test]
 fn select_localized_release_notes_filters_languages_and_meta() {
-    use boottime_core::select_localized_release_notes;
+    use boottime_core::{extract_localized_release_notes, select_localized_release_notes, Locale};
 
     let v350 = "\
 ## Highlights\n\
@@ -1324,12 +1339,22 @@ fn select_localized_release_notes_filters_languages_and_meta() {
 \n\
 **Full Changelog**: https://github.com/uGoSPA/BootTime/compare/v3.4.1...v3.5.0";
     assert_eq!(
-        select_localized_release_notes(v350, false),
+        select_localized_release_notes(v350, Locale::EnUs),
         "- Added 8 palettes."
     );
     assert_eq!(
-        select_localized_release_notes(v350, true),
+        select_localized_release_notes(v350, Locale::ZhCn),
         "- 新增 8 套主题色系。"
+    );
+
+    let notes_map = extract_localized_release_notes(v350);
+    assert_eq!(
+        notes_map.get("en-US").map(String::as_str),
+        Some("- Added 8 palettes.")
+    );
+    assert_eq!(
+        notes_map.get("zh-CN").map(String::as_str),
+        Some("- 新增 8 套主题色系。")
     );
 
     let v341 = "\
@@ -1342,11 +1367,11 @@ fn select_localized_release_notes_filters_languages_and_meta() {
 ## Verification\n\
 - All 7 assets checksummed.";
     assert_eq!(
-        select_localized_release_notes(v341, false),
+        select_localized_release_notes(v341, Locale::EnUs),
         "- Added refresh timestamp."
     );
     assert_eq!(
-        select_localized_release_notes(v341, true),
+        select_localized_release_notes(v341, Locale::ZhCn),
         "- 新增刷新时间小字。"
     );
 
@@ -1358,11 +1383,11 @@ fn select_localized_release_notes_filters_languages_and_meta() {
 ## Verification & Checksums\n\
 - SHA256SUMS.txt included.";
     assert_eq!(
-        select_localized_release_notes(v340, true),
+        select_localized_release_notes(v340, Locale::ZhCn),
         "- Added Software Updates."
     );
     assert_eq!(
-        select_localized_release_notes(v340, false),
+        select_localized_release_notes(v340, Locale::EnUs),
         "- Added Software Updates."
     );
 
@@ -1377,16 +1402,78 @@ fn select_localized_release_notes_filters_languages_and_meta() {
 ### Fixed\n\
 - Fixed spacing.";
     assert_eq!(
-        select_localized_release_notes(v320, false),
+        select_localized_release_notes(v320, Locale::EnUs),
         "### Changed\n- Streamlined footer.\n\n### Added\n- Added About page.\n\n### Fixed\n- Fixed spacing."
     );
 
     // Plain bullets & empty input.
     assert_eq!(
-        select_localized_release_notes("- Simple bullet", true),
+        select_localized_release_notes("- Simple bullet", Locale::ZhCn),
         "- Simple bullet"
     );
-    assert_eq!(select_localized_release_notes("   \r\n  ", false), "");
+    assert_eq!(
+        select_localized_release_notes("   \r\n  ", Locale::EnUs),
+        ""
+    );
+}
+
+#[test]
+fn locale_catalog_parsing_fallback_and_release_notes_map() {
+    use boottime_core::{parse_github_release_json, Locale, TextDirection, SUPPORTED_LOCALES};
+
+    assert_eq!(SUPPORTED_LOCALES.len(), 2);
+    assert_eq!(Locale::parse("en"), Some(Locale::EnUs));
+    assert_eq!(Locale::parse("en-US"), Some(Locale::EnUs));
+    assert_eq!(Locale::parse("en_GB.UTF-8"), Some(Locale::EnUs));
+    assert_eq!(Locale::parse("zh"), Some(Locale::ZhCn));
+    assert_eq!(Locale::parse("zh-CN"), Some(Locale::ZhCn));
+    assert_eq!(Locale::parse("zh_CN.UTF-8"), Some(Locale::ZhCn));
+    assert_eq!(Locale::parse("C.UTF-8"), None);
+    assert_eq!(Locale::parse("POSIX"), None);
+    assert_eq!(Locale::parse("fr-FR"), None);
+    assert_eq!(Locale::from_tag_or_default("fr-FR"), Locale::EnUs);
+
+    assert_eq!("zh-CN".parse::<Locale>().unwrap(), Locale::ZhCn);
+    assert!("fr-FR".parse::<Locale>().is_err());
+    assert_eq!(Locale::EnUs.to_string(), "en-US");
+    assert_eq!(Locale::ZhCn.to_string(), "zh-CN");
+    assert_eq!(Locale::EnUs.direction(), TextDirection::Ltr);
+    assert_eq!(Locale::ZhCn.fallback_chain(), &[Locale::ZhCn, Locale::EnUs]);
+    assert_eq!(Locale::EnUs.format_seconds(12_340), "12.3 s");
+    assert_eq!(Locale::ZhCn.format_seconds(12_340), "12.3 秒");
+
+    // Env detection skips C/POSIX and respects LC_ALL > LC_MESSAGES > LANG precedence.
+    let detected = Locale::detect_from_env_vars(|k| match k {
+        "LC_ALL" => Some("C.UTF-8".to_string()),
+        "LANG" => Some("zh_CN.UTF-8".to_string()),
+        _ => None,
+    });
+    assert_eq!(detected, Locale::ZhCn);
+
+    let fallback_env = Locale::detect_from_env_vars(|k| match k {
+        "LC_ALL" => Some("de_DE.UTF-8".to_string()),
+        "LANG" => Some("zh_CN.UTF-8".to_string()),
+        _ => None,
+    });
+    assert_eq!(fallback_env, Locale::EnUs);
+
+    // parse_github_release_json pre-populates localized_notes for all supported locales.
+    let raw = r###"{
+        "tag_name": "v3.9.0",
+        "body": "## Highlights\n- Unified locale\n\n## 中文说明\n- 统一语言目录\n\n## Assets\n- sha",
+        "assets": []
+    }"###;
+    let rel = parse_github_release_json(raw).expect("parse release");
+    assert_eq!(
+        rel.localized_notes.get("en-US").map(String::as_str),
+        Some("- Unified locale")
+    );
+    assert_eq!(
+        rel.localized_notes.get("zh-CN").map(String::as_str),
+        Some("- 统一语言目录")
+    );
+    assert_eq!(rel.localized_notes_for(Locale::ZhCn), "- 统一语言目录");
+    assert_eq!(rel.localized_notes_for(Locale::EnUs), "- Unified locale");
 }
 
 #[test]
@@ -1665,10 +1752,10 @@ fn synthesize_resume_records_handles_fast_startup_hibernate_sleep_and_dedup() {
     assert!(hib_e300.is_degraded);
 
     // Notification payloads tailor copy for Fast Startup and Hibernate in EN and ZH.
-    let fast_zh = build_boot_notification_payload(fast, None, None, true);
+    let fast_zh = build_boot_notification_payload(fast, None, None, boottime_core::Locale::ZhCn);
     assert!(fast_zh.title.contains("快速启动"));
     assert!(fast_zh.summary_line.contains("休眠读取"));
-    let hib_en = build_boot_notification_payload(hib1, None, None, false);
+    let hib_en = build_boot_notification_payload(hib1, None, None, boottime_core::Locale::EnUs);
     assert!(hib_en.title.contains("Hibernate resume"));
     assert!(hib_en.summary_line.contains("Hiber read"));
 

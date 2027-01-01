@@ -814,6 +814,18 @@ export function createMockClient(options?: MockClientOptions): BootTimeClient {
       '',
       '**Full Changelog**: https://github.com/uGoSPA/BootTime/compare/v3.8.0...v3.9.0',
     ].join('\n'),
+    localized_notes: {
+      'en-US': [
+        '- Added **Boot Comparison Presets** to compare Cold vs. Cold boots across weekly windows.',
+        '- Faster `ScheduledTask` and MSIX `StartupTask` enumeration on machines with 200+ tasks.',
+        '- Improved dark-mode contrast for Event 101/106 warning badges and phase delta tooltips.',
+      ].join('\n'),
+      'zh-CN': [
+        '- 新增 **开机对比预设**，可按周维度快速对比冷启动耗时变化。',
+        '- 优化包含 200+ 计划任务的机器上 `ScheduledTask` 与 MSIX `StartupTask` 枚举速度。',
+        '- 改善深色模式下 Event 101/106 警告徽章与阶段差值提示的对比度。',
+      ].join('\n'),
+    },
     html_url: 'https://github.com/uGoSPA/BootTime/releases/tag/v3.9.0',
     published_at: '2026-12-31T15:00:00.000Z',
     prerelease: false,

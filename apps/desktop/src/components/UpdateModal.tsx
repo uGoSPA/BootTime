@@ -12,9 +12,9 @@ import {
 } from 'lucide-react';
 import logoUrl from '../assets/boottime.svg?inline';
 import {
+  getLocalizedReleaseNotes,
   parseInlineMarkdown,
   parseReleaseNotes,
-  selectLocalizedReleaseNotes,
 } from '../data/whatsNew';
 import { t, type Lang, type TranslationKeys } from '../i18n';
 import type { InstallEdition, ReleaseInfo, UpdateProgress } from '../types/boottime';
@@ -85,9 +85,8 @@ export function FormattedInlineText({ text }: { text: string }) {
   );
 }
 
-export function ReleaseNotesView({ body, lang }: { body: string; lang?: Lang }) {
-  const effectiveBody = lang ? selectLocalizedReleaseNotes(body, lang) : body;
-  const blocks = parseReleaseNotes(effectiveBody);
+export function ReleaseNotesView({ body }: { body: string }) {
+  const blocks = parseReleaseNotes(body);
   if (blocks.length === 0) {
     return null;
   }
@@ -317,7 +316,7 @@ export function UpdateModal({
 
           <div className="win-card-subtle max-h-[260px] overflow-y-auto overscroll-contain p-3.5">
             {(() => {
-              const localizedBody = selectLocalizedReleaseNotes(release.body, lang);
+              const localizedBody = getLocalizedReleaseNotes(release, lang);
               return localizedBody ? (
                 <ReleaseNotesView body={localizedBody} />
               ) : (

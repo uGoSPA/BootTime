@@ -5,6 +5,7 @@ pub mod attribution;
 pub mod diagnostics;
 pub mod error;
 pub mod host;
+pub mod locale;
 pub mod model;
 pub mod notification;
 pub mod privacy;
@@ -25,6 +26,7 @@ pub use host::{
     AclManager, AppIntegrationHost, BootTelemetryHost, InMemoryHost, StartupInventoryHost,
     UpdateHost,
 };
+pub use locale::{Locale, LocaleMeta, TextDirection, SUPPORTED_LOCALES};
 pub use model::*;
 pub use notification::{
     build_boot_notification_payload, format_toast_xml, parse_boottime_launch_uri,
@@ -38,11 +40,11 @@ pub use startup::{
 };
 pub use update::{
     build_update_apply_request, detect_install_edition_from_paths, evaluate_update_check,
-    is_allowed_external_url, is_newer_version, normalize_version, parse_github_release_json,
-    parse_semver, parse_sha256_sums_for_asset, resolve_gui_exe_from_cli_path,
-    select_localized_release_notes, select_update_asset_name, InstallEdition, ReleaseAsset,
-    ReleaseInfo, UpdateApplyOutcome, UpdateApplyRequest, UpdateArch, UpdateCheckResult,
-    UpdateProgress, UpdateProgressStage, UpdateSettings, GITHUB_DOWNLOAD_PREFIX,
+    extract_localized_release_notes, is_allowed_external_url, is_newer_version, normalize_version,
+    parse_github_release_json, parse_semver, parse_sha256_sums_for_asset,
+    resolve_gui_exe_from_cli_path, select_localized_release_notes, select_update_asset_name,
+    InstallEdition, ReleaseAsset, ReleaseInfo, UpdateApplyOutcome, UpdateApplyRequest, UpdateArch,
+    UpdateCheckResult, UpdateProgress, UpdateProgressStage, UpdateSettings, GITHUB_DOWNLOAD_PREFIX,
     GITHUB_RELEASES_API_LATEST, GITHUB_RELEASES_URL, GITHUB_REPO, GITHUB_REPO_URL,
 };
 pub use xml::{

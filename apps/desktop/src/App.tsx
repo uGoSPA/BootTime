@@ -4,7 +4,7 @@ import { InitProgressView } from './components/InitProgressView';
 import { Layout, type NavPage } from './components/Layout';
 import { UpdateModal } from './components/UpdateModal';
 import { ToastStack, type ToastMessage } from './components/ui/Badges';
-import { detectInitialLang, persistLang, t, type Lang } from './i18n';
+import { applyLocaleToDocument, detectInitialLang, persistLang, t, type Lang } from './i18n';
 import { AboutPage, APP_VERSION } from './pages/AboutPage';
 import { OverviewPage } from './pages/OverviewPage';
 import { SettingsAiPage } from './pages/SettingsAiPage';
@@ -263,6 +263,11 @@ export function App() {
   const dismissToast = useCallback((id: number) => {
     setToasts((prev) => prev.filter((item) => item.id !== id));
   }, []);
+
+  // Apply <html lang dir> metadata whenever locale changes
+  useEffect(() => {
+    applyLocaleToDocument(lang);
+  }, [lang]);
 
   // Theme & accent application + OS preference listener
   useEffect(() => {

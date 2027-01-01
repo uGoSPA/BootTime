@@ -1,4 +1,4 @@
-import { t, type Lang } from '../i18n';
+import { getLocaleMeta, t, type Lang } from '../i18n';
 import type { BootRecord, SlowdownItem } from '../types/boottime';
 import { formatDuration, formatSeconds } from './format';
 
@@ -80,7 +80,7 @@ export function describeBootDegradation(
       .slice(0, 2);
 
     if (top.length > 0) {
-      const separator = lang === 'zh-CN' ? '、' : ', ';
+      const separator = getLocaleMeta(lang).listSeparator;
       const formatted = top
         .map((s) => {
           const metric =

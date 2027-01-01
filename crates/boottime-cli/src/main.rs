@@ -6,7 +6,6 @@ use std::process::ExitCode;
 
 use boottime_app::{AppPaths, BootTimeApp};
 use boottime_cli::cli::Cli;
-use boottime_cli::i18n::Lang;
 use boottime_cli::render::color_enabled;
 use boottime_cli::{resolve_gui_exe_for_cli, run_cli, run_mcp_stdio, AppContext};
 use boottime_core::privacy::PrivacyContext;
@@ -52,7 +51,7 @@ fn main() -> ExitCode {
         },
     );
 
-    let lang_override = cli.lang.map(Lang::from);
+    let lang_override = cli.lang;
     let ctx = AppContext {
         app: &app,
         privacy: PrivacyContext::from_env(),

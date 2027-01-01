@@ -12,9 +12,9 @@ use std::process::Command as ProcessCommand;
 use boottime_app::{BootDetailData, BootOverviewData, BootTimeApp, BootTimeHost, SyncPolicy};
 use boottime_core::privacy::PrivacyContext;
 use boottime_core::{
-    select_localized_release_notes, AclStatus, BootRecord, CurrentBootInfo, InstallEdition,
-    PhaseWaterfallEntry, ReadStatus, SlowdownItem, StartupAttribution, StartupInventory,
-    StartupItem, StartupSourceKind, StartupState,
+    AclStatus, BootRecord, CurrentBootInfo, InstallEdition, Locale, PhaseWaterfallEntry,
+    ReadStatus, SlowdownItem, StartupAttribution, StartupInventory, StartupItem, StartupSourceKind,
+    StartupState,
 };
 use boottime_storage::HistoryStats;
 use serde::{Deserialize, Serialize};
@@ -24,7 +24,7 @@ use crate::cli::{
     ToggleArgs, UpdateArgs, UpdateEditionArg,
 };
 use crate::error::CliError;
-use crate::i18n::{Lang, Text};
+use crate::i18n::Text;
 use crate::render::{
     render_acl_status, render_comparison, render_history, render_phases, render_root_summary,
     render_startup_inventory, render_toggle_result, SummaryRow, VerboseBootDetail,
@@ -35,7 +35,7 @@ pub struct AppContext<'a, H: BootTimeHost> {
     pub app: &'a BootTimeApp<H>,
     pub privacy: PrivacyContext,
     pub use_color: bool,
-    pub lang_override: Option<Lang>,
+    pub lang_override: Option<Locale>,
 }
 
 /// Overview wire payload returned by CLI/MCP `get_boot_overview`.
@@ -116,12 +116,11 @@ pub fn run_cli<H: BootTimeHost, W: Write>(
         ));
     }
 
-    let lang = args
+    let locale = args
         .lang
-        .map(Lang::from)
         .or(ctx.lang_override)
-        .unwrap_or_else(Lang::detect);
-    let text = Text::new(lang);
+        .unwrap_or_else(Locale::detect_from_env);
+    let text = Text::new(locale);
 
     match args.command {
         None => run_root_mode(&args, ctx, text, out),
@@ -161,10 +160,10 @@ pub fn run_cli<H: BootTimeHost, W: Write>(
             run_setup_acl_cmd(&acl_args, args.json, ctx, text, out)
         }
         Some(Command::Background(bg_args)) => {
-            run_background_cmd(&bg_args, args.json, ctx, lang, out)
+            run_background_cmd(&bg_args, args.json, ctx, text, out)
         }
         Some(Command::Update(update_args)) => {
-            run_update_cmd(&update_args, args.json, ctx, lang, out)
+            run_update_cmd(&update_args, args.json, ctx, text, out)
         }
         Some(Command::Ui) => run_ui_cmd(),
     }
@@ -506,11 +505,10 @@ fn run_background_cmd<H: BootTimeHost, W: Write>(
     args: &BackgroundArgs,
     as_json: bool,
     ctx: &AppContext<'_, H>,
-    lang: Lang,
+    text: Text,
     out: &mut W,
 ) -> Result<(), CliError> {
     let action = args.action.unwrap_or(BackgroundAction::Status);
-    let is_zh = matches!(lang, Lang::Zh);
 
     let settings = match action {
         BackgroundAction::Status => ctx.app.get_background_settings()?,
@@ -522,18 +520,13 @@ fn run_background_cmd<H: BootTimeHost, W: Write>(
         BackgroundAction::DisableHibernateNotify => ctx.app.set_hibernate_notify_enabled(false)?,
         BackgroundAction::RepairIdentity => ctx.app.repair_windows_identity()?,
         BackgroundAction::TestNotify => {
-            let lang_tag = if is_zh { "zh-CN" } else { "en-US" };
-            let payload = ctx.app.send_test_boot_notification(Some(lang_tag), false)?;
+            let payload = ctx
+                .app
+                .send_test_boot_notification(Some(text.locale().code()), false)?;
             if as_json {
                 write_json(out, &payload)?;
-            } else if is_zh {
-                writeln!(out, "已发送测试开机简报通知：{}", payload.title)?;
             } else {
-                writeln!(
-                    out,
-                    "Sent test boot briefing notification: {}",
-                    payload.title
-                )?;
+                writeln!(out, "{}", text.test_notify_sent(&payload.title))?;
             }
             return Ok(());
         }
@@ -541,40 +534,8 @@ fn run_background_cmd<H: BootTimeHost, W: Write>(
 
     if as_json {
         write_json(out, &settings)?;
-    } else if is_zh {
-        writeln!(
-            out,
-            "开机后台检查：{:?} ({})\n开机时长简报通知：{}（实际生效：{}）\n休眠恢复通知：{}（计划任务：{:?}，实际生效：{}）\n休眠恢复任务命令：{}\nWindows 应用身份注册：{}\nWindows 系统通知开关：{:?}\n启动命令：{}\n最近运行：{:?}",
-            settings.startup_registration,
-            if settings.startup_task_enabled { "已开启" } else { "已关闭" },
-            if settings.post_boot_notify_enabled { "已开启" } else { "已关闭" },
-            if settings.effective_post_boot_notify { "是" } else { "否" },
-            if settings.hibernate_notify_enabled { "已开启" } else { "已关闭" },
-            settings.hibernate_task_registration,
-            if settings.effective_hibernate_notify { "是" } else { "否" },
-            settings.hibernate_task_command.as_deref().unwrap_or("-"),
-            if settings.windows_app_identity_registered { "已注册" } else { "未注册" },
-            settings.windows_notifications_enabled,
-            settings.startup_command.as_deref().unwrap_or("-"),
-            settings.last_post_boot_run_utc,
-        )?;
     } else {
-        writeln!(
-            out,
-            "Startup check: {:?} ({})\nPost-boot briefing notification: {} (effective: {})\nHibernate resume notification: {} (scheduled task: {:?}, effective: {})\nHibernate task command: {}\nWindows app identity registered: {}\nWindows notification setting: {:?}\nStartup command: {}\nLast run: {:?}",
-            settings.startup_registration,
-            if settings.startup_task_enabled { "enabled" } else { "disabled" },
-            if settings.post_boot_notify_enabled { "enabled" } else { "disabled" },
-            if settings.effective_post_boot_notify { "yes" } else { "no" },
-            if settings.hibernate_notify_enabled { "enabled" } else { "disabled" },
-            settings.hibernate_task_registration,
-            if settings.effective_hibernate_notify { "yes" } else { "no" },
-            settings.hibernate_task_command.as_deref().unwrap_or("-"),
-            if settings.windows_app_identity_registered { "yes" } else { "no" },
-            settings.windows_notifications_enabled,
-            settings.startup_command.as_deref().unwrap_or("-"),
-            settings.last_post_boot_run_utc,
-        )?;
+        writeln!(out, "{}", text.format_background_settings(&settings))?;
     }
     Ok(())
 }
@@ -583,10 +544,9 @@ fn run_update_cmd<H: BootTimeHost, W: Write>(
     args: &UpdateArgs,
     as_json: bool,
     ctx: &AppContext<'_, H>,
-    lang: Lang,
+    text: Text,
     out: &mut W,
 ) -> Result<(), CliError> {
-    let is_zh = matches!(lang, Lang::Zh);
     let edition_override = match args.edition {
         UpdateEditionArg::Auto => None,
         UpdateEditionArg::Full => Some(InstallEdition::FullInstalled),
@@ -603,101 +563,46 @@ fn run_update_cmd<H: BootTimeHost, W: Write>(
         .ok_or_else(|| CliError::NotFound("no release metadata returned".to_string()))?;
     let current_version = &check.current_version;
     let edition = check.edition;
-    let arch = check.arch;
     let asset_name = check.asset_name.clone().unwrap_or_default();
     let needs_apply = args.version.is_some() || check.update_available;
-    let localized_notes = select_localized_release_notes(&release.body, is_zh);
+    let localized_notes = release.localized_notes_for(text.locale());
 
     if args.check || !needs_apply {
         if as_json {
             write_json(out, &check)?;
-        } else if is_zh {
-            writeln!(
-                out,
-                "当前版本：v{current_version}\n安装类型：{}\n架构：{}\n最新版本：v{}\n匹配产物：{asset_name}",
-                edition.display_label(true),
-                arch.as_str(),
-                release.version,
-            )?;
-            if needs_apply {
-                writeln!(
-                    out,
-                    "\n发现新版本：v{current_version} -> v{}",
-                    release.version
-                )?;
-                if !localized_notes.is_empty() {
-                    writeln!(out, "\n更新内容：\n{localized_notes}")?;
-                }
-                writeln!(out, "\n运行 `boottime update` 即可校验并更新。")?;
-            } else {
-                writeln!(out, "\n当前已是最新版本。")?;
-            }
         } else {
-            writeln!(
+            write!(
                 out,
-                "Current version: v{current_version}\nEdition: {}\nArchitecture: {}\nLatest version: v{}\nTarget artifact: {asset_name}",
-                edition.display_label(false),
-                arch.as_str(),
-                release.version,
+                "{}",
+                text.format_update_check_summary(
+                    &check,
+                    &release.version,
+                    needs_apply,
+                    &localized_notes,
+                )
             )?;
-            if needs_apply {
-                writeln!(
-                    out,
-                    "\nUpdate available: v{current_version} -> v{}",
-                    release.version
-                )?;
-                if !localized_notes.is_empty() {
-                    writeln!(out, "\nWhat's New:\n{localized_notes}")?;
-                }
-                writeln!(
-                    out,
-                    "\nRun `boottime update` to download, verify SHA-256, and update."
-                )?;
-            } else {
-                writeln!(out, "\nYou are already up to date.")?;
-            }
         }
         return Ok(());
     }
 
     if !args.yes {
-        if is_zh {
-            writeln!(
-                out,
-                "准备更新 BootTime：v{current_version} -> v{}（{}）\n产物：{asset_name}",
-                release.version,
-                edition.display_label(true),
-            )?;
-            if !localized_notes.is_empty() {
-                writeln!(out, "\n更新内容：\n{localized_notes}")?;
-            }
-            write!(out, "\n继续下载、校验 SHA-256 并更新吗？[y/N] ")?;
-        } else {
-            writeln!(
-                out,
-                "Update BootTime: v{current_version} -> v{} ({})\nArtifact: {asset_name}",
-                release.version,
-                edition.display_label(false),
-            )?;
-            if !localized_notes.is_empty() {
-                writeln!(out, "\nWhat's New:\n{localized_notes}")?;
-            }
-            write!(
-                out,
-                "\nDownload, verify SHA-256, and apply update now? [y/N] "
-            )?;
-        }
+        write!(
+            out,
+            "{}",
+            text.format_update_confirm_prompt(
+                current_version,
+                edition,
+                &release.version,
+                &asset_name,
+                &localized_notes,
+            )
+        )?;
         out.flush()?;
         let mut line = String::new();
         let bytes = io::stdin().read_line(&mut line).unwrap_or(0);
         let ans = line.trim().to_ascii_lowercase();
         if bytes == 0 || !matches!(ans.as_str(), "y" | "yes") {
-            let msg = if is_zh {
-                "已取消更新（非交互环境请附加 `--yes`）。"
-            } else {
-                "Update cancelled (pass `--yes` in non-interactive shells)."
-            };
-            writeln!(out, "{msg}")?;
+            writeln!(out, "{}", text.update_cancelled())?;
             return Ok(());
         }
     }
@@ -726,24 +631,8 @@ fn run_update_cmd<H: BootTimeHost, W: Write>(
     let outcome = apply_result?;
     if as_json {
         write_json(out, &outcome)?;
-    } else if is_zh {
-        writeln!(
-            out,
-            "已校验 SHA-256（{}）并启动更新：\n{}\n{}",
-            outcome.sha256,
-            outcome.asset_name,
-            if matches!(edition, InstallEdition::FullInstalled) {
-                "已启动一键原位更新（无向导、自动关闭），待进度窗口关闭后运行 `boottime --version` 即可验证。"
-            } else {
-                "已启动后台替换脚本，本进程退出后将自动完成文件更新。"
-            }
-        )?;
     } else {
-        writeln!(
-            out,
-            "SHA-256 verified ({}).\n{}",
-            outcome.sha256, outcome.message
-        )?;
+        writeln!(out, "{}", text.format_update_applied(edition, &outcome))?;
     }
     Ok(())
 }

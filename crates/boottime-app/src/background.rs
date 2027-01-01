@@ -2,7 +2,7 @@ use std::path::Path;
 
 use boottime_core::{
     build_boot_notification_payload, AppIntegrationHost, BackgroundSettings, BootPhaseBreakdown,
-    BootRecord, BootType, ReadStatus, StartupRegistrationState,
+    BootRecord, BootType, Locale, ReadStatus, StartupRegistrationState,
 };
 use boottime_storage::{default_notification_icon_path, HistoryStore};
 use chrono::{Duration, Utc};
@@ -32,19 +32,14 @@ pub fn should_auto_elevate(always_run_as_admin: bool, is_elevated: bool, args: &
         })
 }
 
-/// Resolves whether notifications should render in Chinese based on saved preference or locale.
-pub fn prefer_zh_language(store: &HistoryStore) -> bool {
+/// Resolves the preferred notification/UI [`Locale`] from persisted preference or OS environment.
+pub fn resolve_preferred_locale(store: &HistoryStore) -> Locale {
     if let Ok(Some(lang)) = store.get_preferred_language() {
-        return lang.to_ascii_lowercase().starts_with("zh");
-    }
-    for key in ["LC_ALL", "LC_MESSAGES", "LANG"] {
-        if let Ok(val) = std::env::var(key) {
-            if val.to_ascii_lowercase().starts_with("zh") {
-                return true;
-            }
+        if let Some(locale) = Locale::parse(&lang) {
+            return locale;
         }
     }
-    false
+    Locale::detect_from_env()
 }
 
 pub(crate) fn ensure_icon_png(paths: &AppPaths) -> Result<String, AppError> {
@@ -204,20 +199,18 @@ impl<H: BootTimeHost> BootTimeApp<H> {
         }
         let _ = self.sync_telemetry(10);
 
-        let (is_zh, boots, top_slowdown) = {
+        let (locale, boots, top_slowdown) = {
             let store = self.lock_store()?;
-            let is_zh = lang
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(|s| s.to_ascii_lowercase().starts_with("zh"))
-                .unwrap_or_else(|| prefer_zh_language(&store));
+            let locale = lang
+                .and_then(Locale::parse)
+                .unwrap_or_else(|| resolve_preferred_locale(&store));
             let boots = store.list_boots(10)?;
             let top = if let Some(latest) = boots.first() {
                 store.get_slowdowns(&latest.boot_id)?.into_iter().next()
             } else {
                 None
             };
-            (is_zh, boots, top)
+            (locale, boots, top)
         };
 
         let payload = if let Some(latest) = boots.first() {
@@ -225,7 +218,7 @@ impl<H: BootTimeHost> BootTimeApp<H> {
                 .iter()
                 .skip(1)
                 .find(|b| b.boot_type == latest.boot_type);
-            build_boot_notification_payload(latest, prev, top_slowdown.as_ref(), is_zh)
+            build_boot_notification_payload(latest, prev, top_slowdown.as_ref(), locale)
         } else if allow_sample_fallback {
             let now = Utc::now();
             let start = now - Duration::seconds(32);
@@ -265,7 +258,7 @@ impl<H: BootTimeHost> BootTimeApp<H> {
                 },
                 ..sample_boot.clone()
             };
-            build_boot_notification_payload(&sample_boot, Some(&prev_boot), None, is_zh)
+            build_boot_notification_payload(&sample_boot, Some(&prev_boot), None, locale)
         } else {
             return Err(AppError::NotFound("no boot records available".to_string()));
         };
@@ -439,14 +432,14 @@ impl<H: BootTimeHost> BootTimeApp<H> {
                 .skip(1)
                 .find(|b| b.boot_type == latest.boot_type);
             let top_slowdown = store.get_slowdowns(&latest.boot_id)?.into_iter().next();
-            let is_zh = prefer_zh_language(&store);
+            let locale = resolve_preferred_locale(&store);
             Some((
                 latest.boot_id.clone(),
                 build_boot_notification_payload(
                     latest,
                     prev_same_type,
                     top_slowdown.as_ref(),
-                    is_zh,
+                    locale,
                 ),
             ))
         };

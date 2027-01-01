@@ -7,8 +7,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use boottime_app::{
-    reveal_exported_file as app_reveal_exported_file, should_auto_elevate, AppPaths, BootTimeApp,
-    PostRunConfig, PostRunMode, SyncPolicy,
+    should_auto_elevate, AppPaths, BootTimeApp, PostRunConfig, PostRunMode, SyncPolicy,
 };
 use boottime_core::{
     parse_boottime_launch_uri, AclStatus, AppIntegrationHost, BackgroundSettings, BootComparison,
@@ -266,10 +265,11 @@ async fn export_history_to_file(
 }
 
 #[tauri::command]
-async fn reveal_exported_file(path: String) -> Result<(), CommandError> {
-    tauri::async_runtime::spawn_blocking(move || Ok(app_reveal_exported_file(&path)?))
-        .await
-        .map_err(|err| CommandError::Internal(format!("background command task failed: {err}")))?
+async fn reveal_exported_file(
+    state: State<'_, Arc<AppState>>,
+    path: String,
+) -> Result<(), CommandError> {
+    run_blocking(&state, move |s| Ok(s.app.reveal_exported_file(&path)?)).await
 }
 
 #[tauri::command]

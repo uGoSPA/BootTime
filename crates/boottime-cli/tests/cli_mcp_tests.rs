@@ -294,7 +294,7 @@ fn make_ctx(app: &BootTimeApp<InMemoryHost>) -> AppContext<'_, InMemoryHost> {
         app,
         privacy: privacy_ctx(),
         use_color: false,
-        lang_override: Some(Lang::En),
+        lang_override: Some(Lang::EnUs),
     }
 }
 
@@ -754,6 +754,7 @@ fn cli_update_subcommand_checks_and_applies_by_edition() {
         version: "9.9.0".to_string(),
         name: "BootTime 9.9.0".to_string(),
         body: "## Highlights\n- Edition-aware CLI update\n\n## 中文说明\n- 支持识别安装版本的 CLI 更新\n\n## Assets\n- BootTime_9.9.0_x64-setup.exe".to_string(),
+        localized_notes: Default::default(),
         html_url: "https://github.com/uGoSPA/BootTime/releases/tag/v9.9.0".to_string(),
         published_at: Some("2026-12-30T08:00:00Z".to_string()),
         prerelease: false,
@@ -811,6 +812,9 @@ fn cli_update_subcommand_checks_and_applies_by_edition() {
     assert!(check_zh.contains("支持识别安装版本的 CLI 更新"));
     assert!(!check_zh.contains("Edition-aware CLI update"));
     assert!(!check_zh.contains("## Assets"));
+
+    let check_zh_bcp47 = run_args(&["boottime", "--lang", "zh-CN", "update", "--check"], &ctx);
+    assert!(check_zh_bcp47.contains("支持识别安装版本的 CLI 更新"));
 
     // --check defaults to cli_only in test runner binary location
     let check_json = run_args(&["boottime", "update", "--check", "--json"], &ctx);
@@ -904,7 +908,7 @@ fn cli_phases_and_mcp_expose_supplementary_degradation_reason() {
         is_gradual: false,
         root_cause_identified: false,
     };
-    let en_zero = boottime_cli::i18n::Text::new(Lang::En).degradation_note(Some(&zero_only));
+    let en_zero = boottime_cli::i18n::Text::new(Lang::EnUs).degradation_note(Some(&zero_only));
     assert!(!en_zero.contains("+0.0s"));
     assert!(en_zero.contains("rolling baseline"));
 

@@ -18,7 +18,8 @@ import logoUrl from '../assets/boottime.svg?inline';
 import { editionLabel, ReleaseNotesView } from '../components/UpdateModal';
 import {
   APP_VERSION,
-  selectLocalizedReleaseNotes,
+  getLocalizedReleaseNotes,
+  getReleaseHighlights,
   WHATS_NEW_RELEASES,
 } from '../data/whatsNew';
 import { t, type Lang, type TranslationKeys } from '../i18n';
@@ -338,7 +339,7 @@ export function AboutPage({
                 )}
               </div>
               {(() => {
-                const localized = selectLocalizedReleaseNotes(incomingRelease.body, lang);
+                const localized = getLocalizedReleaseNotes(incomingRelease, lang);
                 return localized ? (
                   <ReleaseNotesView body={localized} />
                 ) : (
@@ -357,7 +358,9 @@ export function AboutPage({
                 </span>
               </div>
               <ReleaseNotesView
-                body={selectedBuiltIn.highlights[lang].map((line) => `- ${line}`).join('\n')}
+                body={getReleaseHighlights(selectedBuiltIn, lang)
+                  .map((line) => `- ${line}`)
+                  .join('\n')}
               />
             </div>
           )}

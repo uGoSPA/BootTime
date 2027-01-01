@@ -45,33 +45,6 @@ pub(crate) fn build_unique_export_path(dir: &Path, stem: &str, ext: &str) -> (Pa
     (dir.join(&fallback), fallback)
 }
 
-/// Highlights an exported `boottime-history*.json` or `boottime-logs*.log` file in File Explorer.
-pub fn reveal_exported_file(path: &str) -> Result<(), AppError> {
-    let p = Path::new(path.trim());
-    let valid_name = p.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
-        (n.starts_with("boottime-history") && n.ends_with(".json"))
-            || (n.starts_with("boottime-logs") && n.ends_with(".log"))
-    });
-    if !valid_name || !p.is_file() {
-        return Err(AppError::NotFound(format!(
-            "exported file not found: {path}"
-        )));
-    }
-    #[cfg(windows)]
-    {
-        let arg = format!("/select,{}", p.display());
-        std::process::Command::new("explorer.exe")
-            .arg(arg)
-            .spawn()
-            .map_err(|err| AppError::Internal(format!("failed to open File Explorer: {err}")))?;
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = p;
-    }
-    Ok(())
-}
-
 /// Bundles active + rotated diagnostic logs with an environment header and saves to `dir`.
 pub fn export_logs_to_dir(
     log_path: &Path,
@@ -229,5 +202,22 @@ impl<H: BootTimeHost> BootTimeApp<H> {
             &self.paths.app_version,
             self.host.is_process_elevated(),
         )
+    }
+
+    /// Highlights an exported `boottime-history*.json` or `boottime-logs*.log` file in File
+    /// Explorer via [`boottime_core::AppIntegrationHost::reveal_file_in_explorer`].
+    pub fn reveal_exported_file(&self, path: &str) -> Result<(), AppError> {
+        let p = Path::new(path.trim());
+        let valid_name = p.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
+            (n.starts_with("boottime-history") && n.ends_with(".json"))
+                || (n.starts_with("boottime-logs") && n.ends_with(".log"))
+        });
+        if !valid_name || !p.is_file() {
+            return Err(AppError::NotFound(format!(
+                "exported file not found: {path}"
+            )));
+        }
+        self.host.reveal_file_in_explorer(p)?;
+        Ok(())
     }
 }

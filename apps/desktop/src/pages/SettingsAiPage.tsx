@@ -19,7 +19,7 @@ import {
   Sparkles,
   Wrench,
 } from 'lucide-react';
-import { t, type Lang } from '../i18n';
+import { SUPPORTED_LOCALES, t, type Lang } from '../i18n';
 import type {
   BackgroundSettings,
   BootOverviewDto,
@@ -165,23 +165,18 @@ export function SettingsAiPage({
                 {t(lang, 'prefLanguage')}
               </span>
               <div className="win-segmented inline-flex text-[12px]">
-                {(
-                  [
-                    ['zh-CN', t(lang, 'langZh')],
-                    ['en-US', t(lang, 'langEn')],
-                  ] as const
-                ).map(([code, label]) => (
+                {SUPPORTED_LOCALES.map((meta) => (
                   <button
-                    key={code}
+                    key={meta.id}
                     type="button"
-                    onClick={() => onLangChange(code)}
+                    onClick={() => onLangChange(meta.id)}
                     className={`rounded-[4px] px-3.5 py-1.5 font-medium transition ${
-                      lang === code
+                      lang === meta.id
                         ? 'win-segmented-active'
                         : 'text-[var(--win-ink-2)] hover:text-[var(--win-ink)]'
                     }`}
                   >
-                    {label}
+                    {meta.nativeName}
                   </button>
                 ))}
               </div>

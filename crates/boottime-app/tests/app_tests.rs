@@ -1,9 +1,8 @@
 use std::time::Duration as StdDuration;
 
 use boottime_app::{
-    build_mcp_config, export_logs_to_dir, reveal_exported_file, should_auto_elevate, AppError,
-    AppPaths, BootTimeApp, ConflictPolicy, PostRunConfig, PostRunMode, SyncPolicy,
-    LATEST_ARCHIVE_FORMAT_VERSION,
+    build_mcp_config, export_logs_to_dir, should_auto_elevate, AppError, AppPaths, BootTimeApp,
+    ConflictPolicy, PostRunConfig, PostRunMode, SyncPolicy, LATEST_ARCHIVE_FORMAT_VERSION,
 };
 use boottime_core::{
     AclState, AclStatus, AppIntegrationHost, BootEventRead, BootPhaseBreakdown, BootRecord,
@@ -441,6 +440,7 @@ fn update_workflows_and_external_url_allowlist_work_offline() {
         version: "3.5.0".to_string(),
         name: "BootTime 3.5.0".to_string(),
         body: "## Highlights\n- New updater".to_string(),
+        localized_notes: Default::default(),
         html_url: "https://github.com/uGoSPA/BootTime/releases/tag/v3.5.0".to_string(),
         published_at: Some("2026-12-30T08:00:00Z".to_string()),
         prerelease: false,
@@ -688,8 +688,10 @@ fn export_history_and_logs_write_valid_files_and_avoid_overwrite() {
     assert_eq!(second.file_name, "boottime-history-20261230-120000-2.json");
     assert_ne!(first.path, second.path);
 
-    assert!(reveal_exported_file(&first.path).is_ok());
-    assert!(reveal_exported_file(&dir.join("evil.txt").to_string_lossy()).is_err());
+    assert!(app.reveal_exported_file(&first.path).is_ok());
+    assert!(app
+        .reveal_exported_file(&dir.join("evil.txt").to_string_lossy())
+        .is_err());
 
     let log_path = dir.join("boottime.log");
     boottime_storage::append_log_to(&log_path, "info", "test", "hello diagnostic");
@@ -707,7 +709,11 @@ fn export_history_and_logs_write_valid_files_and_avoid_overwrite() {
     let log_content = std::fs::read_to_string(&exported_log.path).unwrap();
     assert!(log_content.contains("Version: v3.8.0"));
     assert!(log_content.contains("hello diagnostic"));
-    assert!(reveal_exported_file(&exported_log.path).is_ok());
+    assert!(app.reveal_exported_file(&exported_log.path).is_ok());
+    assert_eq!(
+        app.host().revealed_files(),
+        vec![first.path.clone(), exported_log.path.clone()]
+    );
 
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -1,23 +1,7 @@
 use std::path::PathBuf;
 
+use boottime_core::Locale;
 use clap::{Args, Parser, Subcommand, ValueEnum};
-
-use crate::i18n::Lang;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
-pub enum LangArg {
-    En,
-    Zh,
-}
-
-impl From<LangArg> for Lang {
-    fn from(val: LangArg) -> Self {
-        match val {
-            LangArg::En => Lang::En,
-            LangArg::Zh => Lang::Zh,
-        }
-    }
-}
 
 /// BootTime CLI and read-only stdio MCP server.
 #[derive(Debug, Parser)]
@@ -47,9 +31,9 @@ pub struct Cli {
     #[arg(long, global = true)]
     pub json: bool,
 
-    /// Override display language (`en` or `zh`).
-    #[arg(long, global = true, value_enum)]
-    pub lang: Option<LangArg>,
+    /// Override display language (`en`, `zh`, or BCP-47 tag like `en-US` / `zh-CN`).
+    #[arg(long, global = true)]
+    pub lang: Option<Locale>,
 
     /// Override local SQLite history database path.
     #[arg(long, global = true)]

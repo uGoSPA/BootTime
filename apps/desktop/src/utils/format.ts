@@ -1,10 +1,11 @@
+import { getLocaleMeta, type Lang } from '../i18n';
 import type { BootRecord, PhaseWaterfallEntry } from '../types/boottime';
 
-export type Lang = 'en-US' | 'zh-CN';
+export type { Lang };
 
 export function formatSeconds(ms: number | null | undefined, lang: Lang = 'en-US'): string {
   if (ms === null || ms === undefined || Number.isNaN(ms)) return '—';
-  const unit = lang === 'zh-CN' ? ' 秒' : ' s';
+  const unit = getLocaleMeta(lang).secondsUnit;
   return `${(ms / 1000).toFixed(1)}${unit}`;
 }
 

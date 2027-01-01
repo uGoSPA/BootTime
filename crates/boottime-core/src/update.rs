@@ -1,12 +1,14 @@
 //! OS-agnostic update domain models, semver comparison, GitHub Release JSON parsing,
 //! fail-closed SHA-256 checksum lookup, install-edition detection, and URL allowlist checks.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::error::CoreError;
+use crate::locale::{Locale, SUPPORTED_LOCALES};
 
 /// GitHub repository slug hosting BootTime releases.
 pub const GITHUB_REPO: &str = "uGoSPA/BootTime";
@@ -39,14 +41,14 @@ pub enum InstallEdition {
 
 impl InstallEdition {
     /// Human-readable label for CLI output.
-    pub fn display_label(self, is_zh: bool) -> &'static str {
-        match (self, is_zh) {
-            (Self::FullInstalled, false) => "Full Desktop (NSIS Installer)",
-            (Self::FullInstalled, true) => "完整版（NSIS 安装包）",
-            (Self::FullPortable, false) => "Full Desktop (Portable ZIP)",
-            (Self::FullPortable, true) => "完整版（便携压缩包）",
-            (Self::CliOnly, false) => "CLI + MCP only",
-            (Self::CliOnly, true) => "仅 CLI + MCP 版",
+    pub fn display_label(self, locale: Locale) -> &'static str {
+        match (self, locale) {
+            (Self::FullInstalled, Locale::EnUs) => "Full Desktop (NSIS Installer)",
+            (Self::FullInstalled, Locale::ZhCn) => "完整版（NSIS 安装包）",
+            (Self::FullPortable, Locale::EnUs) => "Full Desktop (Portable ZIP)",
+            (Self::FullPortable, Locale::ZhCn) => "完整版（便携压缩包）",
+            (Self::CliOnly, Locale::EnUs) => "CLI + MCP only",
+            (Self::CliOnly, Locale::ZhCn) => "仅 CLI + MCP 版",
         }
     }
 }
@@ -93,10 +95,27 @@ pub struct ReleaseInfo {
     pub version: String,
     pub name: String,
     pub body: String,
+    #[serde(default)]
+    pub localized_notes: BTreeMap<String, String>,
     pub html_url: String,
     pub published_at: Option<String>,
     pub prerelease: bool,
     pub assets: Vec<ReleaseAsset>,
+}
+
+impl ReleaseInfo {
+    /// Returns localized release notes for `locale`, checking pre-parsed [`Self::localized_notes`]
+    /// along [`Locale::fallback_chain`] before falling back to on-demand markdown filtering.
+    pub fn localized_notes_for(&self, locale: Locale) -> String {
+        for candidate in locale.fallback_chain() {
+            if let Some(notes) = self.localized_notes.get(candidate.code()) {
+                if !notes.trim().is_empty() {
+                    return notes.clone();
+                }
+            }
+        }
+        select_localized_release_notes(&self.body, locale)
+    }
 }
 
 /// Persisted update settings and detected install metadata returned to the UI.
@@ -290,6 +309,7 @@ pub fn parse_github_release_json(raw_json: &str) -> Result<ReleaseInfo, CoreErro
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| format!("BootTime {version}"));
     let body = parsed.body.unwrap_or_default().replace("\r\n", "\n");
+    let localized_notes = extract_localized_release_notes(&body);
     let html_url = parsed
         .html_url
         .map(|s| s.trim().to_string())
@@ -310,6 +330,7 @@ pub fn parse_github_release_json(raw_json: &str) -> Result<ReleaseInfo, CoreErro
         version,
         name,
         body,
+        localized_notes,
         html_url,
         published_at: parsed.published_at,
         prerelease: parsed.prerelease,
@@ -562,8 +583,7 @@ pub fn is_allowed_external_url(url: &str) -> bool {
 enum NoteSectionKind {
     Preamble,
     Meta,
-    Chinese,
-    English,
+    Localized(Locale),
 }
 
 #[derive(Debug, Clone)]
@@ -635,16 +655,16 @@ fn classify_note_heading(title: &str) -> NoteSectionKind {
     let has_cjk = trimmed
         .chars()
         .any(|ch| ('\u{4E00}'..='\u{9FFF}').contains(&ch));
-    let is_zh = has_cjk
+    let matches_zh_cn = has_cjk
         || lower.contains("chinese")
         || lower.contains("zh-cn")
         || lower.contains("zh_cn")
         || lower.contains("(zh)")
         || lower == "zh";
-    if is_zh {
-        NoteSectionKind::Chinese
+    if matches_zh_cn {
+        NoteSectionKind::Localized(Locale::ZhCn)
     } else {
-        NoteSectionKind::English
+        NoteSectionKind::Localized(Locale::EnUs)
     }
 }
 
@@ -724,14 +744,11 @@ fn format_note_sections(sections: &[&NoteSection]) -> String {
         .join("\n\n")
 }
 
-/// Filters GitHub Release markdown to display only the selected language (`zh-CN` when `is_zh` is
-/// `true`, otherwise English), omitting boilerplate metadata sections such as `Assets` and
-/// `Verification` and trailing `Full Changelog` links when language-specific notes are present.
-pub fn select_localized_release_notes(markdown: &str, is_zh: bool) -> String {
+fn parse_note_sections(markdown: &str) -> Vec<NoteSection> {
     let normalized = markdown.replace("\r\n", "\n");
     let trimmed = normalized.trim();
     if trimmed.is_empty() {
-        return String::new();
+        return Vec::new();
     }
 
     let has_top_level_heading = trimmed
@@ -789,43 +806,65 @@ pub fn select_localized_release_notes(markdown: &str, is_zh: bool) -> String {
         &mut cur_lines,
     );
 
+    sections
+}
+
+fn select_sections_for_locale(sections: &[NoteSection], locale: Locale) -> String {
     if sections.is_empty() {
         return String::new();
     }
 
-    let zh_sections: Vec<&NoteSection> = sections
-        .iter()
-        .filter(|s| s.kind == NoteSectionKind::Chinese)
-        .collect();
-    let en_sections: Vec<&NoteSection> = sections
-        .iter()
-        .filter(|s| s.kind == NoteSectionKind::English)
-        .collect();
+    for candidate in locale.fallback_chain() {
+        let matched: Vec<&NoteSection> = sections
+            .iter()
+            .filter(|s| s.kind == NoteSectionKind::Localized(*candidate))
+            .collect();
+        if !matched.is_empty() {
+            return format_note_sections(&matched);
+        }
+    }
+
     let preamble: Vec<&NoteSection> = sections
         .iter()
         .filter(|s| s.kind == NoteSectionKind::Preamble)
         .collect();
+    if !preamble.is_empty() {
+        return format_note_sections(&preamble);
+    }
+
+    let any_localized: Vec<&NoteSection> = sections
+        .iter()
+        .filter(|s| matches!(s.kind, NoteSectionKind::Localized(_)))
+        .collect();
+    if !any_localized.is_empty() {
+        return format_note_sections(&any_localized);
+    }
+
     let all_sections: Vec<&NoteSection> = sections.iter().collect();
+    format_note_sections(&all_sections)
+}
 
-    let chosen: &[&NoteSection] = if is_zh {
-        if !zh_sections.is_empty() {
-            &zh_sections
-        } else if !en_sections.is_empty() {
-            &en_sections
-        } else if !preamble.is_empty() {
-            &preamble
-        } else {
-            &all_sections
+/// Extracts pre-filtered release notes keyed by canonical BCP-47 locale tag for every entry in
+/// [`SUPPORTED_LOCALES`].
+pub fn extract_localized_release_notes(markdown: &str) -> BTreeMap<String, String> {
+    let sections = parse_note_sections(markdown);
+    let mut out = BTreeMap::new();
+    if sections.is_empty() {
+        return out;
+    }
+    for meta in SUPPORTED_LOCALES {
+        let notes = select_sections_for_locale(&sections, meta.locale);
+        if !notes.is_empty() {
+            out.insert(meta.code.to_string(), notes);
         }
-    } else if !en_sections.is_empty() {
-        &en_sections
-    } else if !preamble.is_empty() {
-        &preamble
-    } else if !zh_sections.is_empty() {
-        &zh_sections
-    } else {
-        &all_sections
-    };
+    }
+    out
+}
 
-    format_note_sections(chosen)
+/// Filters GitHub Release markdown to display only the selected [`Locale`], omitting boilerplate
+/// metadata sections such as `Assets` and `Verification` and trailing `Full Changelog` links when
+/// language-specific notes are present.
+pub fn select_localized_release_notes(markdown: &str, locale: Locale) -> String {
+    let sections = parse_note_sections(markdown);
+    select_sections_for_locale(&sections, locale)
 }

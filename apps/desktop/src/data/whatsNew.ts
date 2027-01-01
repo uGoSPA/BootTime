@@ -1,9 +1,20 @@
-import type { Lang } from '../i18n';
+import { getLocaleMeta, type Lang } from '../i18n';
+import type { ReleaseInfo } from '../types/boottime';
 
 export interface WhatsNewRelease {
   version: string;
   date: string;
-  highlights: Record<Lang, string[]>;
+  highlights: Partial<Record<Lang, string[]>> & { 'en-US': string[] };
+}
+
+export function getReleaseHighlights(release: WhatsNewRelease, lang: Lang): string[] {
+  for (const candidate of getLocaleMeta(lang).fallbackChain) {
+    const items = release.highlights[candidate];
+    if (items && items.length > 0) {
+      return items;
+    }
+  }
+  return release.highlights['en-US'];
 }
 
 export const APP_VERSION = '3.8.0';
@@ -357,203 +368,17 @@ export function parseInlineMarkdown(text: string): InlineSegment[] {
   return segments;
 }
 
-type NoteSectionKind = 'preamble' | 'meta' | 'zh' | 'en';
-
-interface NoteSection {
-  kind: NoteSectionKind;
-  headingLine: string | null;
-  headingTitle: string | null;
-  body: string;
-}
-
-const META_KEYWORDS = [
-  'assets',
-  'verification',
-  'checksum',
-  'checksums',
-  'sha256',
-  'downloads',
-  'artifacts',
-  'download',
-  'files',
-];
-
-const LANG_QUALIFIERS = [
-  '(中文)',
-  '（中文）',
-  '(zh)',
-  '(zh-cn)',
-  '(zh_cn)',
-  '（zh）',
-  '(en)',
-  '(en-us)',
-  '(english)',
-  '（英文）',
-];
-
-const GENERIC_WRAPPER_HEADINGS = new Set([
-  'highlights',
-  "what's new",
-  'whats new',
-  'release notes',
-  'english',
-  'chinese',
-  '中文说明',
-  '更新说明',
-  '更新内容',
-  '更新日志',
-  '中文',
-  '说明',
-  '亮点',
-  '新特性',
-  '主要更新',
-]);
-
-function parseMarkdownHeading(line: string): { level: number; title: string } | null {
-  const match = line.trimStart().match(/^(#{1,6})\s+(.*)$/);
-  if (!match) return null;
-  return { level: match[1].length, title: match[2].trim() };
-}
-
-function stripChangelogFooter(body: string): string {
-  const filtered = body
-    .split('\n')
-    .filter((line) => {
-      const lower = line.trim().toLowerCase();
-      return !lower.startsWith('**full changelog**:') && !lower.startsWith('full changelog:');
-    })
-    .join('\n')
-    .trim();
-  return filtered.length > 0 ? filtered : body.trim();
-}
-
-function classifyNoteHeading(title: string): NoteSectionKind {
-  const trimmed = title.trim();
-  const lower = trimmed.toLowerCase();
-  const isMeta =
-    META_KEYWORDS.some((kw) => lower === kw || lower.startsWith(`${kw} `)) ||
-    trimmed.includes('发布产物') ||
-    trimmed.includes('校验') ||
-    trimmed.includes('下载文件') ||
-    trimmed === '产物' ||
-    trimmed === '下载';
-  if (isMeta) return 'meta';
-
-  const hasCjk = /[\u4E00-\u9FFF]/.test(trimmed);
-  const isZh =
-    hasCjk ||
-    lower.includes('chinese') ||
-    lower.includes('zh-cn') ||
-    lower.includes('zh_cn') ||
-    lower.includes('(zh)') ||
-    lower === 'zh';
-  return isZh ? 'zh' : 'en';
-}
-
-function stripLangQualifiers(title: string): string {
-  let out = title.trim();
-  for (const marker of LANG_QUALIFIERS) {
-    const idx = out.toLowerCase().indexOf(marker.toLowerCase());
-    if (idx !== -1) {
-      out = out.slice(0, idx) + out.slice(idx + marker.length);
-    }
-  }
-  return out.trim();
-}
-
-function isGenericWrapperHeading(title: string): boolean {
-  return GENERIC_WRAPPER_HEADINGS.has(stripLangQualifiers(title).toLowerCase());
-}
-
 /**
- * Filters GitHub Release markdown to display only the active UI language (`zh-CN` or `en-US`),
- * stripping boilerplate `Assets` / `Verification` sections and `Full Changelog` footers when
- * language-specific notes are present.
+ * Selects pre-localized GitHub Release notes populated by Rust `boottime-core`, walking the
+ * locale's fallback chain and falling back to `release.body`.
  */
-export function selectLocalizedReleaseNotes(markdown: string, lang: Lang): string {
-  const trimmed = markdown.replace(/\r\n/g, '\n').trim();
-  if (!trimmed) return '';
-
-  const lines = trimmed.split('\n');
-  const hasTopLevelHeading = lines.some((line) => {
-    const heading = parseMarkdownHeading(line);
-    return heading !== null && heading.level <= 2;
-  });
-  const maxSplitLevel = hasTopLevelHeading ? 2 : 3;
-
-  const sections: NoteSection[] = [];
-  let curKind: NoteSectionKind = 'preamble';
-  let curHeadingLine: string | null = null;
-  let curHeadingTitle: string | null = null;
-  let curLines: string[] = [];
-
-  const flush = () => {
-    const rawBody = curLines.join('\n');
-    curLines = [];
-    const body = stripChangelogFooter(rawBody);
-    if (body.length > 0) {
-      sections.push({
-        kind: curKind,
-        headingLine: curHeadingLine,
-        headingTitle: curHeadingTitle,
-        body,
-      });
-    }
-    curHeadingLine = null;
-    curHeadingTitle = null;
-  };
-
-  for (const line of lines) {
-    const heading = parseMarkdownHeading(line);
-    if (heading && heading.level <= maxSplitLevel) {
-      flush();
-      curKind = classifyNoteHeading(heading.title);
-      curHeadingLine = line.trim();
-      curHeadingTitle = heading.title;
-      continue;
-    }
-    curLines.push(line);
-  }
-  flush();
-
-  if (sections.length === 0) return '';
-
-  const zhSections = sections.filter((s) => s.kind === 'zh');
-  const enSections = sections.filter((s) => s.kind === 'en');
-  const preamble = sections.filter((s) => s.kind === 'preamble');
-
-  const isZh = lang === 'zh-CN';
-  const chosen = isZh
-    ? zhSections.length > 0
-      ? zhSections
-      : enSections.length > 0
-        ? enSections
-        : preamble.length > 0
-          ? preamble
-          : sections
-    : enSections.length > 0
-      ? enSections
-      : preamble.length > 0
-        ? preamble
-        : zhSections.length > 0
-          ? zhSections
-          : sections;
-
-  if (chosen.length === 1) {
-    const sec = chosen[0];
-    if (sec.headingTitle === null || isGenericWrapperHeading(sec.headingTitle)) {
-      return sec.body.trim();
+export function getLocalizedReleaseNotes(release: ReleaseInfo, lang: Lang): string {
+  const map = release.localized_notes;
+  if (map) {
+    for (const candidate of getLocaleMeta(lang).fallbackChain) {
+      const notes = map[candidate]?.trim();
+      if (notes) return notes;
     }
   }
-
-  return chosen
-    .map((sec) => {
-      const body = sec.body.trim();
-      if (sec.headingLine) {
-        return body ? `${sec.headingLine}\n${body}` : sec.headingLine;
-      }
-      return body;
-    })
-    .filter(Boolean)
-    .join('\n\n');
+  return release.body.trim();
 }

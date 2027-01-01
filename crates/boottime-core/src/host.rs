@@ -60,6 +60,7 @@ pub trait AppIntegrationHost {
     fn prime_windows_notification_handler(&self) -> Result<(), CoreError>;
     fn is_process_elevated(&self) -> bool;
     fn relaunch_as_admin(&self, exe_path: &str, args: &[String]) -> Result<(), CoreError>;
+    fn reveal_file_in_explorer(&self, path: &std::path::Path) -> Result<(), CoreError>;
 }
 
 /// Host seam for fetching GitHub Releases metadata, applying verified updates, and opening
@@ -105,6 +106,7 @@ struct InMemoryState {
     is_elevated: bool,
     relaunch_admin_error: Option<String>,
     relaunch_admin_calls: Vec<(String, Vec<String>)>,
+    revealed_files: Vec<String>,
     wpn_prime_count: usize,
 }
 
@@ -153,6 +155,7 @@ impl InMemoryHost {
                 is_elevated: false,
                 relaunch_admin_error: None,
                 relaunch_admin_calls: Vec::new(),
+                revealed_files: Vec::new(),
                 wpn_prime_count: 0,
             }),
         }
@@ -248,6 +251,14 @@ impl InMemoryHost {
             .lock()
             .expect("lock poisoned")
             .opened_settings_uris
+            .clone()
+    }
+
+    pub fn revealed_files(&self) -> Vec<String> {
+        self.state
+            .lock()
+            .expect("lock poisoned")
+            .revealed_files
             .clone()
     }
 
@@ -590,6 +601,14 @@ impl AppIntegrationHost for InMemoryHost {
         if let Some(err) = &state.relaunch_admin_error {
             return Err(CoreError::Host(err.clone()));
         }
+        Ok(())
+    }
+
+    fn reveal_file_in_explorer(&self, path: &std::path::Path) -> Result<(), CoreError> {
+        let mut state = self.state.lock().expect("lock poisoned");
+        state
+            .revealed_files
+            .push(path.to_string_lossy().into_owned());
         Ok(())
     }
 }
