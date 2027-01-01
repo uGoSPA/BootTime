@@ -36,8 +36,8 @@ BootTime 按需读取 Windows 内置事件日志并归档至本地 SQLite 数据
 
 | 能力 | BootTime v3 | 任务管理器启动项 / 常规工具 |
 | --- | --- | --- |
-| 完整 Event 100 阶段瀑布图 | BIOS/UEFI POST + 内核、驱动、设备、预读、SMSS、Winlogon、Explorer、Shell、桌面后 | 不支持 |
-| 冷启动 / 快速启动区分 | 自动识别并在对比混合模式时发出提示 | 不区分 |
+| 完整阶段瀑布图（冷启动 / 快速启动 / 休眠恢复） | BIOS/UEFI POST + Event 100 冷启动各阶段 + Event 300 / Power-Troubleshooter 快速启动与休眠恢复阶段 | 不支持 |
+| 冷启动 / 快速启动 / 休眠恢复区分 | 基于 `Kernel-Boot` Event 27 自动识别，并在对比混合模式时发出提示 | 不区分 |
 | 启动项扫描覆盖 | 默认 5 大高相关来源 + 可展开系统任务、服务与高级自启点 | 覆盖不全（仅 `Run`/文件夹）或信息杂乱 |
 | 优化收益验证 | 启停自动记录**变更基线**与快照，支持 A/B 阶段差值对比 | 靠体感猜测 |
 | 后台资源占用 | 无后台常驻进程或托盘；可选一次性登录后开机检查（可在设置中关闭） | 常需常驻助手 |
@@ -55,7 +55,7 @@ BootTime 按需读取 Windows 内置事件日志并归档至本地 SQLite 数据
 <td width="50%" valign="top"><b>桌面端 + 原生 CLI 双入口</b><br>共享同一套 Rust 核心：<code>BootTime.exe</code>（Windows 11 Fluent 风格、浅/深/跟随系统、中英双语、<code>Ctrl+1</code>–<code>5</code>、内置检查更新与 What's New）与 <code>boottime.exe</code>（管道干净、支持版本形态识别 <code>update</code>、无黑窗闪烁）。</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>开机简报通知与系统设置集成</b><br>可选的一次性登录后检查（<code>BootTime.exe --post-boot</code>）会弹出原生 Windows Toast，汇总开机耗时、阶段拆解、与上次同类型对比及主要拖慢项（点击直达瀑布图）。检查任务与通知均可在设置中开关并展示父子依赖；注册专属 AUMID 与图标，在 Windows <b>应用 &gt; 启动</b>与<b>系统 &gt; 通知</b>中清晰显示。</td>
+<td width="50%" valign="top"><b>开机 / 休眠恢复简报通知与系统设置集成</b><br>可选的一次性登录后检查（<code>BootTime.exe --post-boot</code>）与可选休眠恢复计划任务（<code>BootTime.exe --post-resume</code>）会弹出原生 Windows Toast，汇总耗时、阶段拆解、与上次同类型对比及主要拖慢项（点击直达瀑布图）。所有开关均清晰展示父子依赖；注册专属 AUMID 与图标，在 Windows <b>应用 &gt; 启动</b>与<b>系统 &gt; 通知</b>中规范显示。</td>
 <td width="50%" valign="top"><b>只读 AI 访问（MCP）与干净卸载</b><br><code>boottime --mcp</code> 通过 stdio 提供 7 个严格只读工具并自动脱敏路径与参数，附带 <a href="skills/boottime/SKILL.md">Agent Skill</a>。卸载仅清理自身 5 项 HKCU 注册记录，且<b>绝不会重新启用</b>你此前禁用的启动项。</td>
 </tr>
 </table>
@@ -148,7 +148,7 @@ Windows 默认仅允许管理员读取 `Microsoft-Windows-Diagnostics-Performanc
 | `boottime compare --before <id1> --after <id2>` | 对比任意两次开机的阶段差值与启动项 Diff |
 | `boottime compare --baseline <id> --window 3` | 按变更基线前后窗口对比优化收益 |
 | `boottime history [--limit 20]` | 查看已记录的变更基线 |
-| `boottime background [status\|enable-startup\|disable-startup\|enable-notify\|disable-notify\|test-notify\|repair-identity]` | 查看或开关开机后检查任务、简报通知与 Windows 身份注册 |
+| `boottime background [status\|enable-startup\|disable-startup\|enable-notify\|disable-notify\|enable-hibernate-notify\|disable-hibernate-notify\|test-notify\|repair-identity]` | 查看或开关开机后检查任务、开机/休眠恢复简报通知与 Windows 身份注册 |
 | `boottime update [--check] [--yes] [--version <tag>]` | 按当前安装形态（完整安装包 / 便携版 / 仅 CLI+MCP）检测并校验 SHA-256 更新 |
 | `boottime ui` | 唤起上级目录的 `BootTime.exe` 桌面端 |
 | `boottime --mcp` | 启动独立只读 stdio JSON-RPC 2.0 MCP 服务 |
@@ -194,8 +194,6 @@ Windows 默认仅允许管理员读取 `Microsoft-Windows-Diagnostics-Performanc
 | `packaging/nsis/installer-hooks.nsh` | NSIS 进程关闭、`PATH` 维护、ACL 恢复与可选清空钩子 |
 | `scripts/` | 安装/卸载脚本（`install.{ps1,sh}`、`cli.{ps1,sh}`、`uninstall.{ps1,sh}`） |
 | [GLOSSARY.md](GLOSSARY.md) 与 [docs/adr/](docs/adr/) | 领域词汇表与架构决策记录 |
-
-原 PowerShell 7 模块仍保留在 `src/BootTime/`、`tests/` 和 `build.ps1` 中作为旧版参考；新功能与发布均基于 Rust / Tauri v3 工作区。
 
 ## 🔧 从源码构建
 

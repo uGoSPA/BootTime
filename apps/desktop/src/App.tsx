@@ -584,6 +584,25 @@ export function App() {
     [client, lang, pushToast],
   );
 
+  const handleToggleHibernateNotify = useCallback(
+    async (enabled: boolean) => {
+      try {
+        setBgBusy(true);
+        const next = await client.setHibernateNotifyEnabled(enabled);
+        setBackgroundSettings(next);
+        pushToast(
+          enabled ? 'success' : 'info',
+          t(lang, enabled ? 'bgHibernateEnabledToast' : 'bgHibernateDisabledToast'),
+        );
+      } catch (err) {
+        pushToast('error', err instanceof Error ? err.message : String(err));
+      } finally {
+        setBgBusy(false);
+      }
+    },
+    [client, lang, pushToast],
+  );
+
   const handleEnableStartupAndNotify = useCallback(async () => {
     try {
       setBgBusy(true);
@@ -1023,6 +1042,7 @@ export function App() {
                 bgBusy={bgBusy}
                 onToggleStartupTask={(enabled) => void handleToggleStartupTask(enabled)}
                 onTogglePostBootNotify={(enabled) => void handleTogglePostBootNotify(enabled)}
+                onToggleHibernateNotify={(enabled) => void handleToggleHibernateNotify(enabled)}
                 onEnableStartupAndNotify={() => void handleEnableStartupAndNotify()}
                 onSendTestNotification={() => void handleSendTestNotification()}
                 onRepairIdentity={() => void handleRepairIdentity()}

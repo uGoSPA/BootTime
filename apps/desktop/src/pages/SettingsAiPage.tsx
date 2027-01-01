@@ -47,6 +47,7 @@ interface SettingsAiPageProps {
   bgBusy: boolean;
   onToggleStartupTask: (enabled: boolean) => void;
   onTogglePostBootNotify: (enabled: boolean) => void;
+  onToggleHibernateNotify?: (enabled: boolean) => void;
   onEnableStartupAndNotify: () => void;
   onSendTestNotification: () => void;
   onRepairIdentity: () => void;
@@ -105,6 +106,7 @@ export function SettingsAiPage({
   bgBusy,
   onToggleStartupTask,
   onTogglePostBootNotify,
+  onToggleHibernateNotify,
   onEnableStartupAndNotify,
   onSendTestNotification,
   onRepairIdentity,
@@ -486,86 +488,170 @@ export function SettingsAiPage({
               </div>
             </div>
 
-            {/* Child Row connected with vertical rail showing parent dependency */}
-            <div className="relative ml-5 border-l-2 border-[var(--win-stroke-strong)] pt-3 pl-5">
-              <div
-                aria-hidden="true"
-                className="absolute top-8 -left-[2px] h-[2px] w-5 bg-[var(--win-stroke-strong)]"
-              />
-              <div
-                className={`rounded-md border p-4 transition ${
-                  backgroundSettings.startup_task_enabled
-                    ? 'border-[var(--win-stroke)] bg-[var(--win-layer-subtle)]'
-                    : 'border-[var(--win-stroke)] bg-[var(--win-layer-subtle)] opacity-85'
-                }`}
-              >
-                <div className="flex items-start justify-between gap-4">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <CornerDownRight className="h-3.5 w-3.5 shrink-0 text-[var(--win-ink-2)]" />
-                      <span
-                        className={`text-[13px] font-semibold ${
-                          backgroundSettings.startup_task_enabled
-                            ? 'text-[var(--win-ink)]'
-                            : 'text-[var(--win-ink-2)]'
-                        }`}
+            {/* Child Rows connected with vertical rail showing parent dependency */}
+            <div className="ml-5 border-l-2 border-[var(--win-stroke-strong)] pt-3 pl-5 space-y-3">
+              <div className="relative">
+                <div
+                  aria-hidden="true"
+                  className="absolute top-6 -left-[22px] h-[2px] w-5 bg-[var(--win-stroke-strong)]"
+                />
+                <div
+                  className={`rounded-md border p-4 transition ${
+                    backgroundSettings.startup_task_enabled
+                      ? 'border-[var(--win-stroke)] bg-[var(--win-layer-subtle)]'
+                      : 'border-[var(--win-stroke)] bg-[var(--win-layer-subtle)] opacity-85'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-4">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <CornerDownRight className="h-3.5 w-3.5 shrink-0 text-[var(--win-ink-2)]" />
+                        <span
+                          className={`text-[13px] font-semibold ${
+                            backgroundSettings.startup_task_enabled
+                              ? 'text-[var(--win-ink)]'
+                              : 'text-[var(--win-ink-2)]'
+                          }`}
+                        >
+                          {t(lang, 'bgChildTitle')}
+                        </span>
+                        <span className="rounded-[4px] border border-[var(--win-stroke-strong)] bg-[var(--win-card)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--win-ink-2)]">
+                          {t(lang, 'bgDependsPill')}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-[12px] leading-relaxed text-[var(--win-ink-2)]">
+                        {t(lang, 'bgChildDesc')}
+                      </p>
+                    </div>
+
+                    <FluentSwitch
+                      checked={backgroundSettings.post_boot_notify_enabled}
+                      disabled={!backgroundSettings.startup_task_enabled || bgBusy}
+                      label={t(lang, 'bgChildTitle')}
+                      onChange={onTogglePostBootNotify}
+                    />
+                  </div>
+
+                  {!backgroundSettings.startup_task_enabled && (
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-md border border-[var(--win-stroke-strong)] bg-[var(--win-card)] px-3 py-2.5 text-[12px]">
+                      <span className="min-w-0 flex-1 text-[var(--win-ink-2)]">
+                        {t(lang, 'bgPausedNote')}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={bgBusy}
+                        onClick={onEnableStartupAndNotify}
+                        className="win-btn-accent shrink-0 px-3 py-1 text-[11.5px] font-medium disabled:cursor-not-allowed disabled:opacity-45"
                       >
-                        {t(lang, 'bgChildTitle')}
-                      </span>
-                      <span className="rounded-[4px] border border-[var(--win-stroke-strong)] bg-[var(--win-card)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--win-ink-2)]">
-                        {t(lang, 'bgDependsPill')}
-                      </span>
+                        {t(lang, 'bgQuickEnableBtn')}
+                      </button>
                     </div>
-                    <p className="mt-1 text-[12px] leading-relaxed text-[var(--win-ink-2)]">
-                      {t(lang, 'bgChildDesc')}
-                    </p>
-                  </div>
+                  )}
 
-                  <FluentSwitch
-                    checked={backgroundSettings.post_boot_notify_enabled}
-                    disabled={!backgroundSettings.startup_task_enabled || bgBusy}
-                    label={t(lang, 'bgChildTitle')}
-                    onChange={onTogglePostBootNotify}
-                  />
+                  {backgroundSettings.windows_notifications_enabled === false && (
+                    <div
+                      role="alert"
+                      className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-md border border-[var(--win-warning-stroke)] bg-[var(--win-warning-bg)] px-3 py-2.5 text-[12px]"
+                    >
+                      <div className="flex min-w-0 flex-1 items-start gap-2">
+                        <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--win-warning)]" />
+                        <span className="text-[var(--win-ink)]">
+                          {t(lang, 'bgWinMutedWarning')}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onOpenWindowsSettings('ms-settings:notifications')}
+                        className="win-control inline-flex shrink-0 items-center gap-1 px-2.5 py-1 text-[11.5px] font-medium"
+                      >
+                        {t(lang, 'bgWinOpenNotifLink')}
+                        <ExternalLink className="h-3 w-3" />
+                      </button>
+                    </div>
+                  )}
                 </div>
+              </div>
 
-                {!backgroundSettings.startup_task_enabled && (
-                  <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-md border border-[var(--win-stroke-strong)] bg-[var(--win-card)] px-3 py-2.5 text-[12px]">
-                    <span className="min-w-0 flex-1 text-[var(--win-ink-2)]">
-                      {t(lang, 'bgPausedNote')}
-                    </span>
-                    <button
-                      type="button"
-                      disabled={bgBusy}
-                      onClick={onEnableStartupAndNotify}
-                      className="win-btn-accent shrink-0 px-3 py-1 text-[11.5px] font-medium disabled:cursor-not-allowed disabled:opacity-45"
-                    >
-                      {t(lang, 'bgQuickEnableBtn')}
-                    </button>
-                  </div>
-                )}
-
-                {backgroundSettings.windows_notifications_enabled === false && (
-                  <div
-                    role="alert"
-                    className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-md border border-[var(--win-warning-stroke)] bg-[var(--win-warning-bg)] px-3 py-2.5 text-[12px]"
-                  >
-                    <div className="flex min-w-0 flex-1 items-start gap-2">
-                      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--win-warning)]" />
-                      <span className="text-[var(--win-ink)]">
-                        {t(lang, 'bgWinMutedWarning')}
-                      </span>
+              {/* Second Child Row: Optional Hibernate Resume Notification (Windows Scheduled Task) */}
+              <div className="relative">
+                <div
+                  aria-hidden="true"
+                  className="absolute top-6 -left-[22px] h-[2px] w-5 bg-[var(--win-stroke-strong)]"
+                />
+                <div
+                  className={`rounded-md border p-4 transition ${
+                    backgroundSettings.startup_task_enabled
+                      ? 'border-[var(--win-stroke)] bg-[var(--win-layer-subtle)]'
+                      : 'border-[var(--win-stroke)] bg-[var(--win-layer-subtle)] opacity-85'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-4">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <CornerDownRight className="h-3.5 w-3.5 shrink-0 text-[var(--win-ink-2)]" />
+                        <span
+                          className={`text-[13px] font-semibold ${
+                            backgroundSettings.startup_task_enabled
+                              ? 'text-[var(--win-ink)]'
+                              : 'text-[var(--win-ink-2)]'
+                          }`}
+                        >
+                          {t(lang, 'bgHibernateTitle')}
+                        </span>
+                        <span className="rounded-[4px] border border-[var(--win-stroke-strong)] bg-[var(--win-card)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--win-ink-2)]">
+                          {t(lang, 'bgDependsPill')}
+                        </span>
+                        <span
+                          className={`rounded-[4px] border px-2 py-0.5 text-[10.5px] font-medium ${
+                            backgroundSettings.hibernate_task_registration === 'enabled'
+                              ? 'border-[var(--win-success-stroke)] bg-[var(--win-success-bg)] text-[var(--win-success)]'
+                              : 'border-[var(--win-stroke-strong)] bg-[var(--win-card)] text-[var(--win-ink-2)]'
+                          }`}
+                        >
+                          {backgroundSettings.hibernate_task_registration === 'enabled'
+                            ? t(lang, 'bgHibernateRegEnabled')
+                            : backgroundSettings.hibernate_task_registration === 'disabled'
+                              ? t(lang, 'bgHibernateRegDisabled')
+                              : t(lang, 'bgHibernateRegNotRegistered')}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-[12px] leading-relaxed text-[var(--win-ink-2)]">
+                        {t(lang, 'bgHibernateDesc')}
+                      </p>
+                      <div className="mt-2 text-[11px] text-[var(--win-ink-2)]">
+                        {t(lang, 'bgHibernateTaskNote')}
+                      </div>
+                      {backgroundSettings.hibernate_task_command && (
+                        <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px]">
+                          <span className="text-[var(--win-ink-2)]">
+                            {t(lang, 'bgHibernateCommandLabel')}:
+                          </span>
+                          <code className="break-all rounded-[4px] border border-[var(--win-stroke)] bg-[var(--win-card)] px-2 py-0.5 font-mono text-[10.5px] text-[var(--win-ink)]">
+                            {backgroundSettings.hibernate_task_command}
+                          </code>
+                        </div>
+                      )}
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => onOpenWindowsSettings('ms-settings:notifications')}
-                      className="win-control inline-flex shrink-0 items-center gap-1 px-2.5 py-1 text-[11.5px] font-medium"
-                    >
-                      {t(lang, 'bgWinOpenNotifLink')}
-                      <ExternalLink className="h-3 w-3" />
-                    </button>
+
+                    <FluentSwitch
+                      checked={backgroundSettings.hibernate_notify_enabled}
+                      disabled={
+                        !backgroundSettings.startup_task_enabled ||
+                        bgBusy ||
+                        !onToggleHibernateNotify
+                      }
+                      label={t(lang, 'bgHibernateTitle')}
+                      onChange={(enabled) => onToggleHibernateNotify?.(enabled)}
+                    />
                   </div>
-                )}
+
+                  {!backgroundSettings.startup_task_enabled &&
+                    backgroundSettings.hibernate_notify_enabled && (
+                      <div className="mt-3 rounded-md border border-[var(--win-stroke-strong)] bg-[var(--win-card)] px-3 py-2 text-[12px] text-[var(--win-ink-2)]">
+                        {t(lang, 'bgHibernatePausedNote')}
+                      </div>
+                    )}
+                </div>
               </div>
             </div>
           </div>

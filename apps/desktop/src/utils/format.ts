@@ -127,30 +127,72 @@ export function buildPhaseWaterfall(record: BootRecord): PhaseWaterfallEntry[] {
     });
   }
 
-  const preDesktop: Array<[string, string, number | null]> = [
-    ['kernel_init_ms', 'Kernel init', p.kernel_init_ms],
-    ['driver_init_ms', 'Driver init', p.driver_init_ms],
-    ['devices_init_ms', 'Devices init', p.devices_init_ms],
-    ['prefetch_init_ms', 'Prefetch init', p.prefetch_init_ms],
-    ['smss_init_ms', 'Session Manager (SMSS)', p.smss_init_ms],
-    ['winlogon_init_ms', 'Winlogon init', p.winlogon_init_ms],
-    ['explorer_init_ms', 'Explorer init', p.explorer_init_ms],
-    ['shell_startup_ms', 'Shell startup', p.shell_startup_ms],
-  ];
+  const isResumeBreakdown =
+    p.hiber_read_ms !== null &&
+    p.hiber_read_ms !== undefined &&
+    p.kernel_init_ms === null &&
+    p.smss_init_ms === null &&
+    p.winlogon_init_ms === null &&
+    p.explorer_init_ms === null;
 
-  for (const [phase, label, duration] of preDesktop) {
-    const startOffset = duration !== null ? cursor : null;
-    if (duration !== null) {
-      cursor += duration;
-    }
+  if (p.hiber_read_ms !== null && p.hiber_read_ms !== undefined) {
+    const startOffset = cursor;
+    cursor += p.hiber_read_ms;
     entries.push({
-      phase,
-      label,
-      duration_ms: duration,
+      phase: 'hiber_read_ms',
+      label: 'Hibernate image read',
+      duration_ms: p.hiber_read_ms,
       start_offset_ms: startOffset,
       is_summary: false,
       is_firmware: false,
     });
+  }
+
+  if (isResumeBreakdown) {
+    const resumePhases: Array<[string, string, number | null]> = [
+      ['driver_init_ms', 'Driver init', p.driver_init_ms],
+      ['devices_init_ms', 'Devices init', p.devices_init_ms],
+    ];
+    for (const [phase, label, duration] of resumePhases) {
+      if (duration !== null) {
+        const startOffset = cursor;
+        cursor += duration;
+        entries.push({
+          phase,
+          label,
+          duration_ms: duration,
+          start_offset_ms: startOffset,
+          is_summary: false,
+          is_firmware: false,
+        });
+      }
+    }
+  } else {
+    const preDesktop: Array<[string, string, number | null]> = [
+      ['kernel_init_ms', 'Kernel init', p.kernel_init_ms],
+      ['driver_init_ms', 'Driver init', p.driver_init_ms],
+      ['devices_init_ms', 'Devices init', p.devices_init_ms],
+      ['prefetch_init_ms', 'Prefetch init', p.prefetch_init_ms],
+      ['smss_init_ms', 'Session Manager (SMSS)', p.smss_init_ms],
+      ['winlogon_init_ms', 'Winlogon init', p.winlogon_init_ms],
+      ['explorer_init_ms', 'Explorer init', p.explorer_init_ms],
+      ['shell_startup_ms', 'Shell startup', p.shell_startup_ms],
+    ];
+
+    for (const [phase, label, duration] of preDesktop) {
+      const startOffset = duration !== null ? cursor : null;
+      if (duration !== null) {
+        cursor += duration;
+      }
+      entries.push({
+        phase,
+        label,
+        duration_ms: duration,
+        start_offset_ms: startOffset,
+        is_summary: false,
+        is_firmware: false,
+      });
+    }
   }
 
   entries.push({
@@ -162,23 +204,27 @@ export function buildPhaseWaterfall(record: BootRecord): PhaseWaterfallEntry[] {
     is_firmware: false,
   });
 
-  entries.push({
-    phase: 'user_logon_wait_ms',
-    label: 'User logon wait',
-    duration_ms: p.user_logon_wait_ms,
-    start_offset_ms: null,
-    is_summary: false,
-    is_firmware: false,
-  });
+  if (!isResumeBreakdown || p.user_logon_wait_ms > 0) {
+    entries.push({
+      phase: 'user_logon_wait_ms',
+      label: 'User logon wait',
+      duration_ms: p.user_logon_wait_ms,
+      start_offset_ms: null,
+      is_summary: false,
+      is_firmware: false,
+    });
+  }
 
-  entries.push({
-    phase: 'post_boot_ms',
-    label: 'After desktop (PostBoot)',
-    duration_ms: p.post_boot_ms,
-    start_offset_ms: p.main_path_ms,
-    is_summary: true,
-    is_firmware: false,
-  });
+  if (!isResumeBreakdown || p.post_boot_ms > 0) {
+    entries.push({
+      phase: 'post_boot_ms',
+      label: 'After desktop (PostBoot)',
+      duration_ms: p.post_boot_ms,
+      start_offset_ms: p.main_path_ms,
+      is_summary: true,
+      is_firmware: false,
+    });
+  }
 
   entries.push({
     phase: 'total_ms',

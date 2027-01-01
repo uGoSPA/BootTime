@@ -1048,6 +1048,15 @@ pub fn set_startup_task_enabled(
         }
     }
     integration.set_startup_registration(exe_path, enabled)?;
+    // Keep optional Hibernate Resume scheduled task synchronized with parent startup check state
+    // without erasing the user's saved `hibernate_notify_enabled` preference.
+    if enabled {
+        if store.get_hibernate_notify_enabled()? {
+            let _ = integration.set_hibernate_resume_task(exe_path, true);
+        }
+    } else {
+        let _ = integration.set_hibernate_resume_task(exe_path, false);
+    }
     build_background_settings(integration, store)
 }
 
@@ -1058,6 +1067,32 @@ pub fn set_post_boot_notify_enabled(
     enabled: bool,
 ) -> Result<BackgroundSettings, CommandError> {
     store.set_post_boot_notify_enabled(enabled)?;
+    build_background_settings(integration, store)
+}
+
+/// IPC handler for `set_hibernate_notify_enabled`.
+///
+/// Registers or deletes BootTime's optional per-user Windows Scheduled Task (`--post-resume`)
+/// while honoring the parent startup check dependency.
+pub fn set_hibernate_notify_enabled(
+    integration: &dyn AppIntegrationHost,
+    store: &HistoryStore,
+    exe_path: &str,
+    enabled: bool,
+) -> Result<BackgroundSettings, CommandError> {
+    store.set_hibernate_notify_enabled(enabled)?;
+    if enabled {
+        if let Ok(icon_path) = ensure_installed_icon_png() {
+            let _ = integration.ensure_windows_identity(exe_path, &icon_path);
+        }
+        let parent_enabled = integration.query_startup_registration().0
+            == boottime_core::StartupRegistrationState::Enabled;
+        if parent_enabled {
+            integration.set_hibernate_resume_task(exe_path, true)?;
+        }
+    } else {
+        integration.set_hibernate_resume_task(exe_path, false)?;
+    }
     build_background_settings(integration, store)
 }
 
@@ -1119,6 +1154,7 @@ pub fn send_test_boot_notification(
             firmware_ms: Some(4_800),
             phases: boottime_core::BootPhaseBreakdown {
                 firmware_ms: Some(4_800),
+                hiber_read_ms: None,
                 kernel_init_ms: Some(1_100),
                 driver_init_ms: Some(2_400),
                 devices_init_ms: Some(900),
@@ -1340,6 +1376,7 @@ mod tests {
             firmware_ms: Some(4_200),
             phases: BootPhaseBreakdown {
                 firmware_ms: Some(4_200),
+                hiber_read_ms: None,
                 kernel_init_ms: Some(1_100),
                 driver_init_ms: Some(2_300),
                 devices_init_ms: Some(900),
@@ -1590,11 +1627,40 @@ mod tests {
         assert!(!notify_off.effective_post_boot_notify);
 
         set_post_boot_notify_enabled(&host, &store, true).unwrap();
+        let hib_on =
+            set_hibernate_notify_enabled(&host, &store, r"C:\Apps\BootTime.exe", true).unwrap();
+        assert!(hib_on.hibernate_notify_enabled);
+        assert!(hib_on.effective_hibernate_notify);
+        assert_eq!(
+            hib_on.hibernate_task_registration,
+            boottime_core::StartupRegistrationState::Enabled
+        );
+
         let parent_off =
             set_startup_task_enabled(&host, &store, r"C:\Apps\BootTime.exe", false).unwrap();
         assert!(!parent_off.startup_task_enabled);
         assert!(parent_off.post_boot_notify_enabled);
         assert!(!parent_off.effective_post_boot_notify);
+        assert!(parent_off.hibernate_notify_enabled);
+        assert!(!parent_off.effective_hibernate_notify);
+        assert_eq!(
+            parent_off.hibernate_task_registration,
+            boottime_core::StartupRegistrationState::NotRegistered
+        );
+
+        // Re-enabling parent restores the scheduled task automatically when preference is true.
+        let parent_restored =
+            set_startup_task_enabled(&host, &store, r"C:\Apps\BootTime.exe", true).unwrap();
+        assert!(parent_restored.effective_hibernate_notify);
+        let hib_off =
+            set_hibernate_notify_enabled(&host, &store, r"C:\Apps\BootTime.exe", false).unwrap();
+        assert!(!hib_off.hibernate_notify_enabled);
+        assert!(!hib_off.effective_hibernate_notify);
+        assert_eq!(
+            hib_off.hibernate_task_registration,
+            boottime_core::StartupRegistrationState::NotRegistered
+        );
+        let _ = set_startup_task_enabled(&host, &store, r"C:\Apps\BootTime.exe", false).unwrap();
 
         assert!(set_preferred_language(&store, "   ".to_string()).is_err());
         set_preferred_language(&store, "zh-CN".to_string()).unwrap();

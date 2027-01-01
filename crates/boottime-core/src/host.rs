@@ -44,6 +44,12 @@ pub trait AppIntegrationHost {
         exe_path: &str,
         enabled: bool,
     ) -> Result<(StartupRegistrationState, Option<String>), CoreError>;
+    fn query_hibernate_resume_task(&self) -> (StartupRegistrationState, Option<String>);
+    fn set_hibernate_resume_task(
+        &self,
+        exe_path: &str,
+        enabled: bool,
+    ) -> Result<(StartupRegistrationState, Option<String>), CoreError>;
     fn ensure_windows_identity(&self, exe_path: &str, icon_png_path: &str)
         -> Result<(), CoreError>;
     fn unregister_windows_integration(&self) -> Result<(), CoreError>;
@@ -83,6 +89,8 @@ struct InMemoryState {
     toggle_calls: Vec<(String, bool)>,
     startup_registration: StartupRegistrationState,
     startup_command: Option<String>,
+    hibernate_task_registration: StartupRegistrationState,
+    hibernate_task_command: Option<String>,
     windows_identity_registered: bool,
     windows_notifications_enabled: Option<bool>,
     sent_notifications: Vec<BootNotificationPayload>,
@@ -129,6 +137,8 @@ impl InMemoryHost {
                 toggle_calls: Vec::new(),
                 startup_registration: StartupRegistrationState::NotRegistered,
                 startup_command: None,
+                hibernate_task_registration: StartupRegistrationState::NotRegistered,
+                hibernate_task_command: None,
                 windows_identity_registered: false,
                 windows_notifications_enabled: None,
                 sent_notifications: Vec::new(),
@@ -187,6 +197,19 @@ impl InMemoryHost {
             let mut state = self.state.lock().expect("lock poisoned");
             state.startup_registration = reg;
             state.startup_command = command;
+        }
+        self
+    }
+
+    pub fn with_hibernate_resume_task(
+        self,
+        reg: StartupRegistrationState,
+        command: Option<String>,
+    ) -> Self {
+        {
+            let mut state = self.state.lock().expect("lock poisoned");
+            state.hibernate_task_registration = reg;
+            state.hibernate_task_command = command;
         }
         self
     }
@@ -465,6 +488,32 @@ impl AppIntegrationHost for InMemoryHost {
         Ok((reg, Some(cmd)))
     }
 
+    fn query_hibernate_resume_task(&self) -> (StartupRegistrationState, Option<String>) {
+        let state = self.state.lock().expect("lock poisoned");
+        (
+            state.hibernate_task_registration,
+            state.hibernate_task_command.clone(),
+        )
+    }
+
+    fn set_hibernate_resume_task(
+        &self,
+        exe_path: &str,
+        enabled: bool,
+    ) -> Result<(StartupRegistrationState, Option<String>), CoreError> {
+        let mut state = self.state.lock().expect("lock poisoned");
+        if enabled {
+            let cmd = format!("\"{exe_path}\" --post-resume");
+            state.hibernate_task_registration = StartupRegistrationState::Enabled;
+            state.hibernate_task_command = Some(cmd.clone());
+            Ok((StartupRegistrationState::Enabled, Some(cmd)))
+        } else {
+            state.hibernate_task_registration = StartupRegistrationState::NotRegistered;
+            state.hibernate_task_command = None;
+            Ok((StartupRegistrationState::NotRegistered, None))
+        }
+    }
+
     fn ensure_windows_identity(
         &self,
         _exe_path: &str,
@@ -482,6 +531,8 @@ impl AppIntegrationHost for InMemoryHost {
         let mut state = self.state.lock().expect("lock poisoned");
         state.startup_registration = StartupRegistrationState::NotRegistered;
         state.startup_command = None;
+        state.hibernate_task_registration = StartupRegistrationState::NotRegistered;
+        state.hibernate_task_command = None;
         state.windows_identity_registered = false;
         state.unregistered = true;
         Ok(())

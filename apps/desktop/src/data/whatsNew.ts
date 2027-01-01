@@ -6,9 +6,27 @@ export interface WhatsNewRelease {
   highlights: Record<Lang, string[]>;
 }
 
-export const APP_VERSION = '3.6.3';
+export const APP_VERSION = '3.7.0';
 
 export const WHATS_NEW_RELEASES: WhatsNewRelease[] = [
+  {
+    version: '3.7.0',
+    date: '2026-12-31',
+    highlights: {
+      'en-US': [
+        '**Fast Startup & Hibernate Resume recording (#14, #15)**: Captures Fast Startup (`BootType = 1`) and Hibernate Resume (`BootType = 2`) cycles from `Diagnostics-Performance` Event 300 and `Power-Troubleshooter` Event 1, paired strictly with `Kernel-Boot` Event 27 (and Event 30 firmware handoff) so ordinary sleep/wake stays out of boot history. Displays dedicated resume phases (BIOS/UEFI, Hibernate File Read, Driver Init, Device Resume) in the waterfall chart and preserves Shell-Core Run-key attribution on Fast Startup.',
+        '**Fixed Fast Startup notifications & pending-boot anchor (#15)**: Current boot detection now prefers the latest `Kernel-Boot` Event 27 when it is newer than `Win32_OperatingSystem.LastBootUpTime`, so Fast Startup cycles properly trigger post-boot briefing Toasts instead of being skipped as already recorded.',
+        '**Optional Hibernate Resume briefing notifications (#14)**: Added an opt-in **Hibernate Resume Briefing** switch in **Settings & AI** (and `boottime background enable-hibernate-notify` / `disable-hibernate-notify` in CLI). Registers a non-elevated Windows Scheduled Task (`BootTime Hibernate Resume`, triggered by `Power-Troubleshooter` Event 1 → `BootTime.exe --post-resume`) that follows the parent Startup Task toggle in lockstep and is cleanly removed on uninstall.',
+        '**Removed legacy PowerShell v2 module**: Deleted the deprecated PowerShell 7 implementation (`src/BootTime/`, `tests/`, `build.ps1`, `PSScriptAnalyzerSettings.psd1`) and cleaned up obsolete repository references now that BootTime runs natively on Rust and Tauri.',
+      ],
+      'zh-CN': [
+        '**完整支持快速启动与休眠恢复记录（#14、#15）**：新增解析 `Diagnostics-Performance` Event 300 与 `Power-Troubleshooter` Event 1，并与 `Kernel-Boot` Event 27（`BootType = 1/2`）及 Event 30 固件耗时严格配对，既能准确记录快速启动与休眠恢复，又不会把普通睡眠唤醒混入开机历史；瀑布图新增展示休眠文件读取、驱动与设备恢复等阶段，并保留快速启动后的 Shell-Core 自启动项归因。',
+        '**修复快速启动不弹开机通知与当前开机锚点不更新（#15）**：当最新 `Kernel-Boot` Event 27 晚于 `Win32_OperatingSystem.LastBootUpTime` 时自动以 Event 27 作为本次开机锚点，彻底解决快速启动后被误判为“上次开机已通知”而跳过弹窗的问题。',
+        '**新增可选「休眠恢复简报通知」（#14）**：在 **设置与 AI 访问**（以及 CLI `boottime background enable-hibernate-notify` / `disable-hibernate-notify`）中新增独立开关，按需注册免提权 Windows 计划任务（`BootTime Hibernate Resume`，由 `Power-Troubleshooter` Event 1 触发 `BootTime.exe --post-resume`），与父级开机检查任务保持联动并在卸载时自动清理。',
+        '**移除旧版 PowerShell 7 模块实现**：彻底清理已废弃的旧版 PowerShell 代码与测试脚手架（`src/BootTime/`、`tests/`、`build.ps1`、`PSScriptAnalyzerSettings.psd1`）及相关仓库配置，全面聚焦原生 Rust / Tauri 架构。',
+      ],
+    },
+  },
   {
     version: '3.6.3',
     date: '2026-12-31',

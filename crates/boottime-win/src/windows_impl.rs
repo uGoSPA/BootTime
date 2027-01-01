@@ -10,25 +10,27 @@ use std::path::Path;
 use std::process::Command;
 
 use boottime_core::{
-    format_toast_xml, BootEventRead, BootNotificationPayload, BootRecord, BootType, CoreError,
+    format_toast_xml, BootEventRead, BootNotificationPayload, BootRecord, CoreError,
     CurrentBootInfo, ReadStatus, ShellCoreSnapshot, SlowdownItem, StartupInventory, StartupItem,
     StartupRegistrationState, StartupScope, StartupSourceKind, StartupState, ToggleOutcome,
-    BOOTTIME_AUMID, BOOTTIME_RUN_VALUE_NAME, BOOTTIME_URI_SCHEME,
+    BOOTTIME_AUMID, BOOTTIME_HIBERNATE_TASK_NAME, BOOTTIME_RUN_VALUE_NAME, BOOTTIME_URI_SCHEME,
 };
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
 
 use crate::helpers::{
-    bytes_to_hex, can_toggle_capability, classify_win_event_error, decode_startup_approved,
-    default_acl_backup_path, encode_startup_approved, extract_sddl_from_wevtutil_gl,
-    format_startup_run_command, parse_reg_query_binary_hex, parse_reg_query_dword_value,
-    parse_reg_query_string_value, sddl_append_read_ace, sddl_has_read_ace, sddl_remove_read_ace,
-    split_event_xml_documents, unix_to_filetime,
+    build_hibernate_resume_task_xml, bytes_to_hex, can_toggle_capability, classify_win_event_error,
+    decode_schtasks_output, decode_startup_approved, default_acl_backup_path,
+    encode_startup_approved, encode_utf16le_bom, extract_sddl_from_wevtutil_gl,
+    format_hibernate_resume_task_command, format_startup_run_command, parse_reg_query_binary_hex,
+    parse_reg_query_dword_value, parse_reg_query_string_value, parse_schtasks_query_xml_state,
+    sddl_append_read_ace, sddl_has_read_ace, sddl_remove_read_ace, split_event_xml_documents,
+    unix_to_filetime,
 };
 use crate::ps_decode::{
-    decode_startup_inventory_json, parse_boot_events_xml_batch,
+    decode_startup_inventory_json, merge_boot_and_resume_events,
     parse_kernel_boot_type_events_xml_batch, parse_shell_core_xml_batch,
-    parse_slowdown_events_xml_batch,
+    parse_slowdown_events_xml_batch, resolve_effective_last_boot_utc,
 };
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -156,39 +158,73 @@ fn current_user_sid() -> Result<String, CoreError> {
 }
 
 pub fn read_boot_events(max_events: usize) -> BootEventRead<BootRecord> {
-    let count_arg = format!("/c:{}", max_events.max(1));
-    let query = "/q:*[System[(EventID=100)]]";
-    let firmware_ms = read_firmware_ms();
+    let limit = max_events.max(1);
+    let count_arg = format!("/c:{limit}");
+    let kb_count = format!("/c:{}", limit.saturating_mul(4).clamp(32, 1000));
+    let pt_count = format!("/c:{}", limit.clamp(10, 500));
 
-    let mut read = match query_wevtutil_xml(DIAG_PERF_CHANNEL, query, &[&count_arg, "/rd:true"]) {
-        Ok(xml) => parse_boot_events_xml_batch(&xml, firmware_ms),
-        Err(msg) => {
-            return match classify_win_event_error(&msg) {
-                ReadStatus::Empty => BootEventRead::empty(),
-                ReadStatus::AccessDenied => BootEventRead::access_denied(msg),
-                _ => BootEventRead::error(msg),
-            };
-        }
+    let q_event100 = "/q:*[System[(EventID=100)]]";
+    let q_event300 = "/q:*[System[(EventID=300)]]";
+    let q_kernel_boot =
+        "/q:*[System[Provider[@Name='Microsoft-Windows-Kernel-Boot'] and (EventID=27 or EventID=30)]]";
+    let q_power_s4 =
+        "/q:*[System[Provider[@Name='Microsoft-Windows-Power-Troubleshooter'] and (EventID=1)] and EventData[Data[@Name='EffectiveState']='5']]";
+
+    let (firmware_ms, e100_res, kb_res, pt_res) = std::thread::scope(|scope| {
+        let fw_h = scope.spawn(read_firmware_ms);
+        let e100_h = scope
+            .spawn(|| query_wevtutil_xml(DIAG_PERF_CHANNEL, q_event100, &[&count_arg, "/rd:true"]));
+        let kb_h = scope
+            .spawn(|| query_wevtutil_xml(SYSTEM_CHANNEL, q_kernel_boot, &[&kb_count, "/rd:true"]));
+        let pt_h = scope
+            .spawn(|| query_wevtutil_xml(SYSTEM_CHANNEL, q_power_s4, &[&pt_count, "/rd:true"]));
+
+        (
+            fw_h.join().ok().flatten(),
+            e100_h
+                .join()
+                .unwrap_or_else(|_| Err("Event 100 query thread panicked".to_string())),
+            kb_h.join().ok().and_then(Result::ok),
+            pt_h.join().ok().and_then(Result::ok),
+        )
+    });
+
+    // Only query Diagnostics-Performance Event 300 if the channel wasn't denied on Event 100.
+    let (event100_xml, event100_err) = match e100_res {
+        Ok(xml) => (Some(xml), None),
+        Err(msg) => (None, Some(msg)),
+    };
+    let e100_denied = event100_err
+        .as_deref()
+        .is_some_and(|m| classify_win_event_error(m) == ReadStatus::AccessDenied);
+    let event300_xml = if !e100_denied {
+        query_wevtutil_xml(DIAG_PERF_CHANNEL, q_event300, &[&count_arg, "/rd:true"]).ok()
+    } else {
+        None
     };
 
-    if read.items.iter().any(|r| r.boot_type == BootType::Unknown) {
-        if let Some(oldest) = read.items.iter().map(|r| r.boot_start_utc).min() {
-            let since = oldest - chrono::Duration::seconds(180);
-            let iso = since.format("%Y-%m-%dT%H:%M:%S%.3fZ");
-            let kb_query = format!(
-                "/q:*[System[Provider[@Name='Microsoft-Windows-Kernel-Boot'] and (EventID=27) and TimeCreated[@SystemTime>='{iso}']]]"
-            );
-            let kb_count = format!("/c:{}", read.items.len().saturating_mul(3).clamp(16, 1000));
-            if let Ok(kb_xml) =
-                query_wevtutil_xml(SYSTEM_CHANNEL, &kb_query, &[&kb_count, "/rd:true"])
-            {
-                let events = parse_kernel_boot_type_events_xml_batch(&kb_xml);
-                boottime_core::apply_kernel_boot_types(&mut read.items, &events);
-            }
-        }
+    let merged = merge_boot_and_resume_events(
+        event100_xml.as_deref(),
+        kb_res.as_deref(),
+        pt_res.as_deref(),
+        event300_xml.as_deref(),
+        firmware_ms,
+        limit,
+    );
+
+    if !merged.is_empty() {
+        return BootEventRead::ok(merged);
     }
 
-    read
+    if let Some(msg) = event100_err {
+        return match classify_win_event_error(&msg) {
+            ReadStatus::Empty => BootEventRead::empty(),
+            ReadStatus::AccessDenied => BootEventRead::access_denied(msg),
+            _ => BootEventRead::error(msg),
+        };
+    }
+
+    BootEventRead::empty()
 }
 
 pub fn current_boot_info() -> Result<CurrentBootInfo, CoreError> {
@@ -206,12 +242,31 @@ $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
     current_user_sid = $sid
 } | ConvertTo-Json -Compress
 "#;
-    let json = run_powershell(script, &[])?;
+    let (ps_res, latest_kb27) = std::thread::scope(|scope| {
+        let kb_h = scope.spawn(|| {
+            query_wevtutil_xml(
+                SYSTEM_CHANNEL,
+                "/q:*[System[Provider[@Name='Microsoft-Windows-Kernel-Boot'] and (EventID=27)]]",
+                &["/c:1", "/rd:true"],
+            )
+            .ok()
+            .and_then(|xml| {
+                parse_kernel_boot_type_events_xml_batch(&xml)
+                    .into_iter()
+                    .next()
+            })
+        });
+        let ps = run_powershell(script, &[]);
+        (ps, kb_h.join().ok().flatten())
+    });
+
+    let json = ps_res?;
     let payload: CurrentBootPayload = serde_json::from_str(json.trim())
         .map_err(|err| CoreError::Host(format!("failed to decode current boot info: {err}")))?;
-    let last_boot_utc = DateTime::parse_from_rfc3339(&payload.last_boot_utc)
+    let os_last_boot_utc = DateTime::parse_from_rfc3339(&payload.last_boot_utc)
         .map_err(|err| CoreError::InvalidTimestamp(err.to_string()))?
         .with_timezone(&Utc);
+    let last_boot_utc = resolve_effective_last_boot_utc(os_last_boot_utc, latest_kb27);
 
     Ok(CurrentBootInfo {
         last_boot_utc,
@@ -1054,6 +1109,66 @@ pub(crate) fn set_startup_registration(
     Ok((state, Some(command)))
 }
 
+pub(crate) fn query_hibernate_resume_task() -> (StartupRegistrationState, Option<String>) {
+    let Ok(output) = Command::new("schtasks")
+        .args(["/Query", "/TN", BOOTTIME_HIBERNATE_TASK_NAME, "/XML"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+    else {
+        return (StartupRegistrationState::NotRegistered, None);
+    };
+    if !output.status.success() {
+        return (StartupRegistrationState::NotRegistered, None);
+    }
+    let xml = decode_schtasks_output(&output.stdout);
+    parse_schtasks_query_xml_state(&xml)
+}
+
+pub(crate) fn set_hibernate_resume_task(
+    exe_path: &str,
+    enabled: bool,
+) -> Result<(StartupRegistrationState, Option<String>), CoreError> {
+    if !enabled {
+        let _ = run_command(
+            "schtasks",
+            &["/Delete", "/TN", BOOTTIME_HIBERNATE_TASK_NAME, "/F"],
+            &[],
+        );
+        return Ok((StartupRegistrationState::NotRegistered, None));
+    }
+
+    let xml = build_hibernate_resume_task_xml(exe_path);
+    let utf16_bytes = encode_utf16le_bom(&xml);
+    let tmp_path = std::env::temp_dir().join(format!(
+        "boottime-hibernate-task-{}-{}.xml",
+        std::process::id(),
+        Utc::now().timestamp_nanos_opt().unwrap_or(0)
+    ));
+    fs::write(&tmp_path, &utf16_bytes)
+        .map_err(|err| CoreError::Host(format!("failed to write temporary task XML: {err}")))?;
+
+    let tmp_str = tmp_path.to_string_lossy().into_owned();
+    let create_res = run_command(
+        "schtasks",
+        &[
+            "/Create",
+            "/TN",
+            BOOTTIME_HIBERNATE_TASK_NAME,
+            "/XML",
+            &tmp_str,
+            "/F",
+        ],
+        &[],
+    );
+    let _ = fs::remove_file(&tmp_path);
+    create_res?;
+
+    Ok((
+        StartupRegistrationState::Enabled,
+        Some(format_hibernate_resume_task_command(exe_path)),
+    ))
+}
+
 pub(crate) fn ensure_windows_identity(
     exe_path: &str,
     icon_png_path: &str,
@@ -1302,7 +1417,12 @@ fn set_shortcut_aumid(lnk_path: &Path, aumid: &str) -> windows::core::Result<()>
 }
 
 pub(crate) fn unregister_windows_integration() -> Result<(), CoreError> {
-    // Delete ONLY BootTime's own 5 HKCU entries; never touch third-party startup items.
+    // Delete ONLY BootTime's own HKCU entries and scheduled task; never touch third-party items.
+    let _ = run_command(
+        "schtasks",
+        &["/Delete", "/TN", BOOTTIME_HIBERNATE_TASK_NAME, "/F"],
+        &[],
+    );
     let _ = run_command(
         "reg",
         &["delete", HKCU_RUN_KEY, "/v", BOOTTIME_RUN_VALUE_NAME, "/f"],

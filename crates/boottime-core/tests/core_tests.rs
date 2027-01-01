@@ -43,6 +43,7 @@ fn sample_boot(
         firmware_ms,
         phases: BootPhaseBreakdown {
             firmware_ms,
+            hiber_read_ms: None,
             kernel_init_ms: Some(1200),
             driver_init_ms: Some(2500),
             devices_init_ms: Some(800),
@@ -1477,4 +1478,213 @@ fn correlate_kernel_boot_event_27_sets_cold_fast_hibernate_and_ignores_stale() {
     assert_eq!(records[2].boot_type, BootType::Hibernate);
     assert_eq!(records[3].boot_type, BootType::Unknown);
     assert_eq!(records[4].boot_type, BootType::Cold);
+}
+
+#[test]
+fn synthesize_resume_records_handles_fast_startup_hibernate_sleep_and_dedup() {
+    use boottime_core::{
+        parse_kernel_boot_firmware_event, parse_kernel_boot_type_event,
+        parse_power_troubleshooter_event, parse_standby_resume_event_300,
+        synthesize_resume_boot_records,
+    };
+
+    // Cold boot at 17:07:36Z whose Event 100 was written at 17:08:50Z (within 60s of Hibernate #1!)
+    let cold_100 = parse_boot_event_100(
+        r#"<Event>
+            <System><EventID>100</EventID><TimeCreated SystemTime="2026-12-31T17:08:50.000Z"/></System>
+            <EventData>
+                <Data Name="BootStartTime">2026-12-31T17:07:36.715Z</Data>
+                <Data Name="BootType">0</Data>
+                <Data Name="MainPathBootTime">22000</Data>
+                <Data Name="BootPostBootTime">18000</Data>
+                <Data Name="BootTime">40000</Data>
+            </EventData>
+        </Event>"#,
+        None,
+        Some(2880),
+    )
+    .unwrap();
+
+    // Real Win11 26H2 Power-Troubleshooter Event 1 samples:
+    // 1. Fast Startup (TargetState=6, EffectiveState=5)
+    // 2. Hibernate #1 right after Cold Boot (TargetState=5, EffectiveState=5)
+    // 3. Normal S0ix/S3 Sleep wake (TargetState=4, EffectiveState=4) -> MUST be excluded!
+    let pt_fast = parse_power_troubleshooter_event(
+        r#"<Event>
+            <System>
+                <Provider Name="Microsoft-Windows-Power-Troubleshooter"/>
+                <EventID>1</EventID>
+                <TimeCreated SystemTime="2026-12-31T17:20:34.167Z"/>
+            </System>
+            <EventData>
+                <Data Name="SleepTime">2026-12-31T17:20:00.000Z</Data>
+                <Data Name="WakeTime">2026-12-31T17:20:33.148Z</Data>
+                <Data Name="WakeDuration">2648</Data>
+                <Data Name="BiosInitDuration">2878</Data>
+                <Data Name="HiberReadDuration">1465</Data>
+                <Data Name="DriverInitDuration">1352</Data>
+                <Data Name="TargetState">6</Data>
+                <Data Name="EffectiveState">5</Data>
+            </EventData>
+        </Event>"#,
+    )
+    .unwrap();
+    let pt_hib = parse_power_troubleshooter_event(
+        r#"<Event>
+            <System>
+                <Provider Name="Microsoft-Windows-Power-Troubleshooter"/>
+                <EventID>1</EventID>
+                <TimeCreated SystemTime="2026-12-31T17:09:51.404Z"/>
+            </System>
+            <EventData>
+                <Data Name="WakeTime">2026-12-31T17:09:49.500Z</Data>
+                <Data Name="WakeDuration">2873</Data>
+                <Data Name="BiosInitDuration">0</Data>
+                <Data Name="HiberReadDuration">2997</Data>
+                <Data Name="DriverInitDuration">1378</Data>
+                <Data Name="TargetState">5</Data>
+                <Data Name="EffectiveState">5</Data>
+            </EventData>
+        </Event>"#,
+    )
+    .unwrap();
+    let pt_sleep = parse_power_troubleshooter_event(
+        r#"<Event>
+            <System>
+                <Provider Name="Microsoft-Windows-Power-Troubleshooter"/>
+                <EventID>1</EventID>
+                <TimeCreated SystemTime="2026-12-31T17:30:05.000Z"/>
+            </System>
+            <EventData>
+                <Data Name="WakeTime">2026-12-31T17:30:04.000Z</Data>
+                <Data Name="WakeDuration">450</Data>
+                <Data Name="BiosInitDuration">0</Data>
+                <Data Name="HiberReadDuration">0</Data>
+                <Data Name="DriverInitDuration">200</Data>
+                <Data Name="TargetState">4</Data>
+                <Data Name="EffectiveState">4</Data>
+            </EventData>
+        </Event>"#,
+    )
+    .unwrap();
+
+    let kb27_fast = parse_kernel_boot_type_event(
+        r#"<Event>
+            <System><EventID>27</EventID><TimeCreated SystemTime="2026-12-31T17:20:31.853Z"/></System>
+            <EventData><Data Name="BootType">0x1</Data></EventData>
+        </Event>"#,
+    )
+    .unwrap();
+    let kb27_hib = parse_kernel_boot_type_event(
+        r#"<Event>
+            <System><EventID>27</EventID><TimeCreated SystemTime="2026-12-31T17:09:48.879Z"/></System>
+            <EventData><Data Name="BootType">0x2</Data></EventData>
+        </Event>"#,
+    )
+    .unwrap();
+    // Standalone KB27 Hibernate with Event 300 only (no Power-Troubleshooter Event 1)
+    let kb27_e300_only = parse_kernel_boot_type_event(
+        r#"<Event>
+            <System><EventID>27</EventID><TimeCreated SystemTime="2026-12-31T18:00:02.000Z"/></System>
+            <EventData><Data Name="BootType">2</Data></EventData>
+        </Event>"#,
+    )
+    .unwrap();
+    let kb30_hib = parse_kernel_boot_firmware_event(
+        r#"<Event>
+            <System><EventID>30</EventID><TimeCreated SystemTime="2026-12-31T17:09:49.000Z"/></System>
+            <EventData><Data Name="StartOSImageStart">2886</Data></EventData>
+        </Event>"#,
+    )
+    .unwrap();
+    let e300_hib = parse_standby_resume_event_300(
+        r#"<Event>
+            <System><EventID>300</EventID><TimeCreated SystemTime="2026-12-31T18:00:12.000Z"/></System>
+            <EventData>
+                <Data Name="ResumeStartTime">2026-12-31T18:00:00.000Z</Data>
+                <Data Name="StandbyResumeTotal">5200</Data>
+                <Data Name="StandbyResumeHibernateRead">2100</Data>
+                <Data Name="StandbyResumeDevicesInit">900</Data>
+                <Data Name="ResumeIsDegradation">true</Data>
+            </EventData>
+        </Event>"#,
+    )
+    .unwrap();
+
+    let synthesized = synthesize_resume_boot_records(
+        &[cold_100],
+        &[kb27_fast, kb27_hib, kb27_e300_only],
+        &[pt_fast, pt_hib, pt_sleep],
+        &[kb30_hib],
+        &[e300_hib],
+    );
+
+    // Normal sleep wake MUST be excluded; all 3 real resumes preserved (incl. Hibernate #1 right after Cold Boot).
+    assert_eq!(synthesized.len(), 3);
+
+    let fast = synthesized
+        .iter()
+        .find(|r| r.boot_type == BootType::FastStartup)
+        .expect("fast startup record");
+    assert_eq!(fast.firmware_ms, Some(2878));
+    assert_eq!(fast.phases.hiber_read_ms, Some(1465));
+    assert_eq!(fast.phases.driver_init_ms, Some(1352));
+    assert_eq!(fast.phases.total_ms, 1465 + 2648);
+    assert_eq!(fast.phases.main_path_ms, 1465 + 2648);
+
+    // Waterfall for resume record omits Cold-Boot-only null phases and includes hiber_read_ms.
+    let wf = build_phase_waterfall(fast);
+    let wf_phases: Vec<&str> = wf.iter().map(|e| e.phase.as_str()).collect();
+    assert_eq!(
+        wf_phases,
+        vec![
+            "firmware_ms",
+            "hiber_read_ms",
+            "driver_init_ms",
+            "main_path_ms",
+            "total_ms"
+        ]
+    );
+
+    // Hibernate #1 picks up KB30 firmware time when PT BiosInitDuration is 0.
+    let hib1 = synthesized
+        .iter()
+        .find(|r| r.boot_type == BootType::Hibernate && r.phases.hiber_read_ms == Some(2997))
+        .expect("hibernate #1");
+    assert_eq!(hib1.firmware_ms, Some(2886));
+    assert_eq!(hib1.phases.total_ms, 2997 + 2873);
+
+    // Event 300-only Hibernate fallback works when paired with KB27.
+    let hib_e300 = synthesized
+        .iter()
+        .find(|r| r.boot_type == BootType::Hibernate && r.phases.hiber_read_ms == Some(2100))
+        .expect("event 300 hibernate");
+    assert_eq!(hib_e300.phases.devices_init_ms, Some(900));
+    assert_eq!(hib_e300.phases.total_ms, 5200);
+    assert!(hib_e300.is_degraded);
+
+    // Notification payloads tailor copy for Fast Startup and Hibernate in EN and ZH.
+    let fast_zh = build_boot_notification_payload(fast, None, None, true);
+    assert!(fast_zh.title.contains("快速启动"));
+    assert!(fast_zh.summary_line.contains("休眠读取"));
+    let hib_en = build_boot_notification_payload(hib1, None, None, false);
+    assert!(hib_en.title.contains("Hibernate resume"));
+    assert!(hib_en.summary_line.contains("Hiber read"));
+
+    // compare_boots includes hiber_read_ms when comparing resume records.
+    let cmp = compare_boots(
+        "Fast",
+        std::slice::from_ref(fast),
+        "Hib",
+        std::slice::from_ref(hib1),
+        None,
+    );
+    let hiber_delta = cmp
+        .phase_deltas
+        .iter()
+        .find(|d| d.phase == "hiber_read_ms")
+        .expect("hiber_read_ms delta");
+    assert_eq!(hiber_delta.before_ms, Some(1465));
+    assert_eq!(hiber_delta.after_ms, Some(2997));
+    assert_eq!(hiber_delta.delta_ms, 1532);
 }

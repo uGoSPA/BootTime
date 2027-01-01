@@ -103,6 +103,8 @@ function createTauriClient(): BootTimeClient {
       call<BackgroundSettings>('set_startup_task_enabled', { enabled }),
     setPostBootNotifyEnabled: (enabled: boolean) =>
       call<BackgroundSettings>('set_post_boot_notify_enabled', { enabled }),
+    setHibernateNotifyEnabled: (enabled: boolean) =>
+      call<BackgroundSettings>('set_hibernate_notify_enabled', { enabled }),
     setPreferredLanguage: (lang: string) => call<void>('set_preferred_language', { lang }),
     sendTestBootNotification: (lang?: string) =>
       call<void>('send_test_boot_notification', lang ? { lang } : {}),

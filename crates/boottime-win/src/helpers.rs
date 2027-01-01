@@ -517,6 +517,190 @@ pub fn format_startup_run_command(exe_path: &str) -> String {
     format!("\"{trimmed}\" --post-boot")
 }
 
+/// Formats the Windows Scheduled Task command line for BootTime's optional Hibernate Resume runner.
+pub fn format_hibernate_resume_task_command(exe_path: &str) -> String {
+    let trimmed = exe_path.trim().trim_matches('"');
+    format!("\"{trimmed}\" --post-resume")
+}
+
+fn escape_xml_text(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for ch in input.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&apos;"),
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+fn unescape_xml_text(input: &str) -> String {
+    input
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&")
+}
+
+/// Builds a Task Scheduler 1.2 XML definition for BootTime's optional per-user, non-elevated
+/// Hibernate Resume briefing task.
+///
+/// Triggers ONLY on `System` channel `Microsoft-Windows-Power-Troubleshooter` Event ID 1 where
+/// `EffectiveState == 5` (ACPI S4 / Hibernate) and `TargetState` is Hibernate (`5`) or Hybrid Sleep
+/// fallback (`3`/`4`), strictly excluding normal S3/S0ix sleep and Fast Startup (`TargetState == 6`,
+/// which is already handled by `HKCU\...\Run` `--post-boot`).
+pub fn build_hibernate_resume_task_xml(exe_path: &str) -> String {
+    let exe_trimmed = exe_path.trim().trim_matches('"');
+    let escaped_exe = escape_xml_text(exe_trimmed);
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo>
+    <Author>BootTime</Author>
+    <Description>Optional one-shot BootTime briefing runner triggered after Windows resumes from hibernation (no resident daemon).</Description>
+  </RegistrationInfo>
+  <Triggers>
+    <EventTrigger>
+      <Enabled>true</Enabled>
+      <Subscription>&lt;QueryList&gt;&lt;Query Id="0" Path="System"&gt;&lt;Select Path="System"&gt;*[System[Provider[@Name='Microsoft-Windows-Power-Troubleshooter'] and EventID=1] and EventData[Data[@Name='EffectiveState']='5' and (Data[@Name='TargetState']='5' or Data[@Name='TargetState']='4' or Data[@Name='TargetState']='3')]]&lt;/Select&gt;&lt;/Query&gt;&lt;/QueryList&gt;</Subscription>
+    </EventTrigger>
+  </Triggers>
+  <Principals>
+    <Principal id="Author">
+      <LogonType>InteractiveToken</LogonType>
+      <RunLevel>LeastPrivilege</RunLevel>
+    </Principal>
+  </Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <AllowHardTerminate>true</AllowHardTerminate>
+    <StartWhenAvailable>false</StartWhenAvailable>
+    <RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>
+    <AllowStartOnDemand>true</AllowStartOnDemand>
+    <Enabled>true</Enabled>
+    <Hidden>false</Hidden>
+    <RunOnlyIfIdle>false</RunOnlyIfIdle>
+    <WakeToRun>false</WakeToRun>
+    <ExecutionTimeLimit>PT5M</ExecutionTimeLimit>
+    <Priority>7</Priority>
+  </Settings>
+  <Actions Context="Author">
+    <Exec>
+      <Command>{escaped_exe}</Command>
+      <Arguments>--post-resume</Arguments>
+    </Exec>
+  </Actions>
+</Task>
+"#
+    )
+}
+
+/// Encodes `text` as UTF-16LE with a leading BOM (`0xFF 0xFE`), as required by `schtasks /Create /XML`.
+pub fn encode_utf16le_bom(text: &str) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(2 + text.len() * 2);
+    bytes.push(0xFF);
+    bytes.push(0xFE);
+    for unit in text.encode_utf16() {
+        bytes.extend_from_slice(&unit.to_le_bytes());
+    }
+    bytes
+}
+
+/// Decodes raw stdout bytes from `schtasks /Query /XML`, supporting UTF-16LE (with or without BOM)
+/// as well as UTF-8 / ASCII output.
+pub fn decode_schtasks_output(bytes: &[u8]) -> String {
+    if let Some(rest) = bytes.strip_prefix(&[0xFF, 0xFE]) {
+        let units: Vec<u16> = rest
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&pair| u16::from_le_bytes(pair))
+            .collect();
+        return String::from_utf16_lossy(&units);
+    }
+    // Heuristic for BOM-less UTF-16LE XML (e.g. "<?xml" has NUL bytes in odd positions).
+    if bytes.len() >= 4 && bytes[1] == 0 && bytes[3] == 0 {
+        let units: Vec<u16> = bytes
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&pair| u16::from_le_bytes(pair))
+            .collect();
+        return String::from_utf16_lossy(&units);
+    }
+    let trimmed = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
+    String::from_utf8_lossy(trimmed).into_owned()
+}
+
+fn extract_xml_tag_body<'a>(xml: &'a str, tag: &str) -> Option<&'a str> {
+    let open = format!("<{tag}");
+    let close = format!("</{tag}>");
+    let mut search_from = 0usize;
+    while let Some(rel) = xml[search_from..].find(&open) {
+        let start_idx = search_from + rel;
+        let after_open = &xml[start_idx + open.len()..];
+        let first_ch = after_open.chars().next()?;
+        if matches!(first_ch, '>' | ' ' | '\t' | '\r' | '\n') {
+            let gt_rel = after_open.find('>')?;
+            let body_start = start_idx + open.len() + gt_rel + 1;
+            let body_end_rel = xml[body_start..].find(&close)?;
+            return Some(&xml[body_start..body_start + body_end_rel]);
+        }
+        search_from = start_idx + open.len();
+    }
+    None
+}
+
+/// Parses `schtasks /Query /TN ... /XML` output in a locale-independent way to determine
+/// whether the task is enabled or disabled and what command it executes.
+pub fn parse_schtasks_query_xml_state(
+    xml: &str,
+) -> (boottime_core::StartupRegistrationState, Option<String>) {
+    use boottime_core::StartupRegistrationState;
+
+    if !xml.contains("<Task") {
+        return (StartupRegistrationState::NotRegistered, None);
+    }
+
+    let settings_enabled = extract_xml_tag_body(xml, "Settings")
+        .and_then(|s| extract_xml_tag_body(s, "Enabled"))
+        .map(|v| !v.trim().eq_ignore_ascii_case("false"))
+        .unwrap_or(true);
+    let trigger_enabled = extract_xml_tag_body(xml, "EventTrigger")
+        .and_then(|s| extract_xml_tag_body(s, "Enabled"))
+        .map(|v| !v.trim().eq_ignore_ascii_case("false"))
+        .unwrap_or(true);
+
+    let state = if settings_enabled && trigger_enabled {
+        StartupRegistrationState::Enabled
+    } else {
+        StartupRegistrationState::Disabled
+    };
+
+    let command = extract_xml_tag_body(xml, "Exec").and_then(|exec| {
+        let cmd_raw = extract_xml_tag_body(exec, "Command")
+            .map(|s| unescape_xml_text(s.trim()))
+            .filter(|s| !s.is_empty())?;
+        let args_raw = extract_xml_tag_body(exec, "Arguments")
+            .map(|s| unescape_xml_text(s.trim()))
+            .filter(|s| !s.is_empty());
+        let cmd_clean = cmd_raw.trim_matches('"');
+        Some(match args_raw {
+            Some(args) => format!("\"{cmd_clean}\" {args}"),
+            None => format!("\"{cmd_clean}\""),
+        })
+    });
+
+    (state, command)
+}
+
 /// Parses a `reg query <key> /v <value>` output line for `REG_SZ` or `REG_EXPAND_SZ`.
 pub fn parse_reg_query_string_value(output: &str, value_name: &str) -> Option<String> {
     for line in output.lines() {

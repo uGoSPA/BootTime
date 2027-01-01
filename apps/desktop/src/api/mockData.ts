@@ -298,6 +298,7 @@ function makeBootRecord(spec: SeedBootSpec): BootRecord {
     firmware_ms: spec.fw,
     phases: {
       firmware_ms: spec.fw,
+      hiber_read_ms: null,
       kernel_init_ms: spec.kernel,
       driver_init_ms: spec.driver,
       devices_init_ms: spec.devices,

@@ -5,6 +5,8 @@ import { InitProgressView } from '../components/InitProgressView';
 import { Layout } from '../components/Layout';
 import { UpdateModal } from '../components/UpdateModal';
 import { BootTypeBadge, bootTypeLabel } from '../components/ui/Badges';
+import { PhaseWaterfallChart } from '../components/charts/PhaseWaterfallChart';
+import { buildPhaseWaterfall } from '../utils/format';
 import { selectLocalizedReleaseNotes } from '../data/whatsNew';
 import { AboutPage } from '../pages/AboutPage';
 import { OverviewPage } from '../pages/OverviewPage';
@@ -339,7 +341,7 @@ describe('SSR rendering of all 4 core pages', () => {
         onClearSkippedVersion={noop}
       />,
     );
-    expect(enHtml).toContain('3.6.3');
+    expect(enHtml).toContain('3.7.0');
     expect(enHtml).toContain('Software Updates');
     expect(enHtml).toContain('What&#x27;s New');
     expect(enHtml).toContain('Check for Updates');
@@ -364,7 +366,7 @@ describe('SSR rendering of all 4 core pages', () => {
     expect(zhHtml).toContain('开机对比预设');
     expect(zhHtml).not.toContain('Boot Comparison Presets');
     expect(zhHtml).not.toContain('## Assets');
-    expect(zhHtml).toContain('3.6.3');
+    expect(zhHtml).toContain('3.7.0');
     expect(zhHtml).toContain('MITNC-1.0');
     expect(zhHtml).toContain('Ctrl+5');
   });
@@ -407,7 +409,7 @@ describe('SSR rendering of all 4 core pages', () => {
     const enModal = renderToStaticMarkup(
       <UpdateModal
         open={true}
-        currentVersion="3.6.3"
+        currentVersion="3.7.0"
         edition={check.edition}
         assetName={check.asset_name}
         release={check.latest!}
@@ -421,7 +423,7 @@ describe('SSR rendering of all 4 core pages', () => {
       />,
     );
     expect(enModal).toContain('New Version Available');
-    expect(enModal).toContain('3.7.0');
+    expect(enModal).toContain('3.8.0');
     expect(enModal).toContain('Boot Comparison Presets');
     expect(enModal).not.toContain('开机对比预设');
     expect(enModal).not.toContain('## Assets');
@@ -431,7 +433,7 @@ describe('SSR rendering of all 4 core pages', () => {
     const zhModal = renderToStaticMarkup(
       <UpdateModal
         open={true}
-        currentVersion="3.6.3"
+        currentVersion="3.7.0"
         edition={check.edition}
         assetName={check.asset_name}
         release={check.latest!}
@@ -456,7 +458,7 @@ describe('SSR rendering of all 4 core pages', () => {
     const progressModal = renderToStaticMarkup(
       <UpdateModal
         open={true}
-        currentVersion="3.6.3"
+        currentVersion="3.7.0"
         edition={check.edition}
         assetName={check.asset_name}
         release={check.latest!}
@@ -466,7 +468,7 @@ describe('SSR rendering of all 4 core pages', () => {
           percent: 54,
           downloaded_bytes: 5_100_000,
           total_bytes: 9_420_000,
-          asset_name: 'BootTime_3.7.0_x64-setup.exe',
+          asset_name: 'BootTime_3.8.0_x64-setup.exe',
         }}
         lang="zh-CN"
         onUpdateNow={noop}
@@ -565,7 +567,7 @@ describe('SSR rendering of all 4 core pages', () => {
     expect(idleHtml).toContain('text-[var(--win-ink-3)]');
     expect(idleHtml).toContain('opacity-85');
     expect(idleHtml).not.toContain('animate-spin');
-    expect(idleHtml).toContain('v3.6.3');
+    expect(idleHtml).toContain('v3.7.0');
     expect(idleHtml).not.toContain('>v3<');
   });
 
@@ -922,5 +924,132 @@ describe('SSR rendering of all 4 core pages', () => {
     expect(bootTypeLabel('unknown', 'zh-CN')).toBe('未知');
     expect(bootTypeLabel('hibernate', 'en-US')).toBe('Hibernate Resume');
     expect(bootTypeLabel('hibernate', 'zh-CN')).toBe('休眠恢复');
+  });
+
+  it('renders resume phase waterfall with hiber_read_ms and omits Cold-Boot-only rows', () => {
+    const resumeBoot = {
+      boot_id: '2026-12-31T17:20:31.853Z',
+      boot_start_utc: '2026-12-31T17:20:31.853Z',
+      recorded_at_utc: '2026-12-31T17:20:34.167Z',
+      start_known: true,
+      boot_start_raw: '2026-12-31T17:20:31.853Z',
+      boot_type: 'hibernate' as const,
+      is_degraded: false,
+      firmware_ms: 2886,
+      phases: {
+        firmware_ms: 2886,
+        hiber_read_ms: 2997,
+        kernel_init_ms: null,
+        driver_init_ms: 1378,
+        devices_init_ms: null,
+        prefetch_init_ms: null,
+        smss_init_ms: null,
+        winlogon_init_ms: null,
+        explorer_init_ms: null,
+        shell_startup_ms: null,
+        main_path_ms: 5870,
+        post_boot_ms: 0,
+        total_ms: 5870,
+        user_logon_wait_ms: 0,
+      },
+      startup_apps_count: 0,
+    };
+
+    const entries = buildPhaseWaterfall(resumeBoot);
+    expect(entries.map((e) => e.phase)).toEqual([
+      'firmware_ms',
+      'hiber_read_ms',
+      'driver_init_ms',
+      'main_path_ms',
+      'total_ms',
+    ]);
+
+    const zhHtml = renderToStaticMarkup(<PhaseWaterfallChart boot={resumeBoot} lang="zh-CN" />);
+    expect(zhHtml).toContain('休眠镜像读取');
+    expect(zhHtml).not.toContain('内核初始化');
+  });
+
+  it('renders Hibernate Resume notification child card in SettingsAiPage (active and paused)', async () => {
+    const client = createMockClient();
+    const [overview, mcpConfig, baselines, bg] = await Promise.all([
+      client.getBootOverview(),
+      client.getMcpConfig(),
+      client.listChangeHistory(),
+      client.getBackgroundSettings(),
+    ]);
+
+    const activeHtml = renderToStaticMarkup(
+      <SettingsAiPage
+        overview={overview}
+        mcpConfig={mcpConfig}
+        baselines={baselines}
+        backgroundSettings={{
+          ...bg,
+          startup_task_enabled: true,
+          hibernate_notify_enabled: true,
+          hibernate_task_registration: 'enabled',
+          hibernate_task_command: '"C:\\Program Files\\BootTime\\BootTime.exe" --post-resume',
+          effective_hibernate_notify: true,
+        }}
+        bgBusy={false}
+        onToggleStartupTask={noop}
+        onTogglePostBootNotify={noop}
+        onToggleHibernateNotify={noop}
+        onEnableStartupAndNotify={noop}
+        onSendTestNotification={noop}
+        onRepairIdentity={noop}
+        onOpenWindowsSettings={noop}
+        lang="zh-CN"
+        onLangChange={noop}
+        theme="light"
+        onThemeChange={noop}
+        aclBusy={false}
+        onGrantAcl={noop}
+        onRestoreAcl={noop}
+        onExportJson={noop}
+        onCopyText={async () => {}}
+        onJumpToBaselineCompare={noop}
+      />,
+    );
+    expect(activeHtml).toContain('休眠恢复通知');
+    expect(activeHtml).toContain('计划任务已启用');
+    expect(activeHtml).toContain('--post-resume');
+
+    const pausedHtml = renderToStaticMarkup(
+      <SettingsAiPage
+        overview={overview}
+        mcpConfig={mcpConfig}
+        baselines={baselines}
+        backgroundSettings={{
+          ...bg,
+          startup_task_enabled: false,
+          startup_registration: 'disabled',
+          hibernate_notify_enabled: true,
+          hibernate_task_registration: 'not_registered',
+          hibernate_task_command: null,
+          effective_hibernate_notify: false,
+        }}
+        bgBusy={false}
+        onToggleStartupTask={noop}
+        onTogglePostBootNotify={noop}
+        onToggleHibernateNotify={noop}
+        onEnableStartupAndNotify={noop}
+        onSendTestNotification={noop}
+        onRepairIdentity={noop}
+        onOpenWindowsSettings={noop}
+        lang="en-US"
+        onLangChange={noop}
+        theme="light"
+        onThemeChange={noop}
+        aclBusy={false}
+        onGrantAcl={noop}
+        onRestoreAcl={noop}
+        onExportJson={noop}
+        onCopyText={async () => {}}
+        onJumpToBaselineCompare={noop}
+      />,
+    );
+    expect(pausedHtml).toContain('Hibernate resume notification');
+    expect(pausedHtml).toContain('Paused (scheduled task removed)');
   });
 });

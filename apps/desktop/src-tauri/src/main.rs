@@ -344,6 +344,18 @@ async fn set_post_boot_notify_enabled(
 }
 
 #[tauri::command]
+async fn set_hibernate_notify_enabled(
+    state: State<'_, Arc<AppState>>,
+    enabled: bool,
+) -> Result<BackgroundSettings, CommandError> {
+    run_blocking(&state, move |app| {
+        let store = app.lock_store()?;
+        commands::set_hibernate_notify_enabled(&app.host, &store, &app.exe_path, enabled)
+    })
+    .await
+}
+
+#[tauri::command]
 async fn set_preferred_language(
     state: State<'_, Arc<AppState>>,
     lang: String,
@@ -645,6 +657,31 @@ fn main() {
         return;
     }
 
+    if args.iter().any(|a| a == "--post-resume") {
+        let db_path = default_db_path();
+        if let Ok(store) = HistoryStore::open(&db_path) {
+            let exe_path = post_boot::resolve_gui_exe_path();
+            if let Ok(icon_path) = post_boot::ensure_installed_icon_png() {
+                match post_boot::run_post_resume_worker(
+                    &host,
+                    &host,
+                    &store,
+                    &exe_path,
+                    &icon_path,
+                    post_boot::PostBootConfig::hibernate_resume(),
+                ) {
+                    Ok(sent) => append_log(
+                        "info",
+                        "post-resume",
+                        &format!("completed (notified={sent})"),
+                    ),
+                    Err(err) => append_log("error", "post-resume", &format!("failed: {err}")),
+                }
+            }
+        }
+        return;
+    }
+
     let is_elevated = host.is_process_elevated();
     append_log(
         "info",
@@ -718,6 +755,7 @@ fn main() {
             get_background_settings,
             set_startup_task_enabled,
             set_post_boot_notify_enabled,
+            set_hibernate_notify_enabled,
             set_preferred_language,
             send_test_boot_notification,
             repair_windows_identity,

@@ -28,8 +28,10 @@
 !macroend
 
 !macro _BOOTTIME_CLEANUP_OWN_REGISTRY
-  ; Remove ONLY BootTime's own HKCU startup, identity, notification, and URI scheme entries.
+  ; Remove ONLY BootTime's own HKCU startup, identity, notification, URI scheme, and optional
+  ; Hibernate Resume scheduled task entries.
   ; NEVER re-enable or modify third-party Windows startup items that the user disabled.
+  nsExec::ExecToLog 'schtasks.exe /Delete /TN "BootTime Hibernate Resume" /F'
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "BootTime"
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "BootTime"
   DeleteRegKey HKCU "Software\Classes\AppUserModelId\io.github.ugospa.boottime"

@@ -330,6 +330,7 @@ impl Text {
     pub fn phase_label(self, phase: &str, fallback: &str) -> String {
         let s = match (self.lang, phase) {
             (Lang::Zh, "firmware_ms") => "固件自检 (BIOS/UEFI)",
+            (Lang::Zh, "hiber_read_ms") => "休眠镜像读取",
             (Lang::Zh, "kernel_init_ms") => "内核初始化",
             (Lang::Zh, "driver_init_ms") => "驱动加载",
             (Lang::Zh, "devices_init_ms") => "设备初始化",

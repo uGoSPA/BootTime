@@ -225,6 +225,7 @@ pub fn parse_boot_event_100(
 
     let phases = BootPhaseBreakdown {
         firmware_ms,
+        hiber_read_ms: None,
         kernel_init_ms: parse_optional_u64(&parsed.data, "BootKernelInitTime")?,
         driver_init_ms: parse_optional_u64(&parsed.data, "BootDriverInitTime")?,
         devices_init_ms: parse_optional_u64(&parsed.data, "BootDevicesInitTime")?,
@@ -522,4 +523,416 @@ pub fn apply_kernel_boot_types(records: &mut [BootRecord], kernel_events: &[Kern
             record.boot_type = boot_type;
         }
     }
+}
+
+/// Maximum timestamp delta (in seconds) within which a synthesized resume record is considered
+/// the same boot as an existing Diagnostics-Performance Event 100 record.
+pub const RESUME_EVENT100_DEDUP_WINDOW_SECS: i64 = 30;
+
+/// Parsed `System` channel `Microsoft-Windows-Kernel-Boot` Event ID 30 record containing UEFI POST
+/// firmware timing (`StartOSImageStart`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KernelBootFirmwareEvent {
+    pub time_created_utc: DateTime<Utc>,
+    pub firmware_ms: Option<u64>,
+}
+
+/// Parses a `System` channel `Microsoft-Windows-Kernel-Boot` Event 30 XML record.
+pub fn parse_kernel_boot_firmware_event(xml: &str) -> Result<KernelBootFirmwareEvent, CoreError> {
+    let parsed = parse_event_xml(xml)?;
+    let time_created_utc = parsed
+        .system
+        .time_created_utc
+        .ok_or_else(|| CoreError::MissingField("TimeCreated/@SystemTime".to_string()))?;
+    let firmware_ms = parse_optional_u64(&parsed.data, "StartOSImageStart")?.filter(|&v| v > 0);
+    Ok(KernelBootFirmwareEvent {
+        time_created_utc,
+        firmware_ms,
+    })
+}
+
+/// Parsed `System` channel `Microsoft-Windows-Power-Troubleshooter` Event ID 1 record.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PowerTroubleshooterEvent {
+    pub time_created_utc: DateTime<Utc>,
+    pub sleep_time_utc: Option<DateTime<Utc>>,
+    pub wake_time_utc: Option<DateTime<Utc>>,
+    pub target_state: Option<u32>,
+    pub effective_state: Option<u32>,
+    pub bios_init_ms: Option<u64>,
+    pub hiber_read_ms: Option<u64>,
+    pub driver_init_ms: Option<u64>,
+    pub wake_duration_ms: Option<u64>,
+}
+
+/// Parses a `System` channel `Microsoft-Windows-Power-Troubleshooter` Event 1 XML record.
+pub fn parse_power_troubleshooter_event(xml: &str) -> Result<PowerTroubleshooterEvent, CoreError> {
+    let parsed = parse_event_xml(xml)?;
+    let time_created_utc = parsed
+        .system
+        .time_created_utc
+        .ok_or_else(|| CoreError::MissingField("TimeCreated/@SystemTime".to_string()))?;
+
+    let sleep_time_utc = parsed
+        .data
+        .get("SleepTime")
+        .and_then(|s| parse_timestamp_utc(s.trim()));
+    let wake_time_utc = parsed
+        .data
+        .get("WakeTime")
+        .and_then(|s| parse_timestamp_utc(s.trim()));
+    let target_state =
+        parse_optional_u64(&parsed.data, "TargetState")?.and_then(|v| u32::try_from(v).ok());
+    let effective_state =
+        parse_optional_u64(&parsed.data, "EffectiveState")?.and_then(|v| u32::try_from(v).ok());
+
+    Ok(PowerTroubleshooterEvent {
+        time_created_utc,
+        sleep_time_utc,
+        wake_time_utc,
+        target_state,
+        effective_state,
+        bios_init_ms: parse_optional_u64(&parsed.data, "BiosInitDuration")?,
+        hiber_read_ms: parse_optional_u64(&parsed.data, "HiberReadDuration")?,
+        driver_init_ms: parse_optional_u64(&parsed.data, "DriverInitDuration")?,
+        wake_duration_ms: parse_optional_u64(&parsed.data, "WakeDuration")?,
+    })
+}
+
+/// Parsed `Microsoft-Windows-Diagnostics-Performance/Operational` Event ID 300 record
+/// (Standby/Hibernate resume telemetry on Windows builds that emit Event 300).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StandbyResumeEvent300 {
+    pub time_created_utc: DateTime<Utc>,
+    pub start_time_utc: Option<DateTime<Utc>>,
+    pub start_time_raw: Option<String>,
+    pub total_ms: Option<u64>,
+    pub hiber_read_ms: Option<u64>,
+    pub devices_init_ms: Option<u64>,
+    pub bios_init_ms: Option<u64>,
+    pub is_degraded: bool,
+}
+
+/// Parses a `Diagnostics-Performance` Event 300 XML record (optional enrichment/fallback).
+pub fn parse_standby_resume_event_300(xml: &str) -> Result<StandbyResumeEvent300, CoreError> {
+    let parsed = parse_event_xml(xml)?;
+    let time_created_utc = parsed
+        .system
+        .time_created_utc
+        .ok_or_else(|| CoreError::MissingField("TimeCreated/@SystemTime".to_string()))?;
+
+    let start_time_raw = parsed
+        .data
+        .get("ResumeStartTime")
+        .or_else(|| parsed.data.get("StartTime"))
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let start_time_utc = start_time_raw.as_deref().and_then(parse_timestamp_utc);
+
+    let total_ms = parse_optional_u64(&parsed.data, "StandbyResumeTotal")?
+        .or(parse_optional_u64(&parsed.data, "ResumeDuration")?);
+    let hiber_read_ms = parse_optional_u64(&parsed.data, "StandbyResumeHibernateRead")?
+        .or(parse_optional_u64(&parsed.data, "HiberReadDuration")?)
+        .or(parse_optional_u64(&parsed.data, "HiberReadTime")?);
+    let devices_init_ms = parse_optional_u64(&parsed.data, "StandbyResumeDevicesInit")?
+        .or(parse_optional_u64(&parsed.data, "ResumeDevicesDuration")?)
+        .or(parse_optional_u64(&parsed.data, "ResumeDevicesTime")?)
+        .or(parse_optional_u64(&parsed.data, "DeviceResumeTime")?);
+    let bios_init_ms = parse_optional_u64(&parsed.data, "BiosInitDuration")?
+        .or(parse_optional_u64(&parsed.data, "BiosInitTime")?)
+        .or(parse_optional_u64(&parsed.data, "ResumeBiosInitTime")?);
+    let is_degraded = parse_bool(
+        parsed
+            .data
+            .get("IsDegradation")
+            .or_else(|| parsed.data.get("ResumeIsDegradation"))
+            .or_else(|| parsed.data.get("StandbyIsDegradation"))
+            .map(String::as_str),
+    );
+
+    Ok(StandbyResumeEvent300 {
+        time_created_utc,
+        start_time_utc,
+        start_time_raw,
+        total_ms,
+        hiber_read_ms,
+        devices_init_ms,
+        bios_init_ms,
+        is_degraded,
+    })
+}
+
+fn find_matching_resume_kb27(
+    anchor: DateTime<Utc>,
+    kernel_types: &[KernelBootTypeEvent],
+) -> Option<KernelBootTypeEvent> {
+    let window_ms = KERNEL_BOOT_TYPE_CORRELATION_WINDOW_SECS * 1000;
+    kernel_types
+        .iter()
+        .copied()
+        .filter(|ev| matches!(ev.boot_type, BootType::FastStartup | BootType::Hibernate))
+        .filter_map(|ev| {
+            let abs_ms = (ev.time_created_utc - anchor).num_milliseconds().abs();
+            (abs_ms <= window_ms).then_some((abs_ms, ev))
+        })
+        .min_by_key(|(abs_ms, _)| *abs_ms)
+        .map(|(_, ev)| ev)
+}
+
+fn find_matching_kb30_firmware(
+    anchor: DateTime<Utc>,
+    kernel_firmware: &[KernelBootFirmwareEvent],
+) -> Option<u64> {
+    let window_ms = 60_000i64;
+    kernel_firmware
+        .iter()
+        .filter_map(|ev| {
+            let fw = ev.firmware_ms?;
+            let abs_ms = (ev.time_created_utc - anchor).num_milliseconds().abs();
+            (abs_ms <= window_ms).then_some((abs_ms, fw))
+        })
+        .min_by_key(|(abs_ms, _)| *abs_ms)
+        .map(|(_, fw)| fw)
+}
+
+fn overlaps_existing_event100(
+    existing_event100: &[BootRecord],
+    resume_start_utc: DateTime<Utc>,
+    kb27_time: Option<DateTime<Utc>>,
+) -> bool {
+    let window_ms = RESUME_EVENT100_DEDUP_WINDOW_SECS * 1000;
+    existing_event100.iter().any(|e100| {
+        if e100.boot_type == BootType::Cold {
+            // A confirmed Cold Boot is never the same event as a Fast Startup or Hibernate resume
+            // unless their start timestamps are virtually identical (<= 10s).
+            let same_instant = (e100.boot_start_utc - resume_start_utc)
+                .num_milliseconds()
+                .abs()
+                <= 10_000;
+            return same_instant;
+        }
+        let near_start = (e100.boot_start_utc - resume_start_utc)
+            .num_milliseconds()
+            .abs()
+            <= window_ms;
+        let near_kb27 = kb27_time
+            .is_some_and(|kb| (e100.boot_start_utc - kb).num_milliseconds().abs() <= window_ms);
+        near_start || near_kb27
+    })
+}
+
+/// Synthesizes Fast Startup (`BootType::FastStartup`) and Hibernate Resume (`BootType::Hibernate`)
+/// [`BootRecord`] entries from `Power-Troubleshooter` Event 1, `Kernel-Boot` Events 27 & 30, and
+/// optional `Diagnostics-Performance` Event 300 records.
+///
+/// Normal S3 / Modern Standby sleep wakes are strictly excluded: a resume event is emitted only
+/// when it matches a `Kernel-Boot` Event 27 with `BootType` 1 or 2, OR when a `Power-Troubleshooter`
+/// Event 1 reports `EffectiveState == 5` (ACPI S4 / Hibernate). Any resume already covered by an
+/// existing Event 100 record is deduplicated out.
+pub fn synthesize_resume_boot_records(
+    existing_event100: &[BootRecord],
+    kernel_types: &[KernelBootTypeEvent],
+    power_events: &[PowerTroubleshooterEvent],
+    kernel_firmware: &[KernelBootFirmwareEvent],
+    event_300s: &[StandbyResumeEvent300],
+) -> Vec<BootRecord> {
+    let mut synthesized: Vec<BootRecord> = Vec::new();
+    let mut consumed_e300 = vec![false; event_300s.len()];
+
+    for pt in power_events {
+        let anchor = pt.wake_time_utc.unwrap_or(pt.time_created_utc);
+        let matched_kb27 = find_matching_resume_kb27(anchor, kernel_types);
+
+        let boot_type = if let Some(kb) = matched_kb27 {
+            kb.boot_type
+        } else if pt.effective_state == Some(5) {
+            if pt.target_state == Some(6) {
+                BootType::FastStartup
+            } else {
+                BootType::Hibernate
+            }
+        } else {
+            // Normal S3/S0ix sleep wake — never mix into boot history.
+            continue;
+        };
+
+        // Match optional Diagnostics-Performance Event 300 within ±60s for enrichment.
+        let matched_e300_idx = event_300s
+            .iter()
+            .enumerate()
+            .filter(|(idx, _)| !consumed_e300[*idx])
+            .filter_map(|(idx, ev)| {
+                let abs_ms = (ev.time_created_utc - pt.time_created_utc)
+                    .num_milliseconds()
+                    .abs();
+                (abs_ms <= 60_000).then_some((abs_ms, idx))
+            })
+            .min_by_key(|(abs_ms, _)| *abs_ms)
+            .map(|(_, idx)| idx);
+
+        let matched_e300 = matched_e300_idx.map(|idx| {
+            consumed_e300[idx] = true;
+            &event_300s[idx]
+        });
+
+        let kb30_fw = find_matching_kb30_firmware(
+            matched_kb27.map(|kb| kb.time_created_utc).unwrap_or(anchor),
+            kernel_firmware,
+        );
+
+        let firmware_ms = pt
+            .bios_init_ms
+            .filter(|&v| v > 0)
+            .or_else(|| matched_e300.and_then(|e| e.bios_init_ms).filter(|&v| v > 0))
+            .or(kb30_fw);
+
+        let hiber_read_ms = pt
+            .hiber_read_ms
+            .or_else(|| matched_e300.and_then(|e| e.hiber_read_ms));
+        let driver_init_ms = pt.driver_init_ms;
+        let devices_init_ms = matched_e300.and_then(|e| e.devices_init_ms);
+
+        let combined_resume_ms = hiber_read_ms
+            .unwrap_or(0)
+            .saturating_add(pt.wake_duration_ms.unwrap_or(0));
+        let main_path_ms = if combined_resume_ms > 0 {
+            combined_resume_ms
+        } else {
+            matched_e300.and_then(|e| e.total_ms).unwrap_or(0)
+        };
+        let total_ms = main_path_ms;
+
+        let main_path_i64 = i64::try_from(main_path_ms).unwrap_or(i64::MAX);
+        let hiber_read_i64 = i64::try_from(hiber_read_ms.unwrap_or(0)).unwrap_or(0);
+        let (boot_start_utc, start_known) = if let Some(wake) = pt.wake_time_utc {
+            (wake - chrono::Duration::milliseconds(main_path_i64), true)
+        } else if let Some(kb) = matched_kb27 {
+            (
+                kb.time_created_utc - chrono::Duration::milliseconds(hiber_read_i64),
+                true,
+            )
+        } else {
+            (
+                pt.time_created_utc - chrono::Duration::milliseconds(main_path_i64),
+                false,
+            )
+        };
+
+        if overlaps_existing_event100(
+            existing_event100,
+            boot_start_utc,
+            matched_kb27.map(|kb| kb.time_created_utc),
+        ) {
+            continue;
+        }
+
+        let recorded_at_utc = match matched_kb27 {
+            Some(kb) => pt.time_created_utc.max(kb.time_created_utc),
+            None => pt.time_created_utc,
+        };
+        let boot_id = BootRecord::deterministic_id(start_known, boot_start_utc, recorded_at_utc);
+        if synthesized.iter().any(|r| r.boot_id == boot_id) {
+            continue;
+        }
+
+        synthesized.push(BootRecord {
+            boot_id,
+            boot_start_utc,
+            recorded_at_utc,
+            start_known,
+            boot_start_raw: Some(boot_start_utc.to_rfc3339()),
+            boot_type,
+            is_degraded: matched_e300.is_some_and(|e| e.is_degraded),
+            firmware_ms,
+            phases: BootPhaseBreakdown {
+                firmware_ms,
+                hiber_read_ms,
+                kernel_init_ms: None,
+                driver_init_ms,
+                devices_init_ms,
+                prefetch_init_ms: None,
+                smss_init_ms: None,
+                winlogon_init_ms: None,
+                explorer_init_ms: None,
+                shell_startup_ms: None,
+                main_path_ms,
+                post_boot_ms: 0,
+                total_ms,
+                user_logon_wait_ms: 0,
+            },
+            startup_apps_count: 0,
+        });
+    }
+
+    // Fallback: unmatched Diagnostics-Performance Event 300 entries correlated with Kernel-Boot 27
+    // (FastStartup or Hibernate only — normal S3 sleep Event 300s without KB27 1/2 are excluded).
+    for (idx, e300) in event_300s.iter().enumerate() {
+        if consumed_e300[idx] {
+            continue;
+        }
+        let anchor = e300.start_time_utc.unwrap_or(e300.time_created_utc);
+        let Some(kb) = find_matching_resume_kb27(anchor, kernel_types)
+            .or_else(|| find_matching_resume_kb27(e300.time_created_utc, kernel_types))
+        else {
+            continue;
+        };
+
+        let kb30_fw = find_matching_kb30_firmware(kb.time_created_utc, kernel_firmware);
+        let firmware_ms = e300.bios_init_ms.filter(|&v| v > 0).or(kb30_fw);
+        let hiber_read_ms = e300.hiber_read_ms;
+        let main_path_ms = e300.total_ms.unwrap_or_else(|| hiber_read_ms.unwrap_or(0));
+        let total_ms = main_path_ms;
+
+        let hiber_i64 = i64::try_from(hiber_read_ms.unwrap_or(0)).unwrap_or(0);
+        let boot_start_utc = e300
+            .start_time_utc
+            .unwrap_or_else(|| kb.time_created_utc - chrono::Duration::milliseconds(hiber_i64));
+        let recorded_at_utc = e300.time_created_utc.max(kb.time_created_utc);
+
+        if overlaps_existing_event100(existing_event100, boot_start_utc, Some(kb.time_created_utc))
+        {
+            continue;
+        }
+        if synthesized.iter().any(|r| {
+            (r.boot_start_utc - boot_start_utc).num_seconds().abs()
+                <= RESUME_EVENT100_DEDUP_WINDOW_SECS
+        }) {
+            continue;
+        }
+
+        let boot_id = BootRecord::deterministic_id(true, boot_start_utc, recorded_at_utc);
+        synthesized.push(BootRecord {
+            boot_id,
+            boot_start_utc,
+            recorded_at_utc,
+            start_known: true,
+            boot_start_raw: e300
+                .start_time_raw
+                .clone()
+                .or_else(|| Some(boot_start_utc.to_rfc3339())),
+            boot_type: kb.boot_type,
+            is_degraded: e300.is_degraded,
+            firmware_ms,
+            phases: BootPhaseBreakdown {
+                firmware_ms,
+                hiber_read_ms,
+                kernel_init_ms: None,
+                driver_init_ms: None,
+                devices_init_ms: e300.devices_init_ms,
+                prefetch_init_ms: None,
+                smss_init_ms: None,
+                winlogon_init_ms: None,
+                explorer_init_ms: None,
+                shell_startup_ms: None,
+                main_path_ms,
+                post_boot_ms: 0,
+                total_ms,
+                user_logon_wait_ms: 0,
+            },
+            startup_apps_count: 0,
+        });
+    }
+
+    synthesized.sort_by_key(|r| std::cmp::Reverse(r.boot_start_utc));
+    synthesized
 }

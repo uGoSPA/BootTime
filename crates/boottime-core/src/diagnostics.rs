@@ -25,30 +25,70 @@ pub fn build_phase_waterfall(record: &BootRecord) -> Vec<PhaseWaterfallEntry> {
         });
     }
 
-    let pre_desktop_phases = [
-        ("kernel_init_ms", "Kernel init", p.kernel_init_ms),
-        ("driver_init_ms", "Driver init", p.driver_init_ms),
-        ("devices_init_ms", "Devices init", p.devices_init_ms),
-        ("prefetch_init_ms", "Prefetch init", p.prefetch_init_ms),
-        ("smss_init_ms", "Session Manager (SMSS)", p.smss_init_ms),
-        ("winlogon_init_ms", "Winlogon init", p.winlogon_init_ms),
-        ("explorer_init_ms", "Explorer init", p.explorer_init_ms),
-        ("shell_startup_ms", "Shell startup", p.shell_startup_ms),
-    ];
+    let is_resume_breakdown = p.hiber_read_ms.is_some()
+        && p.kernel_init_ms.is_none()
+        && p.smss_init_ms.is_none()
+        && p.winlogon_init_ms.is_none()
+        && p.explorer_init_ms.is_none();
 
-    for (phase, label, duration) in pre_desktop_phases {
-        let start_offset = duration.map(|_| cursor);
-        if let Some(ms) = duration {
-            cursor = cursor.saturating_add(ms);
-        }
+    if let Some(hiber_ms) = p.hiber_read_ms {
+        let start_offset = Some(cursor);
+        cursor = cursor.saturating_add(hiber_ms);
         entries.push(PhaseWaterfallEntry {
-            phase: phase.to_string(),
-            label: label.to_string(),
-            duration_ms: duration,
+            phase: "hiber_read_ms".to_string(),
+            label: "Hibernate image read".to_string(),
+            duration_ms: Some(hiber_ms),
             start_offset_ms: start_offset,
             is_summary: false,
             is_firmware: false,
         });
+    }
+
+    if is_resume_breakdown {
+        let resume_phases = [
+            ("driver_init_ms", "Driver init", p.driver_init_ms),
+            ("devices_init_ms", "Devices init", p.devices_init_ms),
+        ];
+        for (phase, label, duration) in resume_phases {
+            if let Some(ms) = duration {
+                let start_offset = Some(cursor);
+                cursor = cursor.saturating_add(ms);
+                entries.push(PhaseWaterfallEntry {
+                    phase: phase.to_string(),
+                    label: label.to_string(),
+                    duration_ms: Some(ms),
+                    start_offset_ms: start_offset,
+                    is_summary: false,
+                    is_firmware: false,
+                });
+            }
+        }
+    } else {
+        let pre_desktop_phases = [
+            ("kernel_init_ms", "Kernel init", p.kernel_init_ms),
+            ("driver_init_ms", "Driver init", p.driver_init_ms),
+            ("devices_init_ms", "Devices init", p.devices_init_ms),
+            ("prefetch_init_ms", "Prefetch init", p.prefetch_init_ms),
+            ("smss_init_ms", "Session Manager (SMSS)", p.smss_init_ms),
+            ("winlogon_init_ms", "Winlogon init", p.winlogon_init_ms),
+            ("explorer_init_ms", "Explorer init", p.explorer_init_ms),
+            ("shell_startup_ms", "Shell startup", p.shell_startup_ms),
+        ];
+
+        for (phase, label, duration) in pre_desktop_phases {
+            let start_offset = duration.map(|_| cursor);
+            if let Some(ms) = duration {
+                cursor = cursor.saturating_add(ms);
+            }
+            entries.push(PhaseWaterfallEntry {
+                phase: phase.to_string(),
+                label: label.to_string(),
+                duration_ms: duration,
+                start_offset_ms: start_offset,
+                is_summary: false,
+                is_firmware: false,
+            });
+        }
     }
 
     entries.push(PhaseWaterfallEntry {
@@ -60,23 +100,27 @@ pub fn build_phase_waterfall(record: &BootRecord) -> Vec<PhaseWaterfallEntry> {
         is_firmware: false,
     });
 
-    entries.push(PhaseWaterfallEntry {
-        phase: "user_logon_wait_ms".to_string(),
-        label: "User logon wait".to_string(),
-        duration_ms: Some(p.user_logon_wait_ms),
-        start_offset_ms: None,
-        is_summary: false,
-        is_firmware: false,
-    });
+    if !is_resume_breakdown || p.user_logon_wait_ms > 0 {
+        entries.push(PhaseWaterfallEntry {
+            phase: "user_logon_wait_ms".to_string(),
+            label: "User logon wait".to_string(),
+            duration_ms: Some(p.user_logon_wait_ms),
+            start_offset_ms: None,
+            is_summary: false,
+            is_firmware: false,
+        });
+    }
 
-    entries.push(PhaseWaterfallEntry {
-        phase: "post_boot_ms".to_string(),
-        label: "After desktop (PostBoot)".to_string(),
-        duration_ms: Some(p.post_boot_ms),
-        start_offset_ms: Some(p.main_path_ms),
-        is_summary: true,
-        is_firmware: false,
-    });
+    if !is_resume_breakdown || p.post_boot_ms > 0 {
+        entries.push(PhaseWaterfallEntry {
+            phase: "post_boot_ms".to_string(),
+            label: "After desktop (PostBoot)".to_string(),
+            duration_ms: Some(p.post_boot_ms),
+            start_offset_ms: Some(p.main_path_ms),
+            is_summary: true,
+            is_firmware: false,
+        });
+    }
 
     entries.push(PhaseWaterfallEntry {
         phase: "total_ms".to_string(),
@@ -232,12 +276,23 @@ pub fn compare_boots(
     after_boots: &[BootRecord],
     startup_diff: Option<StartupInventoryDiff>,
 ) -> BootComparison {
-    let phase_deltas = vec![
-        compute_phase_delta(
-            "firmware_ms",
-            avg_optional(before_boots, |b| b.firmware_ms.or(b.phases.firmware_ms)),
-            avg_optional(after_boots, |b| b.firmware_ms.or(b.phases.firmware_ms)),
-        ),
+    let mut phase_deltas = vec![compute_phase_delta(
+        "firmware_ms",
+        avg_optional(before_boots, |b| b.firmware_ms.or(b.phases.firmware_ms)),
+        avg_optional(after_boots, |b| b.firmware_ms.or(b.phases.firmware_ms)),
+    )];
+
+    let before_hiber = avg_optional(before_boots, |b| b.phases.hiber_read_ms);
+    let after_hiber = avg_optional(after_boots, |b| b.phases.hiber_read_ms);
+    if before_hiber.is_some() || after_hiber.is_some() {
+        phase_deltas.push(compute_phase_delta(
+            "hiber_read_ms",
+            before_hiber,
+            after_hiber,
+        ));
+    }
+
+    phase_deltas.extend([
         compute_phase_delta(
             "kernel_init_ms",
             avg_optional(before_boots, |b| b.phases.kernel_init_ms),
@@ -298,7 +353,7 @@ pub fn compare_boots(
             avg_required(before_boots, |b| b.phases.total_ms),
             avg_required(after_boots, |b| b.phases.total_ms),
         ),
-    ];
+    ]);
 
     BootComparison {
         before_label: before_label.into(),

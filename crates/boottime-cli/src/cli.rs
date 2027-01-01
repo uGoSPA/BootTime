@@ -138,6 +138,10 @@ pub enum BackgroundAction {
     EnableNotify,
     /// Disable post-boot duration briefing notifications.
     DisableNotify,
+    /// Enable optional Hibernate Resume notification via Windows Scheduled Task.
+    EnableHibernateNotify,
+    /// Disable optional Hibernate Resume notification and remove its Scheduled Task.
+    DisableHibernateNotify,
     /// Send a test post-boot duration briefing Toast notification.
     TestNotify,
     /// Repair Windows AppUserModelID, icon, and protocol handler registration.

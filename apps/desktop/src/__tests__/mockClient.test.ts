@@ -296,4 +296,34 @@ describe('mockClient (all 13 IPC methods)', () => {
     expect(res.line_count).toBeGreaterThan(0);
     await expect(client.revealExportedFile(res.path)).resolves.toBeUndefined();
   });
+
+  it('toggles hibernate resume notification in lockstep with parent startup task', async () => {
+    const client = createMockClient();
+    const initial = await client.getBackgroundSettings();
+    expect(initial.hibernate_notify_enabled).toBe(false);
+    expect(initial.hibernate_task_registration).toBe('not_registered');
+    expect(initial.effective_hibernate_notify).toBe(false);
+
+    const enabled = await client.setHibernateNotifyEnabled(true);
+    expect(enabled.hibernate_notify_enabled).toBe(true);
+    expect(enabled.hibernate_task_registration).toBe('enabled');
+    expect(enabled.hibernate_task_command).toContain('--post-resume');
+    expect(enabled.effective_hibernate_notify).toBe(true);
+
+    // Turning off parent pauses/removes the scheduled task while keeping preference true
+    const paused = await client.setStartupTaskEnabled(false);
+    expect(paused.hibernate_notify_enabled).toBe(true);
+    expect(paused.hibernate_task_registration).toBe('not_registered');
+    expect(paused.effective_hibernate_notify).toBe(false);
+
+    // Re-enabling parent restores the scheduled task
+    const restored = await client.setStartupTaskEnabled(true);
+    expect(restored.hibernate_task_registration).toBe('enabled');
+    expect(restored.effective_hibernate_notify).toBe(true);
+
+    const disabled = await client.setHibernateNotifyEnabled(false);
+    expect(disabled.hibernate_notify_enabled).toBe(false);
+    expect(disabled.hibernate_task_registration).toBe('not_registered');
+    expect(disabled.effective_hibernate_notify).toBe(false);
+  });
 });

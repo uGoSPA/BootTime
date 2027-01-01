@@ -7,6 +7,7 @@ export type BootType = 'cold' | 'fast_startup' | 'hibernate' | 'unknown';
 
 export interface BootPhaseBreakdown {
   firmware_ms: number | null;
+  hiber_read_ms?: number | null;
   kernel_init_ms: number | null;
   driver_init_ms: number | null;
   devices_init_ms: number | null;
@@ -322,6 +323,10 @@ export interface BackgroundSettings {
   startup_command: string | null;
   post_boot_notify_enabled: boolean;
   effective_post_boot_notify: boolean;
+  hibernate_notify_enabled: boolean;
+  hibernate_task_registration: StartupRegistrationState;
+  hibernate_task_command: string | null;
+  effective_hibernate_notify: boolean;
   windows_app_identity_registered: boolean;
   windows_notifications_enabled: boolean | null;
   last_notified_boot_id: string | null;
@@ -473,6 +478,7 @@ export interface BootTimeClient {
   getBackgroundSettings(): Promise<BackgroundSettings>;
   setStartupTaskEnabled(enabled: boolean): Promise<BackgroundSettings>;
   setPostBootNotifyEnabled(enabled: boolean): Promise<BackgroundSettings>;
+  setHibernateNotifyEnabled(enabled: boolean): Promise<BackgroundSettings>;
   setPreferredLanguage(lang: string): Promise<void>;
   sendTestBootNotification(lang?: string): Promise<void>;
   repairWindowsIdentity(): Promise<BackgroundSettings>;

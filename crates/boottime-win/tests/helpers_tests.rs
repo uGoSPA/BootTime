@@ -953,3 +953,136 @@ fn parse_boot_events_with_kernel_types_resolves_real_event_100() {
     assert!(!read.items[1].is_degraded);
     assert_eq!(read.items[2].boot_type, BootType::Hibernate);
 }
+
+#[test]
+fn hibernate_resume_task_xml_and_query_parsing() {
+    use boottime_core::StartupRegistrationState;
+    use boottime_win::helpers::{
+        build_hibernate_resume_task_xml, decode_schtasks_output, encode_utf16le_bom,
+        format_hibernate_resume_task_command, parse_schtasks_query_xml_state,
+    };
+
+    let exe = r"C:\Program Files\Boot & Time\BootTime.exe";
+    assert_eq!(
+        format_hibernate_resume_task_command(exe),
+        r#""C:\Program Files\Boot & Time\BootTime.exe" --post-resume"#
+    );
+
+    let xml = build_hibernate_resume_task_xml(exe);
+    assert!(xml.contains("Microsoft-Windows-Power-Troubleshooter"));
+    assert!(xml.contains("EffectiveState") && xml.contains("TargetState"));
+    assert!(xml.contains("<Command>C:\\Program Files\\Boot &amp; Time\\BootTime.exe</Command>"));
+    assert!(xml.contains("<Arguments>--post-resume</Arguments>"));
+    assert!(xml.contains("<RunLevel>LeastPrivilege</RunLevel>"));
+
+    // Round-trip UTF-16LE BOM encoding + decoding.
+    let encoded = encode_utf16le_bom(&xml);
+    assert_eq!(&encoded[..2], &[0xFF, 0xFE]);
+    let decoded = decode_schtasks_output(&encoded);
+    assert_eq!(decoded, xml);
+
+    // Query XML parser: enabled task.
+    let (state, cmd) = parse_schtasks_query_xml_state(&xml);
+    assert_eq!(state, StartupRegistrationState::Enabled);
+    assert_eq!(
+        cmd.as_deref(),
+        Some(r#""C:\Program Files\Boot & Time\BootTime.exe" --post-resume"#)
+    );
+
+    // Disabled in <Settings>
+    let disabled_settings = xml.replace(
+        "<Enabled>true</Enabled>\n    <Hidden>",
+        "<Enabled>false</Enabled>\n    <Hidden>",
+    );
+    assert_ne!(disabled_settings, xml);
+    let (state_dis, _) = parse_schtasks_query_xml_state(&disabled_settings);
+    assert_eq!(state_dis, StartupRegistrationState::Disabled);
+
+    // Disabled in <EventTrigger>
+    let disabled_trigger = xml.replacen("<Enabled>true</Enabled>", "<Enabled>false</Enabled>", 1);
+    let (state_trig_dis, _) = parse_schtasks_query_xml_state(&disabled_trigger);
+    assert_eq!(state_trig_dis, StartupRegistrationState::Disabled);
+}
+
+#[test]
+fn merge_boot_and_resume_events_and_effective_last_boot_utc() {
+    use boottime_core::{BootType, KernelBootTypeEvent};
+    use boottime_win::ps_decode::{merge_boot_and_resume_events, resolve_effective_last_boot_utc};
+    use chrono::DateTime;
+
+    let boot_100_xml = r#"<Events>
+<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+  <System><EventID>100</EventID><TimeCreated SystemTime="2026-12-31T17:08:50.000Z"/></System>
+  <EventData>
+    <Data Name="BootStartTime">2026-12-31T17:07:36.715Z</Data>
+    <Data Name="MainPathBootTime">22000</Data>
+    <Data Name="BootPostBootTime">18000</Data>
+    <Data Name="BootTime">40000</Data>
+  </EventData>
+</Event>
+</Events>"#;
+
+    let kb_xml = r#"<Events>
+<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+  <System><EventID>27</EventID><TimeCreated SystemTime="2026-12-31T17:20:31.853Z"/></System>
+  <EventData><Data Name="BootType">0x1</Data></EventData>
+</Event>
+<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+  <System><EventID>27</EventID><TimeCreated SystemTime="2026-12-31T17:07:39.000Z"/></System>
+  <EventData><Data Name="BootType">0x0</Data></EventData>
+</Event>
+</Events>"#;
+
+    let pt_xml = r#"<Events>
+<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+  <System><EventID>1</EventID><TimeCreated SystemTime="2026-12-31T17:20:34.167Z"/></System>
+  <EventData>
+    <Data Name="WakeTime">2026-12-31T17:20:33.148Z</Data>
+    <Data Name="WakeDuration">2648</Data>
+    <Data Name="BiosInitDuration">2878</Data>
+    <Data Name="HiberReadDuration">1465</Data>
+    <Data Name="DriverInitDuration">1352</Data>
+    <Data Name="TargetState">6</Data>
+    <Data Name="EffectiveState">5</Data>
+  </EventData>
+</Event>
+</Events>"#;
+
+    let merged = merge_boot_and_resume_events(
+        Some(boot_100_xml),
+        Some(kb_xml),
+        Some(pt_xml),
+        None,
+        Some(2875),
+        10,
+    );
+    assert_eq!(merged.len(), 2);
+    assert_eq!(merged[0].boot_type, BootType::FastStartup);
+    assert_eq!(merged[1].boot_type, BootType::Cold);
+
+    // resolve_effective_last_boot_utc prefers newer Fast Startup / Hibernate KB27 over stale WMI LastBootUpTime.
+    let wmi_cold = DateTime::parse_from_rfc3339("2026-12-31T17:07:36.715Z")
+        .unwrap()
+        .with_timezone(&Utc);
+    let fast_kb27 = KernelBootTypeEvent {
+        time_created_utc: DateTime::parse_from_rfc3339("2026-12-31T17:20:31.853Z")
+            .unwrap()
+            .with_timezone(&Utc),
+        boot_type: BootType::FastStartup,
+    };
+    let cold_kb27 = KernelBootTypeEvent {
+        time_created_utc: DateTime::parse_from_rfc3339("2026-12-31T17:25:00.000Z")
+            .unwrap()
+            .with_timezone(&Utc),
+        boot_type: BootType::Cold,
+    };
+    assert_eq!(
+        resolve_effective_last_boot_utc(wmi_cold, Some(fast_kb27)),
+        fast_kb27.time_created_utc
+    );
+    // Cold KB27 does NOT override WMI LastBootUpTime.
+    assert_eq!(
+        resolve_effective_last_boot_utc(wmi_cold, Some(cold_kb27)),
+        wmi_cold
+    );
+}

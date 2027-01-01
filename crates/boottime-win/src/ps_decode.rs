@@ -8,11 +8,13 @@ use std::collections::HashMap;
 
 use boottime_core::{
     apply_kernel_boot_types, extract_executable_path, normalize_startup_items,
-    parse_boot_event_100, parse_kernel_boot_type_event, parse_shell_core_event,
-    parse_slowdown_event, BootEventRead, BootRecord, ControlCapability, CoverageStatus,
-    KernelBootTypeEvent, ParsedShellEvent, ShellCoreSnapshot, SlowdownItem, StartupInventory,
-    StartupItem, StartupScope, StartupSourceKind, StartupSourceResult, StartupState, StartupTier,
-    StartupTrigger,
+    parse_boot_event_100, parse_kernel_boot_firmware_event, parse_kernel_boot_type_event,
+    parse_power_troubleshooter_event, parse_shell_core_event, parse_slowdown_event,
+    parse_standby_resume_event_300, synthesize_resume_boot_records, BootEventRead, BootRecord,
+    BootType, ControlCapability, CoverageStatus, KernelBootFirmwareEvent, KernelBootTypeEvent,
+    ParsedShellEvent, PowerTroubleshooterEvent, ShellCoreSnapshot, SlowdownItem,
+    StandbyResumeEvent300, StartupInventory, StartupItem, StartupScope, StartupSourceKind,
+    StartupSourceResult, StartupState, StartupTier, StartupTrigger,
 };
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
@@ -60,6 +62,130 @@ pub fn parse_boot_events_with_kernel_types(
         apply_kernel_boot_types(&mut read.items, &events);
     }
     read
+}
+
+/// Parses a `wevtutil qe System ... /f:xml` payload of `Microsoft-Windows-Kernel-Boot` Event 30
+/// firmware timing records.
+pub fn parse_kernel_boot_firmware_events_xml_batch(raw_xml: &str) -> Vec<KernelBootFirmwareEvent> {
+    let mut events = Vec::new();
+    for doc in split_event_xml_documents(raw_xml) {
+        if let Ok(ev) = parse_kernel_boot_firmware_event(doc) {
+            events.push(ev);
+        }
+    }
+    events
+}
+
+/// Parses a `wevtutil qe System ... /f:xml` payload of `Microsoft-Windows-Power-Troubleshooter`
+/// Event 1 records.
+pub fn parse_power_troubleshooter_events_xml_batch(raw_xml: &str) -> Vec<PowerTroubleshooterEvent> {
+    let mut events = Vec::new();
+    for doc in split_event_xml_documents(raw_xml) {
+        if let Ok(ev) = parse_power_troubleshooter_event(doc) {
+            events.push(ev);
+        }
+    }
+    events
+}
+
+/// Parses a `wevtutil qe ... /f:xml` payload of `Diagnostics-Performance` Event 300 records.
+pub fn parse_standby_resume_event_300_batch(raw_xml: &str) -> Vec<StandbyResumeEvent300> {
+    let mut events = Vec::new();
+    for doc in split_event_xml_documents(raw_xml) {
+        if let Ok(ev) = parse_standby_resume_event_300(doc) {
+            events.push(ev);
+        }
+    }
+    events
+}
+
+/// Parses combined `Kernel-Boot` Events 27 & 30 from a single `System` XML batch.
+pub fn parse_kernel_boot_events_batch(
+    raw_xml: &str,
+) -> (Vec<KernelBootTypeEvent>, Vec<KernelBootFirmwareEvent>) {
+    let mut types = Vec::new();
+    let mut firmware = Vec::new();
+    for doc in split_event_xml_documents(raw_xml) {
+        let Ok(parsed) = boottime_core::parse_event_xml(doc) else {
+            continue;
+        };
+        match parsed.system.event_id {
+            Some(27) => {
+                if let Ok(ev) = parse_kernel_boot_type_event(doc) {
+                    types.push(ev);
+                }
+            }
+            Some(30) => {
+                if let Ok(ev) = parse_kernel_boot_firmware_event(doc) {
+                    firmware.push(ev);
+                }
+            }
+            _ => {}
+        }
+    }
+    (types, firmware)
+}
+
+/// Merges Event 100 boot records with Fast Startup and Hibernate Resume records synthesized from
+/// `Kernel-Boot` (Events 27 & 30), `Power-Troubleshooter` (Event 1), and optional
+/// `Diagnostics-Performance` Event 300 records, sorted newest-first and truncated to `max_events`.
+pub fn merge_boot_and_resume_events(
+    event100_xml: Option<&str>,
+    kernel_boot_xml: Option<&str>,
+    power_troubleshooter_xml: Option<&str>,
+    event300_xml: Option<&str>,
+    firmware_ms: Option<u64>,
+    max_events: usize,
+) -> Vec<BootRecord> {
+    let mut event100_records = event100_xml
+        .map(|xml| parse_boot_events_xml_batch(xml, firmware_ms).items)
+        .unwrap_or_default();
+
+    let (kernel_types, kernel_firmware) = kernel_boot_xml
+        .map(parse_kernel_boot_events_batch)
+        .unwrap_or_default();
+
+    if !kernel_types.is_empty() {
+        apply_kernel_boot_types(&mut event100_records, &kernel_types);
+    }
+
+    let power_events = power_troubleshooter_xml
+        .map(parse_power_troubleshooter_events_xml_batch)
+        .unwrap_or_default();
+    let event300s = event300_xml
+        .map(parse_standby_resume_event_300_batch)
+        .unwrap_or_default();
+
+    let resumed = synthesize_resume_boot_records(
+        &event100_records,
+        &kernel_types,
+        &power_events,
+        &kernel_firmware,
+        &event300s,
+    );
+
+    event100_records.extend(resumed);
+    event100_records.sort_by_key(|r| std::cmp::Reverse(r.boot_start_utc));
+    event100_records.truncate(max_events.max(1));
+    event100_records
+}
+
+/// Resolves the effective `CurrentBootInfo.last_boot_utc` by preferring a newer `Kernel-Boot`
+/// Event 27 timestamp when the most recent boot was Fast Startup (`BootType=1`) or Hibernate
+/// Resume (`BootType=2`), since `Win32_OperatingSystem.LastBootUpTime` does not advance across
+/// hibernate/fast-startup resumes.
+pub fn resolve_effective_last_boot_utc(
+    os_last_boot_utc: DateTime<Utc>,
+    latest_kb27: Option<KernelBootTypeEvent>,
+) -> DateTime<Utc> {
+    if let Some(ev) = latest_kb27 {
+        if matches!(ev.boot_type, BootType::FastStartup | BootType::Hibernate)
+            && ev.time_created_utc > os_last_boot_utc
+        {
+            return ev.time_created_utc;
+        }
+    }
+    os_last_boot_utc
 }
 
 /// Parses a `wevtutil qe ... /f:xml` payload of Diagnostics-Performance Event 101–110 records.

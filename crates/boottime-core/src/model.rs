@@ -95,6 +95,8 @@ impl BootType {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BootPhaseBreakdown {
     pub firmware_ms: Option<u64>,
+    #[serde(default)]
+    pub hiber_read_ms: Option<u64>,
     pub kernel_init_ms: Option<u64>,
     pub driver_init_ms: Option<u64>,
     pub devices_init_ms: Option<u64>,
@@ -553,6 +555,9 @@ pub const BOOTTIME_AUMID: &str = "io.github.ugospa.boottime";
 /// Registry value name under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
 pub const BOOTTIME_RUN_VALUE_NAME: &str = "BootTime";
 
+/// Windows Task Scheduler task name for BootTime's optional Hibernate Resume briefing runner.
+pub const BOOTTIME_HIBERNATE_TASK_NAME: &str = "BootTime Hibernate Resume";
+
 /// Custom per-user URL protocol scheme for Toast click activation.
 pub const BOOTTIME_URI_SCHEME: &str = "boottime";
 
@@ -581,9 +586,10 @@ pub struct SystemAppearance {
 }
 
 /// Observed Windows Startup registration state for BootTime's own post-boot runner.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StartupRegistrationState {
+    #[default]
     NotRegistered,
     Enabled,
     Disabled,
@@ -597,6 +603,14 @@ pub struct BackgroundSettings {
     pub startup_command: Option<String>,
     pub post_boot_notify_enabled: bool,
     pub effective_post_boot_notify: bool,
+    #[serde(default)]
+    pub hibernate_notify_enabled: bool,
+    #[serde(default)]
+    pub hibernate_task_registration: StartupRegistrationState,
+    #[serde(default)]
+    pub hibernate_task_command: Option<String>,
+    #[serde(default)]
+    pub effective_hibernate_notify: bool,
     pub windows_app_identity_registered: bool,
     pub windows_notifications_enabled: Option<bool>,
     pub last_notified_boot_id: Option<String>,

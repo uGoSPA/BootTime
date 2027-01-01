@@ -128,6 +128,7 @@ const enUS = {
 
   // Phase names
   phase_firmware_ms: 'Firmware (BIOS/UEFI POST)',
+  phase_hiber_read_ms: 'Hibernate image read',
   phase_kernel_init_ms: 'Kernel init',
   phase_driver_init_ms: 'Driver init',
   phase_devices_init_ms: 'Devices init',
@@ -371,7 +372,7 @@ const enUS = {
   bgCardBadge: '1-shot on logon · no daemon',
   bgParentTitle: 'Post-boot startup check',
   bgParentDesc:
-    'Runs once after Windows sign-in (BootTime.exe --post-boot), waits for Diagnostics-Performance Event 100 to finalize, syncs local history, and exits immediately.',
+    'Runs once after Windows sign-in (BootTime.exe --post-boot), waits for the boot record (Cold Boot or Fast Startup) to finalize, syncs local history, and exits immediately.',
   bgParentRegistryNote: 'Two-way synced with Windows Settings > Apps > Startup via StartupApproved.',
   bgParentCommandLabel: 'HKCU Run command',
   bgLastRunLabel: 'Last run',
@@ -382,6 +383,18 @@ const enUS = {
   bgChildTitle: 'Post-boot duration briefing notification',
   bgChildDesc:
     'Shows a native Windows Toast summarizing total boot time, firmware/main-path/post-boot breakdown, delta vs. previous same-type boot, and top delay. Clicking opens the waterfall view.',
+  bgHibernateTitle: 'Hibernate resume notification',
+  bgHibernateDesc:
+    'Registers a one-shot Windows Scheduled Task triggered only when resuming from Hibernate (Power-Troubleshooter Event 1), records the resume timing, shows a Toast briefing, and exits immediately.',
+  bgHibernateTaskNote: 'Windows Task Scheduler · "BootTime Hibernate Resume" (non-elevated, ignores normal sleep)',
+  bgHibernateCommandLabel: 'Scheduled task action',
+  bgHibernateRegEnabled: 'Scheduled task active',
+  bgHibernateRegDisabled: 'Scheduled task disabled',
+  bgHibernateRegNotRegistered: 'Not registered',
+  bgHibernatePausedNote:
+    'Paused (scheduled task removed) because the post-boot startup check is turned off. Your preference is preserved and the task is re-registered when the startup check is enabled again.',
+  bgHibernateEnabledToast: 'Hibernate resume notification enabled (Windows Scheduled Task registered).',
+  bgHibernateDisabledToast: 'Hibernate resume notification disabled (Windows Scheduled Task removed).',
   bgDependsPill: 'Depends on startup check',
   bgPausedNote:
     'Paused because the post-boot startup check is turned off. Your notification preference is preserved and resumes once the startup check is enabled again.',
@@ -612,6 +625,7 @@ const zhCN: Record<TranslationKeys, string> = {
 
   // Phase names
   phase_firmware_ms: '固件 (BIOS/UEFI POST)',
+  phase_hiber_read_ms: '休眠镜像读取',
   phase_kernel_init_ms: '内核初始化',
   phase_driver_init_ms: '驱动初始化',
   phase_devices_init_ms: '设备初始化',
@@ -855,7 +869,7 @@ const zhCN: Record<TranslationKeys, string> = {
   bgCardBadge: '登录后单次运行 · 无常驻进程',
   bgParentTitle: '开机后检查任务',
   bgParentDesc:
-    '在 Windows 登录后执行一次（BootTime.exe --post-boot），等待 Diagnostics-Performance Event 100 落盘并同步本地历史，随后立即退出。',
+    '在 Windows 登录后执行一次（BootTime.exe --post-boot），等待冷启动或快速启动记录落盘并同步本地历史，随后立即退出。',
   bgParentRegistryNote: '通过 StartupApproved 与 Windows「设置 > 应用 > 启动」双向同步。',
   bgParentCommandLabel: 'HKCU Run 启动命令',
   bgLastRunLabel: '上次运行',
@@ -866,6 +880,18 @@ const zhCN: Record<TranslationKeys, string> = {
   bgChildTitle: '开机时长简报通知',
   bgChildDesc:
     '发送原生 Windows Toast 通知，汇总总耗时、固件/主路径/桌面后拆解、与上次同类型启动对比及主要拖慢项；点击可打开阶段瀑布图。',
+  bgHibernateTitle: '休眠恢复通知',
+  bgHibernateDesc:
+    '注册一次性 Windows 计划任务，仅在休眠恢复时由系统唤醒事件（Power-Troubleshooter Event 1）触发，同步休眠恢复耗时并弹出简报通知后立即退出。',
+  bgHibernateTaskNote: 'Windows 任务计划程序 · “BootTime Hibernate Resume”（普通权限，普通睡眠唤醒不触发）',
+  bgHibernateCommandLabel: '计划任务命令',
+  bgHibernateRegEnabled: '计划任务已启用',
+  bgHibernateRegDisabled: '计划任务已禁用',
+  bgHibernateRegNotRegistered: '未注册',
+  bgHibernatePausedNote:
+    '因「开机后检查任务」已关闭，计划任务当前已暂停移除；你的开关偏好已保留，重新开启上级任务后会自动恢复注册。',
+  bgHibernateEnabledToast: '已开启休眠恢复通知（已注册 Windows 计划任务）。',
+  bgHibernateDisabledToast: '已关闭休眠恢复通知（已移除 Windows 计划任务）。',
   bgDependsPill: '依赖于开机后检查任务',
   bgPausedNote:
     '因「开机后检查任务」已关闭，通知当前已暂停；你的开关偏好已保留，重新开启上级任务后自动恢复生效。',

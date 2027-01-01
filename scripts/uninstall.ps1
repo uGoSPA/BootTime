@@ -105,8 +105,14 @@ $__btMain = {
     }
 
     function Remove-BootTimeOwnWindowsRegistration {
-        # Remove ONLY BootTime's own 5 HKCU entries and materialized notification icon.
+        # Remove ONLY BootTime's own HKCU entries, optional Hibernate Resume scheduled task,
+        # and materialized notification icon.
         # NEVER re-enable or modify third-party Windows startup items that the user disabled.
+        try {
+            & schtasks.exe /Delete /TN 'BootTime Hibernate Resume' /F 2>$null | Out-Null
+        } catch {
+            # Ignore when task was never registered.
+        }
         $aumid = 'io.github.ugospa.boottime'
         $runValues = @(
             @{ Path = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'; Name = 'BootTime' },

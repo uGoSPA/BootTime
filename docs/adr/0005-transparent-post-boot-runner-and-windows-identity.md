@@ -26,6 +26,12 @@ anything that runs without explicit user action:
    - Both the parent (**Post-boot startup check**) and child (**Post-boot duration briefing notification**) are enabled by default on fresh install. Upgrades preserve an existing user-disabled state.
    - Turning off the parent pauses notifications without erasing the child toggle preference; Settings visualizes this dependency with an indented rail, paused notice, and one-click re-enable button. Both can also be controlled via `boottime background`.
 
+   **Optional Hibernate Resume briefing task (`--post-resume`, opt-in)**
+   - Resuming from Windows Hibernate restores the existing logon session without firing `HKCU\...\Run`.
+   - When the user explicitly opts in via Settings or `boottime background enable-hibernate-notify`, BootTime registers a per-user, non-elevated Windows Task Scheduler task named `BootTime Hibernate Resume` (`LogonType=InteractiveToken`, `RunLevel=LeastPrivilege`) with an `EventTrigger` on the `System` log for `Microsoft-Windows-Power-Troubleshooter` Event ID 1 (`EffectiveState=5`, excluding Fast Startup `TargetState=6` and normal S3/S0ix sleep).
+   - The task runs `BootTime.exe --post-resume` once, syncs telemetry, dispatches one native Toast briefing (deduplicated via `last_notified_boot_id`), and exits immediately.
+   - Disabling the toggle or disabling the parent **Post-boot startup check** deletes the scheduled task so zero scheduled tasks remain registered when off; re-enabling the parent restores the task automatically if the user's opt-in preference is enabled.
+
 3. **Clean Windows Settings identity, icons, and `boottime://` deep links**
    - Register `HKCU\Software\Classes\AppUserModelId\io.github.ugospa.boottime` with `DisplayName="BootTime"`, `IconUri` pointing to the materialized transparent 256×256 PNG (`%LOCALAPPDATA%\BootTime\icons\boottime.png`), `IconBackgroundColor="0"`, and `ShowInSettings=1`.
    - Create `HKCU\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\io.github.ugospa.boottime` with `ShowInActionCenter=1` without ever overwriting the user-controlled `Enabled` value.
@@ -34,7 +40,7 @@ anything that runs without explicit user action:
    - Register a per-user `boottime://` URL protocol handler so clicking a Toast notification opens the matching boot waterfall (`boottime://boot/<boot_id>`).
 
 4. **Clean, non-destructive uninstall**
-   - NSIS (`--unregister-app` + native fallback) and `scripts/uninstall.ps1` remove **only** BootTime's own 5 HKCU entries and materialized `icons/boottime.png`.
+   - NSIS (`--unregister-app` + native fallback) and `scripts/uninstall.ps1` remove **only** BootTime's own 5 HKCU entries, optional `BootTime Hibernate Resume` scheduled task, and materialized `icons/boottime.png`.
    - Uninstalling **never** re-enables third-party Windows startup items that the user previously disabled.
 
 ## Consequences

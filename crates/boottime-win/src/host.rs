@@ -179,6 +179,35 @@ impl boottime_core::AppIntegrationHost for WindowsHost {
         }
     }
 
+    fn query_hibernate_resume_task(
+        &self,
+    ) -> (boottime_core::StartupRegistrationState, Option<String>) {
+        #[cfg(windows)]
+        {
+            crate::windows_impl::query_hibernate_resume_task()
+        }
+        #[cfg(not(windows))]
+        {
+            (boottime_core::StartupRegistrationState::NotRegistered, None)
+        }
+    }
+
+    fn set_hibernate_resume_task(
+        &self,
+        exe_path: &str,
+        enabled: bool,
+    ) -> Result<(boottime_core::StartupRegistrationState, Option<String>), CoreError> {
+        #[cfg(windows)]
+        {
+            crate::windows_impl::set_hibernate_resume_task(exe_path, enabled)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (exe_path, enabled);
+            Err(CoreError::Unsupported(UNSUPPORTED_MSG.to_string()))
+        }
+    }
+
     fn ensure_windows_identity(
         &self,
         exe_path: &str,

@@ -1,6 +1,3 @@
-# Build output: test results and coverage reports
-out/
-
 # Rust build artifacts
 target/
 

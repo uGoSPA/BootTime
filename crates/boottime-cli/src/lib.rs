@@ -460,6 +460,9 @@ fn build_background_settings(ctx: &AppContext<'_>) -> Result<BackgroundSettings,
     let (startup_registration, startup_command) = ctx.integration.query_startup_registration();
     let startup_task_enabled = startup_registration == StartupRegistrationState::Enabled;
     let post_boot_notify_enabled = ctx.store.get_post_boot_notify_enabled()?;
+    let hibernate_notify_enabled = ctx.store.get_hibernate_notify_enabled()?;
+    let (hibernate_task_registration, hibernate_task_command) =
+        ctx.integration.query_hibernate_resume_task();
     let (windows_app_identity_registered, windows_notifications_enabled) =
         ctx.integration.query_notification_integration();
     let last_notified_boot_id = ctx.store.get_last_notified_boot_id()?;
@@ -473,6 +476,12 @@ fn build_background_settings(ctx: &AppContext<'_>) -> Result<BackgroundSettings,
         startup_command,
         post_boot_notify_enabled,
         effective_post_boot_notify: startup_task_enabled && post_boot_notify_enabled,
+        hibernate_notify_enabled,
+        hibernate_task_registration,
+        hibernate_task_command,
+        effective_hibernate_notify: startup_task_enabled
+            && hibernate_notify_enabled
+            && hibernate_task_registration == StartupRegistrationState::Enabled,
         windows_app_identity_registered,
         windows_notifications_enabled,
         last_notified_boot_id,
@@ -497,15 +506,30 @@ fn run_background_cmd<W: Write>(
         BackgroundAction::Status => {}
         BackgroundAction::EnableStartup => {
             ctx.integration.set_startup_registration(&gui_exe, true)?;
+            if ctx.store.get_hibernate_notify_enabled().unwrap_or(false) {
+                let _ = ctx.integration.set_hibernate_resume_task(&gui_exe, true);
+            }
         }
         BackgroundAction::DisableStartup => {
             ctx.integration.set_startup_registration(&gui_exe, false)?;
+            let _ = ctx.integration.set_hibernate_resume_task(&gui_exe, false);
         }
         BackgroundAction::EnableNotify => {
             ctx.store.set_post_boot_notify_enabled(true)?;
         }
         BackgroundAction::DisableNotify => {
             ctx.store.set_post_boot_notify_enabled(false)?;
+        }
+        BackgroundAction::EnableHibernateNotify => {
+            ctx.store.set_hibernate_notify_enabled(true)?;
+            let (startup_reg, _) = ctx.integration.query_startup_registration();
+            if startup_reg == StartupRegistrationState::Enabled {
+                ctx.integration.set_hibernate_resume_task(&gui_exe, true)?;
+            }
+        }
+        BackgroundAction::DisableHibernateNotify => {
+            ctx.store.set_hibernate_notify_enabled(false)?;
+            ctx.integration.set_hibernate_resume_task(&gui_exe, false)?;
         }
         BackgroundAction::RepairIdentity => {
             let icon_path = default_notification_icon_path();
@@ -546,11 +570,15 @@ fn run_background_cmd<W: Write>(
     } else if is_zh {
         writeln!(
             out,
-            "开机后台检查：{:?} ({})\n开机时长简报通知：{}（实际生效：{}）\nWindows 应用身份注册：{}\nWindows 系统通知开关：{:?}\n启动命令：{}\n最近运行：{:?}",
+            "开机后台检查：{:?} ({})\n开机时长简报通知：{}（实际生效：{}）\n休眠恢复通知：{}（计划任务：{:?}，实际生效：{}）\n休眠恢复任务命令：{}\nWindows 应用身份注册：{}\nWindows 系统通知开关：{:?}\n启动命令：{}\n最近运行：{:?}",
             settings.startup_registration,
             if settings.startup_task_enabled { "已开启" } else { "已关闭" },
             if settings.post_boot_notify_enabled { "已开启" } else { "已关闭" },
             if settings.effective_post_boot_notify { "是" } else { "否" },
+            if settings.hibernate_notify_enabled { "已开启" } else { "已关闭" },
+            settings.hibernate_task_registration,
+            if settings.effective_hibernate_notify { "是" } else { "否" },
+            settings.hibernate_task_command.as_deref().unwrap_or("-"),
             if settings.windows_app_identity_registered { "已注册" } else { "未注册" },
             settings.windows_notifications_enabled,
             settings.startup_command.as_deref().unwrap_or("-"),
@@ -559,11 +587,15 @@ fn run_background_cmd<W: Write>(
     } else {
         writeln!(
             out,
-            "Startup check: {:?} ({})\nPost-boot briefing notification: {} (effective: {})\nWindows app identity registered: {}\nWindows notification setting: {:?}\nStartup command: {}\nLast run: {:?}",
+            "Startup check: {:?} ({})\nPost-boot briefing notification: {} (effective: {})\nHibernate resume notification: {} (scheduled task: {:?}, effective: {})\nHibernate task command: {}\nWindows app identity registered: {}\nWindows notification setting: {:?}\nStartup command: {}\nLast run: {:?}",
             settings.startup_registration,
             if settings.startup_task_enabled { "enabled" } else { "disabled" },
             if settings.post_boot_notify_enabled { "enabled" } else { "disabled" },
             if settings.effective_post_boot_notify { "yes" } else { "no" },
+            if settings.hibernate_notify_enabled { "enabled" } else { "disabled" },
+            settings.hibernate_task_registration,
+            if settings.effective_hibernate_notify { "yes" } else { "no" },
+            settings.hibernate_task_command.as_deref().unwrap_or("-"),
             if settings.windows_app_identity_registered { "yes" } else { "no" },
             settings.windows_notifications_enabled,
             settings.startup_command.as_deref().unwrap_or("-"),

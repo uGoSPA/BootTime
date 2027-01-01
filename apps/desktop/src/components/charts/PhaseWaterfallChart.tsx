@@ -10,6 +10,7 @@ interface PhaseWaterfallChartProps {
 
 const PHASE_COLORS: Record<string, string> = {
   firmware_ms: '#8e92a0',
+  hiber_read_ms: '#0ea5e9',
   kernel_init_ms: '#3a6fd6',
   driver_init_ms: '#6a52ec',
   devices_init_ms: 'var(--win-chart-main)',

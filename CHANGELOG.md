@@ -4,6 +4,34 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 3.7.0 - 2026-12-31
+
+### Added
+
+- **Fast Startup & Hibernate Resume recording (#14, #15)**: Reads `Diagnostics-Performance` Event 300 and
+  `Power-Troubleshooter` Event 1, correlates strictly with `Kernel-Boot` Event 27 (`BootType = 1` Fast
+  Startup, `BootType = 2` Hibernate Resume) and Event 30 firmware handoff while excluding ordinary sleep/wake
+  cycles, stores dedicated resume phase metrics (`hiber_read_ms`, `resume_devices_ms`, `bios_init_ms`,
+  `driver_init_ms`, `wake_duration_ms`), renders them in the desktop waterfall chart, and keeps Fast Startup
+  Shell-Core Run-key attribution intact.
+- **Optional Hibernate Resume briefing notifications (#14)**: Adds an opt-in **Hibernate Resume Briefing**
+  setting (GUI toggle + `boottime background enable-hibernate-notify` / `disable-hibernate-notify`) backed by
+  a non-elevated Windows Scheduled Task (`BootTime Hibernate Resume`, triggered by `Power-Troubleshooter`
+  Event 1 → `BootTime.exe --post-resume`), synchronized in lockstep with the parent Startup Task toggle and
+  cleaned up automatically on uninstall.
+
+### Fixed
+
+- **Fast Startup current-boot anchor & notifications (#15)**: Uses the latest `Kernel-Boot` Event 27 as the
+  effective current boot timestamp whenever it is newer than `Win32_OperatingSystem.LastBootUpTime`, so Fast
+  Startup cycles surface as pending and deliver post-boot Toast briefings instead of being skipped.
+
+### Removed
+
+- **Legacy PowerShell 7 v2 module**: Removed `src/BootTime/`, `tests/`, `build.ps1`, and
+  `PSScriptAnalyzerSettings.psd1`, along with obsolete PowerShell module editor settings and README notes.
+  v3 installers (`scripts/*.ps1`, `scripts/*.sh`) remain unchanged.
+
 ## 2.0.1 - 2026-12-21
 
 ### Changed

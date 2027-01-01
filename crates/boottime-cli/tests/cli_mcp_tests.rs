@@ -56,6 +56,7 @@ fn make_boot(
         firmware_ms,
         phases: BootPhaseBreakdown {
             firmware_ms,
+            hiber_read_ms: None,
             kernel_init_ms: Some(2_000),
             driver_init_ms: Some(4_000),
             devices_init_ms: Some(1_500),
@@ -690,10 +691,13 @@ fn cli_background_subcommand_manages_startup_notify_and_identity() {
         lang_override: Some(Lang::En),
     };
 
-    // Default status (fresh install: notify pref defaults to true, startup not yet registered)
+    // Default status (fresh install: notify pref defaults to true, hibernate notify defaults to false, startup not yet registered)
     let status_json = run_args(&["boottime", "background", "--json"], &ctx);
     let parsed: Value = serde_json::from_str(&status_json).expect("valid json");
     assert_eq!(parsed["post_boot_notify_enabled"], true);
+    assert_eq!(parsed["hibernate_notify_enabled"], false);
+    assert_eq!(parsed["hibernate_task_registration"], "not_registered");
+    assert_eq!(parsed["effective_hibernate_notify"], false);
     assert_eq!(parsed["startup_task_enabled"], false);
     assert_eq!(parsed["effective_post_boot_notify"], false);
 
@@ -705,6 +709,22 @@ fn cli_background_subcommand_manages_startup_notify_and_identity() {
     let parsed: Value = serde_json::from_str(&en_json).expect("valid json");
     assert_eq!(parsed["startup_task_enabled"], true);
     assert_eq!(parsed["effective_post_boot_notify"], true);
+    assert_eq!(parsed["effective_hibernate_notify"], false);
+
+    // Enable hibernate notify while parent is enabled -> registers scheduled task
+    let en_hib = run_args(
+        &[
+            "boottime",
+            "background",
+            "enable-hibernate-notify",
+            "--json",
+        ],
+        &ctx,
+    );
+    let parsed: Value = serde_json::from_str(&en_hib).expect("valid json");
+    assert_eq!(parsed["hibernate_notify_enabled"], true);
+    assert_eq!(parsed["hibernate_task_registration"], "enabled");
+    assert_eq!(parsed["effective_hibernate_notify"], true);
 
     // Disable notify (parent remains enabled)
     let dis_n = run_args(
@@ -716,7 +736,7 @@ fn cli_background_subcommand_manages_startup_notify_and_identity() {
     assert_eq!(parsed["post_boot_notify_enabled"], false);
     assert_eq!(parsed["effective_post_boot_notify"], false);
 
-    // Enable notify & disable startup -> child pref stays true, effective becomes false
+    // Enable notify & disable startup -> both child prefs stay true, scheduled task paused/removed
     run_args(&["boottime", "background", "enable-notify"], &ctx);
     let dis_s = run_args(
         &["boottime", "background", "disable-startup", "--json"],
@@ -726,6 +746,30 @@ fn cli_background_subcommand_manages_startup_notify_and_identity() {
     assert_eq!(parsed["startup_task_enabled"], false);
     assert_eq!(parsed["post_boot_notify_enabled"], true);
     assert_eq!(parsed["effective_post_boot_notify"], false);
+    assert_eq!(parsed["hibernate_notify_enabled"], true);
+    assert_eq!(parsed["hibernate_task_registration"], "not_registered");
+    assert_eq!(parsed["effective_hibernate_notify"], false);
+
+    // Re-enabling startup automatically restores the hibernate scheduled task; disabling removes it.
+    let re_s = run_args(
+        &["boottime", "background", "enable-startup", "--json"],
+        &ctx,
+    );
+    let parsed: Value = serde_json::from_str(&re_s).expect("valid json");
+    assert_eq!(parsed["effective_hibernate_notify"], true);
+    let dis_hib = run_args(
+        &[
+            "boottime",
+            "background",
+            "disable-hibernate-notify",
+            "--json",
+        ],
+        &ctx,
+    );
+    let parsed: Value = serde_json::from_str(&dis_hib).expect("valid json");
+    assert_eq!(parsed["hibernate_notify_enabled"], false);
+    assert_eq!(parsed["hibernate_task_registration"], "not_registered");
+    assert_eq!(parsed["effective_hibernate_notify"], false);
 
     // Repair identity & send test notification
     let rep = run_args(

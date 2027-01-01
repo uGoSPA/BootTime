@@ -39,6 +39,9 @@ pub fn build_background_settings(
     let (startup_registration, startup_command) = integration.query_startup_registration();
     let startup_task_enabled = startup_registration == StartupRegistrationState::Enabled;
     let post_boot_notify_enabled = store.get_post_boot_notify_enabled()?;
+    let hibernate_notify_enabled = store.get_hibernate_notify_enabled()?;
+    let (hibernate_task_registration, hibernate_task_command) =
+        integration.query_hibernate_resume_task();
     let (windows_app_identity_registered, windows_notifications_enabled) =
         integration.query_notification_integration();
     let last_notified_boot_id = store.get_last_notified_boot_id()?;
@@ -52,6 +55,12 @@ pub fn build_background_settings(
         startup_command,
         post_boot_notify_enabled,
         effective_post_boot_notify: startup_task_enabled && post_boot_notify_enabled,
+        hibernate_notify_enabled,
+        hibernate_task_registration,
+        hibernate_task_command,
+        effective_hibernate_notify: startup_task_enabled
+            && hibernate_notify_enabled
+            && hibernate_task_registration == StartupRegistrationState::Enabled,
         windows_app_identity_registered,
         windows_notifications_enabled,
         last_notified_boot_id,
@@ -63,15 +72,20 @@ pub fn build_background_settings(
 
 /// Returns `true` only when an interactive GUI launch should re-execute itself via UAC `runas`.
 ///
-/// Explicitly skips `--post-boot`, `--register-defaults`, `--unregister-app`, and the loop-guard
-/// flag `--no-auto-elevate` so logon startup tasks stay non-elevated and are never blocked by Windows.
+/// Explicitly skips `--post-boot`, `--post-resume`, `--register-defaults`, `--unregister-app`, and
+/// the loop-guard flag `--no-auto-elevate` so background check tasks stay non-elevated and are
+/// never blocked by Windows.
 pub fn should_auto_elevate(always_run_as_admin: bool, is_elevated: bool, args: &[String]) -> bool {
     always_run_as_admin
         && !is_elevated
         && !args.iter().any(|a| {
             matches!(
                 a.as_str(),
-                "--no-auto-elevate" | "--post-boot" | "--register-defaults" | "--unregister-app"
+                "--no-auto-elevate"
+                    | "--post-boot"
+                    | "--post-resume"
+                    | "--register-defaults"
+                    | "--unregister-app"
             )
         })
 }
@@ -92,6 +106,10 @@ pub fn run_register_defaults(
     } else if current_state == StartupRegistrationState::Enabled {
         // Refresh path in case install location changed while staying enabled.
         let _ = integration.set_startup_registration(exe_path, true);
+    }
+    // Optional Hibernate Resume scheduled task stays opt-in; only refresh its exe path if already enabled.
+    if integration.query_hibernate_resume_task().0 == StartupRegistrationState::Enabled {
+        let _ = integration.set_hibernate_resume_task(exe_path, true);
     }
     Ok(())
 }
@@ -129,6 +147,19 @@ impl Default for PostBootConfig {
             initial_delay: Duration::from_secs(15),
             poll_interval: Duration::from_secs(20),
             max_attempts: 9,
+            settle_duration: Duration::from_secs(3),
+        }
+    }
+}
+
+impl PostBootConfig {
+    /// Shorter polling profile for `--post-resume` because `Power-Troubleshooter` Event 1 has
+    /// already been written to the `System` log by the time Task Scheduler fires the trigger.
+    pub fn hibernate_resume() -> Self {
+        Self {
+            initial_delay: Duration::from_secs(2),
+            poll_interval: Duration::from_secs(3),
+            max_attempts: 5,
             settle_duration: Duration::from_secs(3),
         }
     }
@@ -220,6 +251,81 @@ pub fn run_post_boot_worker(
     Ok(true)
 }
 
+/// Silent `--post-resume` worker invoked by the optional Windows Scheduled Task when resuming from
+/// hibernation. Respects both the parent startup-check state and `hibernate_notify_enabled`, syncs
+/// telemetry, deduplicates by `last_notified_boot_id`, dispatches a single native Toast briefing,
+/// and exits immediately.
+pub fn run_post_resume_worker(
+    telemetry: &dyn BootTelemetryHost,
+    integration: &dyn AppIntegrationHost,
+    store: &HistoryStore,
+    exe_path: &str,
+    icon_png_path: &str,
+    config: PostBootConfig,
+) -> Result<bool, CommandError> {
+    let _ = store.set_last_post_boot_run_utc(Utc::now());
+    let _ = integration.ensure_windows_identity(exe_path, icon_png_path);
+
+    if !store.get_hibernate_notify_enabled()? {
+        return Ok(false);
+    }
+    if integration.query_startup_registration().0 != StartupRegistrationState::Enabled {
+        return Ok(false);
+    }
+
+    if !config.initial_delay.is_zero() {
+        std::thread::sleep(config.initial_delay);
+    }
+
+    let mut finalized_ready = false;
+    for attempt in 0..config.max_attempts.max(1) {
+        let probe = telemetry.read_boot_events(5);
+        if probe.status == ReadStatus::AccessDenied {
+            return Ok(false);
+        }
+
+        let (_, pending) = sync_telemetry_into_store(telemetry, store, 10)?;
+        if !pending && !store.list_boots(1)?.is_empty() {
+            finalized_ready = true;
+            break;
+        }
+        if attempt + 1 < config.max_attempts.max(1) && !config.poll_interval.is_zero() {
+            std::thread::sleep(config.poll_interval);
+        }
+    }
+
+    if !finalized_ready {
+        return Ok(false);
+    }
+
+    let boots = store.list_boots(10)?;
+    let Some(latest) = boots.first() else {
+        return Ok(false);
+    };
+
+    if store.get_last_notified_boot_id()?.as_deref() == Some(latest.boot_id.as_str()) {
+        return Ok(false);
+    }
+
+    let prev_same_type = boots
+        .iter()
+        .skip(1)
+        .find(|b| b.boot_type == latest.boot_type);
+    let top_slowdown = store.get_slowdowns(&latest.boot_id)?.into_iter().next();
+    let is_zh = prefer_zh_language(store);
+    let payload =
+        build_boot_notification_payload(latest, prev_same_type, top_slowdown.as_ref(), is_zh);
+
+    integration.send_boot_notification(&payload)?;
+    store.set_last_notified_boot_id(&latest.boot_id)?;
+
+    if !config.settle_duration.is_zero() {
+        std::thread::sleep(config.settle_duration);
+    }
+
+    Ok(true)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -242,6 +348,7 @@ mod tests {
             firmware_ms: Some(4_000),
             phases: BootPhaseBreakdown {
                 firmware_ms: Some(4_000),
+                hiber_read_ms: None,
                 kernel_init_ms: Some(1_000),
                 driver_init_ms: Some(2_000),
                 devices_init_ms: Some(800),
@@ -397,6 +504,11 @@ mod tests {
         assert!(!should_auto_elevate(
             true,
             false,
+            &["--post-resume".to_string()]
+        ));
+        assert!(!should_auto_elevate(
+            true,
+            false,
             &["--register-defaults".to_string()]
         ));
         assert!(!should_auto_elevate(
@@ -404,6 +516,85 @@ mod tests {
             false,
             &["--unregister-app".to_string()]
         ));
+    }
+
+    #[test]
+    fn post_resume_worker_notifies_hibernate_and_respects_parent_and_opt_in() {
+        let mut hib = sample_boot(14, 5_300);
+        hib.boot_type = BootType::Hibernate;
+        hib.phases.hiber_read_ms = Some(2_600);
+        hib.phases.main_path_ms = 5_300;
+        hib.phases.post_boot_ms = 0;
+
+        let host = InMemoryHost::new()
+            .with_startup_registration(
+                StartupRegistrationState::Enabled,
+                Some(r#""C:\Apps\BootTime.exe" --post-boot"#.to_string()),
+            )
+            .with_boot_events(BootEventRead::ok(vec![hib.clone()]))
+            .with_current_boot(CurrentBootInfo {
+                last_boot_utc: hib.boot_start_utc + chrono::Duration::seconds(2),
+                firmware_ms: Some(2_880),
+                current_user_sid: "S-1-5-21-1".to_string(),
+            });
+        let store = HistoryStore::open_in_memory().unwrap();
+        store.set_preferred_language("zh-CN").unwrap();
+
+        // Opt-in is false by default -> does not send.
+        assert!(!run_post_resume_worker(
+            &host,
+            &host,
+            &store,
+            r"C:\Apps\BootTime.exe",
+            r"C:\Apps\boottime.png",
+            fast_config(),
+        )
+        .unwrap());
+        assert!(host.sent_notifications().is_empty());
+
+        // Enable opt-in -> sends Hibernate resume Toast once, then deduplicates.
+        store.set_hibernate_notify_enabled(true).unwrap();
+        assert!(run_post_resume_worker(
+            &host,
+            &host,
+            &store,
+            r"C:\Apps\BootTime.exe",
+            r"C:\Apps\boottime.png",
+            fast_config(),
+        )
+        .unwrap());
+        assert_eq!(host.sent_notifications().len(), 1);
+        assert!(host.sent_notifications()[0].title.contains("休眠恢复完成"));
+        assert!(host.sent_notifications()[0]
+            .summary_line
+            .contains("休眠读取"));
+
+        // Second invocation deduplicates.
+        assert!(!run_post_resume_worker(
+            &host,
+            &host,
+            &store,
+            r"C:\Apps\BootTime.exe",
+            r"C:\Apps\boottime.png",
+            fast_config(),
+        )
+        .unwrap());
+        assert_eq!(host.sent_notifications().len(), 1);
+
+        // Parent disabled -> exits early even if opt-in is true.
+        let paused_host = InMemoryHost::new()
+            .with_startup_registration(StartupRegistrationState::Disabled, None)
+            .with_boot_events(BootEventRead::ok(vec![sample_boot(15, 4_800)]));
+        assert!(!run_post_resume_worker(
+            &paused_host,
+            &paused_host,
+            &store,
+            r"C:\Apps\BootTime.exe",
+            r"C:\Apps\boottime.png",
+            fast_config(),
+        )
+        .unwrap());
+        assert!(paused_host.sent_notifications().is_empty());
     }
 
     #[test]

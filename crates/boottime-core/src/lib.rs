@@ -47,7 +47,10 @@ pub use update::{
 };
 pub use xml::{
     apply_kernel_boot_types, parse_boot_event_100, parse_event_data, parse_event_xml,
-    parse_kernel_boot_type_event, parse_shell_core_event, parse_slowdown_event, EventSystemMeta,
-    KernelBootTypeEvent, ParsedEventXml, ParsedShellEvent,
-    KERNEL_BOOT_TYPE_CORRELATION_WINDOW_SECS,
+    parse_kernel_boot_firmware_event, parse_kernel_boot_type_event,
+    parse_power_troubleshooter_event, parse_shell_core_event, parse_slowdown_event,
+    parse_standby_resume_event_300, synthesize_resume_boot_records, EventSystemMeta,
+    KernelBootFirmwareEvent, KernelBootTypeEvent, ParsedEventXml, ParsedShellEvent,
+    PowerTroubleshooterEvent, StandbyResumeEvent300, KERNEL_BOOT_TYPE_CORRELATION_WINDOW_SECS,
+    RESUME_EVENT100_DEDUP_WINDOW_SECS,
 };

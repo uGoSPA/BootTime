@@ -28,6 +28,7 @@ fn sample_boot(boot_start: &str, recorded: &str, boot_type: BootType, main_ms: u
         firmware_ms: Some(4_200),
         phases: BootPhaseBreakdown {
             firmware_ms: Some(4_200),
+            hiber_read_ms: None,
             kernel_init_ms: Some(1_100),
             driver_init_ms: Some(900),
             devices_init_ms: Some(700),
@@ -784,4 +785,33 @@ fn hibernate_round_trips_and_upsert_preserves_resolved_boot_type() {
             .boot_type,
         BootType::Cold
     );
+}
+
+#[test]
+fn storage_round_trips_hiber_read_ms_and_hibernate_notify_pref() {
+    let store = HistoryStore::open_in_memory().unwrap();
+
+    // Hibernate notify defaults to false (opt-in).
+    assert!(!store.get_hibernate_notify_enabled().unwrap());
+    store.set_hibernate_notify_enabled(true).unwrap();
+    assert!(store.get_hibernate_notify_enabled().unwrap());
+    store.set_hibernate_notify_enabled(false).unwrap();
+    assert!(!store.get_hibernate_notify_enabled().unwrap());
+
+    let mut hib = sample_boot(
+        "2026-12-31T17:15:11.874Z",
+        "2026-12-31T17:15:14.195Z",
+        BootType::Hibernate,
+        5_270,
+    );
+    hib.phases.hiber_read_ms = Some(2_582);
+    hib.phases.kernel_init_ms = None;
+    hib.phases.post_boot_ms = 0;
+    hib.phases.total_ms = 5_270;
+    store.upsert_boot(&hib).unwrap();
+
+    let loaded = store.get_boot(&hib.boot_id).unwrap().unwrap();
+    assert_eq!(loaded.boot_type, BootType::Hibernate);
+    assert_eq!(loaded.phases.hiber_read_ms, Some(2_582));
+    assert_eq!(loaded.phases.kernel_init_ms, None);
 }

@@ -54,23 +54,63 @@ pub fn build_boot_notification_payload(
     let bt_label = boot_type_label(boot.boot_type, lang_is_zh);
     let firmware_ms = boot.firmware_ms.or(boot.phases.firmware_ms);
 
-    let title = if lang_is_zh {
-        format!("开机完成 · {total}")
-    } else {
-        format!("Boot complete · {total}")
+    let title = match (boot.boot_type, lang_is_zh) {
+        (BootType::FastStartup, true) => format!("快速启动完成 · {total}"),
+        (BootType::FastStartup, false) => format!("Fast startup complete · {total}"),
+        (BootType::Hibernate, true) => format!("休眠恢复完成 · {total}"),
+        (BootType::Hibernate, false) => format!("Hibernate resume complete · {total}"),
+        (_, true) => format!("开机完成 · {total}"),
+        (_, false) => format!("Boot complete · {total}"),
     };
 
-    let summary_line = match (firmware_ms, lang_is_zh) {
-        (Some(fw), true) => {
-            let fw_s = format_seconds(fw, true);
-            format!("{bt_label} · 固件 {fw_s} + 主路径 {main} + 桌面上线 {post}")
+    let summary_line = if let Some(hiber_ms) = boot.phases.hiber_read_ms {
+        if boot.phases.post_boot_ms == 0 {
+            let hiber_s = format_seconds(hiber_ms, lang_is_zh);
+            let wake_ms = boot.phases.main_path_ms.saturating_sub(hiber_ms);
+            let wake_s = format_seconds(wake_ms, lang_is_zh);
+            match (firmware_ms, lang_is_zh) {
+                (Some(fw), true) => {
+                    let fw_s = format_seconds(fw, true);
+                    format!("{bt_label} · 固件 {fw_s} + 休眠读取 {hiber_s} + 系统恢复 {wake_s}")
+                }
+                (Some(fw), false) => {
+                    let fw_s = format_seconds(fw, false);
+                    format!("{bt_label} · Firmware {fw_s} + Hiber read {hiber_s} + Resume {wake_s}")
+                }
+                (None, true) => {
+                    format!("{bt_label} · 休眠读取 {hiber_s} + 系统恢复 {wake_s}")
+                }
+                (None, false) => {
+                    format!("{bt_label} · Hiber read {hiber_s} + Resume {wake_s}")
+                }
+            }
+        } else {
+            match (firmware_ms, lang_is_zh) {
+                (Some(fw), true) => {
+                    let fw_s = format_seconds(fw, true);
+                    format!("{bt_label} · 固件 {fw_s} + 主路径 {main} + 桌面上线 {post}")
+                }
+                (Some(fw), false) => {
+                    let fw_s = format_seconds(fw, false);
+                    format!("{bt_label} · Firmware {fw_s} + Main path {main} + Post-boot {post}")
+                }
+                (None, true) => format!("{bt_label} · 主路径 {main} + 桌面上线 {post}"),
+                (None, false) => format!("{bt_label} · Main path {main} + Post-boot {post}"),
+            }
         }
-        (Some(fw), false) => {
-            let fw_s = format_seconds(fw, false);
-            format!("{bt_label} · Firmware {fw_s} + Main path {main} + Post-boot {post}")
+    } else {
+        match (firmware_ms, lang_is_zh) {
+            (Some(fw), true) => {
+                let fw_s = format_seconds(fw, true);
+                format!("{bt_label} · 固件 {fw_s} + 主路径 {main} + 桌面上线 {post}")
+            }
+            (Some(fw), false) => {
+                let fw_s = format_seconds(fw, false);
+                format!("{bt_label} · Firmware {fw_s} + Main path {main} + Post-boot {post}")
+            }
+            (None, true) => format!("{bt_label} · 主路径 {main} + 桌面上线 {post}"),
+            (None, false) => format!("{bt_label} · Main path {main} + Post-boot {post}"),
         }
-        (None, true) => format!("{bt_label} · 主路径 {main} + 桌面上线 {post}"),
-        (None, false) => format!("{bt_label} · Main path {main} + Post-boot {post}"),
     };
 
     let delta_part = previous_same_type.map(|prev| {

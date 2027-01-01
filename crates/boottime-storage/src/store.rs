@@ -528,6 +528,23 @@ impl HistoryStore {
         )
     }
 
+    /// Whether optional Hibernate Resume briefing notifications (via Windows Task Scheduler) are
+    /// enabled (opt-in; defaults to `false`).
+    pub fn get_hibernate_notify_enabled(&self) -> Result<bool, StorageError> {
+        Ok(match self.get_preference(PREF_HIBERNATE_NOTIFY_ENABLED)? {
+            Some(v) => matches!(v.trim().to_ascii_lowercase().as_str(), "true" | "1" | "yes"),
+            None => false,
+        })
+    }
+
+    /// Persists the optional Hibernate Resume briefing notification preference.
+    pub fn set_hibernate_notify_enabled(&self, enabled: bool) -> Result<(), StorageError> {
+        self.set_preference(
+            PREF_HIBERNATE_NOTIFY_ENABLED,
+            if enabled { "true" } else { "false" },
+        )
+    }
+
     /// Reads the user's preferred UI/notification language tag (e.g., `en-US` or `zh-CN`).
     pub fn get_preferred_language(&self) -> Result<Option<String>, StorageError> {
         self.get_preference(PREF_PREFERRED_LANGUAGE)
@@ -673,6 +690,7 @@ impl HistoryStore {
 }
 
 const PREF_POST_BOOT_NOTIFY_ENABLED: &str = "post_boot_notify_enabled";
+const PREF_HIBERNATE_NOTIFY_ENABLED: &str = "hibernate_notify_enabled";
 const PREF_PREFERRED_LANGUAGE: &str = "preferred_language";
 const PREF_LAST_NOTIFIED_BOOT_ID: &str = "last_notified_boot_id";
 const PREF_LAST_POST_BOOT_RUN_UTC: &str = "last_post_boot_run_utc";

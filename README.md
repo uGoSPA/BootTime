@@ -36,8 +36,8 @@ BootTime reads Windows' built-in event logs on demand, archives boot history int
 
 | Capability | BootTime v3 | Task Manager Startup / Generic Tools |
 | --- | --- | --- |
-| Full Event 100 phase waterfall | BIOS/UEFI POST + Kernel, Driver, Devices, Prefetch, SMSS, Winlogon, Explorer, Shell, Post-boot | Not available |
-| Cold Boot vs. Fast Startup | Detected and warned automatically before comparing boots | Not distinguished |
+| Full phase waterfall (Cold, Fast Startup &amp; Hibernate) | BIOS/UEFI POST + Event 100 cold boot phases + Event 300 / Power-Troubleshooter Fast Startup &amp; Hibernate Resume phases | Not available |
+| Cold Boot vs. Fast Startup vs. Hibernate | Detected from `Kernel-Boot` Event 27 and warned automatically before comparing mixed boot types | Not distinguished |
 | Startup inventory coverage | 5 high-signal default sources + expandable system tasks, services &amp; advanced autoruns | Partial (`Run` keys / folders only or noisy flat lists) |
 | Optimization verification | Automatic **Change Baseline** snapshots &amp; A/B phase delta comparison | Manual guesswork |
 | Background footprint | No resident daemon or tray — optional 1-shot post-boot check (toggleable in Settings) | Often requires background helpers |
@@ -55,7 +55,7 @@ BootTime reads Windows' built-in event logs on demand, archives boot history int
 <td width="50%" valign="top"><b>Desktop GUI + Native CLI</b><br>Dual binaries share one Rust core: <code>BootTime.exe</code> (Fluent WinUI 3 style, Light/Dark/System, <code>en-US</code>/<code>zh-CN</code>, <code>Ctrl+1</code>–<code>5</code>, built-in Updates &amp; What's New) and <code>boottime.exe</code> (clean pipes, edition-aware <code>update</code>, zero console flash).</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>Post-Boot Briefing &amp; Windows Settings Integration</b><br>Optional one-shot logon check (<code>BootTime.exe --post-boot</code>) sends a native Windows Toast summarizing boot duration, phase breakdown, delta vs. previous boot, and top delay (click opens the waterfall). Both the check and notification are toggleable with visible parent/child dependency, and BootTime registers its own AUMID &amp; icon so it appears cleanly in Windows <b>Apps &gt; Startup</b> and <b>System &gt; Notifications</b>.</td>
+<td width="50%" valign="top"><b>Post-Boot &amp; Hibernate Briefing + Windows Settings Integration</b><br>Optional one-shot logon check (<code>BootTime.exe --post-boot</code>) and opt-in Hibernate Resume Scheduled Task (<code>BootTime.exe --post-resume</code>) send native Windows Toasts summarizing duration, phase breakdown, delta vs. previous same-type boot, and top delay (click opens the waterfall). Every toggle shows its parent/child dependency, and BootTime registers its own AUMID &amp; icon for Windows <b>Apps &gt; Startup</b> and <b>System &gt; Notifications</b>.</td>
 <td width="50%" valign="top"><b>Read-Only AI Access (MCP) &amp; Clean Uninstall</b><br><code>boottime --mcp</code> serves 7 strictly read-only tools over stdio with automatic path/argument redaction and companion <a href="skills/boottime/SKILL.md">Agent Skill</a>. Uninstalling cleans up BootTime's own 5 HKCU entries and <b>never re-enables</b> startup items you disabled.</td>
 </tr>
 </table>
@@ -148,7 +148,7 @@ Global flags `--json`, `--lang en|zh`, and `--db <path>` apply to every command.
 | `boottime compare --before <id1> --after <id2>` | Phase delta and startup diff between two boots |
 | `boottime compare --baseline <id> --window 3` | Before/after window comparison around a Change Baseline |
 | `boottime history [--limit 20]` | List recorded Change Baselines |
-| `boottime background [status\|enable-startup\|disable-startup\|enable-notify\|disable-notify\|test-notify\|repair-identity]` | Inspect or configure post-boot startup check, briefing notification, and Windows identity |
+| `boottime background [status\|enable-startup\|disable-startup\|enable-notify\|disable-notify\|enable-hibernate-notify\|disable-hibernate-notify\|test-notify\|repair-identity]` | Inspect or configure post-boot startup check, logon/hibernate briefing notifications, and Windows identity |
 | `boottime update [--check] [--yes] [--version <tag>]` | Check or apply SHA-256-verified updates matching the installed edition (Full NSIS / Portable / CLI+MCP) |
 | `boottime ui` | Launch sibling `BootTime.exe` desktop GUI |
 | `boottime --mcp` | Start the standalone read-only stdio JSON-RPC 2.0 MCP server |
@@ -194,8 +194,6 @@ Pair `boottime --mcp` with [skills/boottime/SKILL.md](skills/boottime/SKILL.md) 
 | `packaging/nsis/installer-hooks.nsh` | NSIS process stop, `PATH`, ACL restore, and optional data purge hooks |
 | `scripts/` | Install/uninstall scripts (`install.{ps1,sh}`, `cli.{ps1,sh}`, `uninstall.{ps1,sh}`) |
 | [GLOSSARY.md](GLOSSARY.md) &amp; [docs/adr/](docs/adr/) | Domain terminology and Architecture Decision Records |
-
-The original PowerShell 7 module remains intact under `src/BootTime/`, `tests/`, and `build.ps1` as legacy reference while v3 is built on Rust and Tauri.
 
 ## 🔧 Build from Source
 

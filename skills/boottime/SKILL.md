@@ -27,8 +27,8 @@ Use BootTime's **read-only** stdio MCP server (`boottime --mcp`) to diagnose Win
 - Do not infer or extrapolate missing boot timings when telemetry is unavailable or out of range.
 
 ### 2. Check `boot_type` Before Comparing
-- Distinguish **Fast Startup** (`FastStartup`) from **Cold Boot** (`Cold`), and flag `Unknown` when absent.
-- Warn the user against apples-to-oranges comparisons between Fast Startup and Cold Boot—kernel and driver initialization times behave very differently across those modes. Use `list_boots` to pick matching boot types for baselines.
+- Distinguish **Cold Boot** (`Cold`), **Fast Startup** (`FastStartup`), and **Hibernate Resume** (`Hibernate`), and flag `Unknown` when absent.
+- Warn the user against apples-to-oranges comparisons across different boot types—kernel, driver, and hibernate-image resume times behave very differently across those modes. Use `list_boots` to pick matching boot types for baselines.
 
 ### 3. Separate Pre-Desktop Bottlenecks from Post-Desktop Startup Items
 - Combine `get_slowdown_ranking`, `list_startup_items`, and `get_boot_detail` to locate where time is actually spent:
