@@ -1,12 +1,14 @@
 //! BootTime CLI and standalone read-only stdio MCP server entry point.
 
 use std::io;
+use std::path::Path;
 use std::process::ExitCode;
 
+use boottime_app::{AppPaths, BootTimeApp};
 use boottime_cli::cli::Cli;
 use boottime_cli::i18n::Lang;
 use boottime_cli::render::color_enabled;
-use boottime_cli::{run_cli, run_mcp_stdio, AppContext};
+use boottime_cli::{resolve_gui_exe_for_cli, run_cli, run_mcp_stdio, AppContext};
 use boottime_core::privacy::PrivacyContext;
 use boottime_storage::{default_db_path, HistoryStore};
 use boottime_win::WindowsHost;
@@ -27,15 +29,32 @@ fn main() -> ExitCode {
         }
     };
 
-    let host = WindowsHost::new();
+    let current_exe = std::env::current_exe().ok();
+    let exe_dir = current_exe
+        .as_deref()
+        .and_then(|path| path.parent().map(Path::to_path_buf));
+    let exe_path = current_exe
+        .as_ref()
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "boottime.exe".to_string());
+
+    let app = BootTimeApp::new(
+        WindowsHost::new(),
+        store,
+        AppPaths {
+            db_path: db_path.to_string_lossy().into_owned(),
+            exe_path,
+            gui_exe_path: Some(resolve_gui_exe_for_cli()),
+            exe_dir,
+            icon_png_path: None,
+            embedded_icon_png: None,
+            app_version: env!("CARGO_PKG_VERSION").to_string(),
+        },
+    );
+
     let lang_override = cli.lang.map(Lang::from);
     let ctx = AppContext {
-        telemetry: &host,
-        startup: &host,
-        acl: &host,
-        integration: &host,
-        updater: &host,
-        store: &store,
+        app: &app,
         privacy: PrivacyContext::from_env(),
         use_color: !cli.mcp && color_enabled(),
         lang_override,

@@ -11,6 +11,7 @@ name = "boottime"
 path = "src/main.rs"
 
 [dependencies]
+boottime-app.workspace = true
 boottime-core.workspace = true
 boottime-storage.workspace = true
 boottime-win.workspace = true

@@ -1,11 +1,12 @@
-use std::collections::BTreeMap;
-
+use boottime_app::{
+    BootDetailData, BootOverviewData, DashboardSnapshot, ExportHistoryResult, ExportLogResult,
+    LoadProgress, McpConfig, ToggleStartupResult,
+};
 use boottime_core::{
     AclStatus, BootRecord, ChangeBaseline, CurrentBootInfo, SlowdownItem, SlowdownRankingEntry,
     StartupAttribution, StartupInventory, ToggleOutcome,
 };
 use boottime_storage::HistoryStats;
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 /// Summary payload returned by the `get_boot_overview` IPC command.
@@ -20,6 +21,21 @@ pub struct BootOverviewDto {
     pub db_path: String,
 }
 
+impl From<BootOverviewData> for BootOverviewDto {
+    fn from(data: BootOverviewData) -> Self {
+        let acl = data.acl_or_unknown();
+        Self {
+            current_boot: data.current_boot,
+            firmware_ms: data.firmware_ms,
+            pending_current_boot: data.pending_current_boot,
+            acl,
+            stats: data.stats,
+            latest_boot: data.latest_boot,
+            db_path: data.db_path,
+        }
+    }
+}
+
 /// Detailed payload returned by the `get_boot_detail` IPC command.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BootDetailDto {
@@ -28,11 +44,30 @@ pub struct BootDetailDto {
     pub attribution: Option<StartupAttribution>,
 }
 
+impl From<BootDetailData> for BootDetailDto {
+    fn from(data: BootDetailData) -> Self {
+        Self {
+            boot: data.boot,
+            slowdowns: data.slowdowns,
+            attribution: data.attribution,
+        }
+    }
+}
+
 /// Result payload returned by the `toggle_startup_item` IPC command.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ToggleResultDto {
     pub outcome: ToggleOutcome,
     pub baseline: ChangeBaseline,
+}
+
+impl From<ToggleStartupResult> for ToggleResultDto {
+    fn from(res: ToggleStartupResult) -> Self {
+        Self {
+            outcome: res.outcome,
+            baseline: res.baseline,
+        }
+    }
 }
 
 /// MCP client setup payload returned by the `get_mcp_config` IPC command.
@@ -45,15 +80,16 @@ pub struct McpConfigDto {
     pub tools: Vec<String>,
 }
 
-/// Pretty-JSON export envelope returned by the `export_history_json` IPC command.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct HistoryExportDto {
-    pub exported_at_utc: DateTime<Utc>,
-    pub stats: HistoryStats,
-    pub boots: Vec<BootRecord>,
-    pub slowdowns_by_boot: BTreeMap<String, Vec<SlowdownItem>>,
-    pub baselines: Vec<ChangeBaseline>,
-    pub latest_startup_snapshot: Option<StartupInventory>,
+impl From<McpConfig> for McpConfigDto {
+    fn from(cfg: McpConfig) -> Self {
+        Self {
+            command: cfg.command,
+            args: cfg.args,
+            json_config: cfg.json_config,
+            ai_prompt: cfg.ai_prompt,
+            tools: cfg.tools,
+        }
+    }
 }
 
 /// Combined dashboard snapshot returned by cache-first load and live parallel refresh.
@@ -68,11 +104,34 @@ pub struct DashboardSnapshotDto {
     pub inventory: Option<StartupInventory>,
 }
 
+impl From<DashboardSnapshot> for DashboardSnapshotDto {
+    fn from(snapshot: DashboardSnapshot) -> Self {
+        Self {
+            from_cache: snapshot.from_cache,
+            has_cached_data: snapshot.has_cached_data,
+            overview: snapshot.overview.into(),
+            boots: snapshot.boots,
+            ranking: snapshot.ranking,
+            baselines: snapshot.baselines,
+            inventory: snapshot.inventory,
+        }
+    }
+}
+
 /// Progress event emitted during first-run initialization and live dashboard refresh.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LoadProgressDto {
     pub stage: String,
     pub percent: u8,
+}
+
+impl From<LoadProgress> for LoadProgressDto {
+    fn from(p: LoadProgress) -> Self {
+        Self {
+            stage: p.stage,
+            percent: p.percent,
+        }
+    }
 }
 
 /// Result metadata returned by `export_history_to_file`.
@@ -84,6 +143,17 @@ pub struct ExportHistoryResultDto {
     pub boot_count: usize,
 }
 
+impl From<ExportHistoryResult> for ExportHistoryResultDto {
+    fn from(r: ExportHistoryResult) -> Self {
+        Self {
+            path: r.path,
+            file_name: r.file_name,
+            bytes: r.bytes,
+            boot_count: r.boot_count,
+        }
+    }
+}
+
 /// Result metadata returned by `export_logs_to_file`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExportLogResultDto {
@@ -91,4 +161,50 @@ pub struct ExportLogResultDto {
     pub file_name: String,
     pub bytes: usize,
     pub line_count: usize,
+}
+
+impl From<ExportLogResult> for ExportLogResultDto {
+    fn from(r: ExportLogResult) -> Self {
+        Self {
+            path: r.path,
+            file_name: r.file_name,
+            bytes: r.bytes,
+            line_count: r.line_count,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use boottime_core::{AclState, ReadStatus};
+
+    #[test]
+    fn overview_dto_preserves_wire_field_names_and_unknown_acl_fallback() {
+        let data = BootOverviewData {
+            current_boot: None,
+            firmware_ms: Some(3_400),
+            pending_current_boot: true,
+            boot_read_status: ReadStatus::Ok,
+            boot_read_error: None,
+            acl: None,
+            acl_error: Some("access check failed".to_string()),
+            stats: HistoryStats {
+                boot_count: 2,
+                snapshot_count: 0,
+                baseline_count: 0,
+                oldest_boot_utc: None,
+                newest_boot_utc: None,
+            },
+            latest_boot: None,
+            db_path: "history.db".to_string(),
+        };
+
+        let dto = BootOverviewDto::from(data);
+        assert_eq!(dto.acl.state, AclState::Unknown);
+        assert_eq!(dto.acl.message.as_deref(), Some("access check failed"));
+        assert!(dto.pending_current_boot);
+        assert_eq!(dto.firmware_ms, Some(3_400));
+        assert_eq!(dto.db_path, "history.db");
+    }
 }

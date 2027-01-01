@@ -1,3 +1,4 @@
+use boottime_app::AppError;
 use serde::{Serialize, Serializer};
 use thiserror::Error;
 
@@ -8,22 +9,10 @@ use thiserror::Error;
 #[derive(Debug, Error)]
 pub enum CommandError {
     #[error("{0}")]
-    Core(#[from] boottime_core::CoreError),
+    App(#[from] AppError),
 
     #[error("{0}")]
     Storage(#[from] boottime_storage::StorageError),
-
-    #[error("JSON serialization failed: {0}")]
-    Serialization(#[from] serde_json::Error),
-
-    #[error("not found: {0}")]
-    NotFound(String),
-
-    #[error("operation refused: {0}")]
-    Refused(String),
-
-    #[error("invalid arguments: {0}")]
-    Usage(String),
 
     #[error("{0}")]
     Internal(String),

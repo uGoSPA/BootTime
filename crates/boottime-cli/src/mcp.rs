@@ -1,5 +1,6 @@
 use std::io::{BufRead, Write};
 
+use boottime_app::{BootTimeHost, SyncPolicy};
 use boottime_core::privacy::{redact_command_args, sanitize_path, PrivacyContext};
 use boottime_core::{
     AclStatus, AttributionPart, BootComparison, StartupAttribution, StartupInventoryDiff,
@@ -9,23 +10,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::error::CliError;
-use crate::{
-    build_boot_detail, build_boot_overview, build_comparison, build_slowdown_ranking,
-    build_startup_list, AppContext,
-};
+use crate::{filter_startup_inventory, AppContext, BootDetail, BootOverview};
 
 pub const MCP_PROTOCOL_VERSION: &str = "2024-11-05";
 
 /// Exact list of the 7 strictly read-only MCP tools advertised by `boottime --mcp`.
-pub const READ_ONLY_TOOLS: &[&str] = &[
-    "get_boot_overview",
-    "list_boots",
-    "get_boot_detail",
-    "compare_boots",
-    "get_slowdown_ranking",
-    "list_startup_items",
-    "list_change_history",
-];
+pub use boottime_app::MCP_READ_ONLY_TOOLS as READ_ONLY_TOOLS;
 
 #[derive(Debug, Deserialize)]
 struct JsonRpcRequest {
@@ -78,10 +68,10 @@ impl JsonRpcResponse {
 /// Runs the line-delimited JSON-RPC 2.0 MCP server over generic buffered I/O streams.
 ///
 /// Writes strictly JSON-RPC messages to `writer` with zero banners or extra stdout noise.
-pub fn run_mcp_server<R: BufRead, W: Write>(
+pub fn run_mcp_server<H: BootTimeHost, R: BufRead, W: Write>(
     reader: R,
     writer: &mut W,
-    ctx: &AppContext<'_>,
+    ctx: &AppContext<'_, H>,
 ) -> Result<(), CliError> {
     for line_res in reader.lines() {
         let line = line_res?;
@@ -295,7 +285,11 @@ fn tool_definitions() -> Value {
     ])
 }
 
-fn handle_tool_call(id: Value, params: &Value, ctx: &AppContext<'_>) -> JsonRpcResponse {
+fn handle_tool_call<H: BootTimeHost>(
+    id: Value,
+    params: &Value,
+    ctx: &AppContext<'_, H>,
+) -> JsonRpcResponse {
     let Some(name) = params.get("name").and_then(Value::as_str) else {
         return JsonRpcResponse::err(id, -32602, "Invalid params: missing tool name");
     };
@@ -350,8 +344,8 @@ fn mcp_tool_error(id: Value, message: String) -> JsonRpcResponse {
     )
 }
 
-fn call_get_boot_overview(ctx: &AppContext<'_>) -> Result<Value, CliError> {
-    let mut overview = build_boot_overview(ctx)?;
+fn call_get_boot_overview<H: BootTimeHost>(ctx: &AppContext<'_, H>) -> Result<Value, CliError> {
+    let mut overview: BootOverview = ctx.app.get_boot_overview()?.into();
     if let Some(acl) = overview.acl_status.as_mut() {
         sanitize_acl_status(acl, &ctx.privacy);
     }
@@ -361,23 +355,31 @@ fn call_get_boot_overview(ctx: &AppContext<'_>) -> Result<Value, CliError> {
     Ok(serde_json::to_value(overview)?)
 }
 
-fn call_list_boots(args: &Value, ctx: &AppContext<'_>) -> Result<Value, CliError> {
+fn call_list_boots<H: BootTimeHost>(
+    args: &Value,
+    ctx: &AppContext<'_, H>,
+) -> Result<Value, CliError> {
     let limit = args
         .get("limit")
         .and_then(Value::as_u64)
         .unwrap_or(10)
         .clamp(1, 1000) as usize;
-    let sync_report = crate::sync::sync_host_to_store(ctx.telemetry, ctx.store, limit)?;
-    let boots = ctx.store.list_boots(limit)?;
+    let (sync_report, boots) = ctx.app.list_boots_with_sync(Some(limit))?;
     Ok(json!({
         "boot_read_status": sync_report.boot_read_status,
         "boots": boots,
     }))
 }
 
-fn call_get_boot_detail(args: &Value, ctx: &AppContext<'_>) -> Result<Value, CliError> {
+fn call_get_boot_detail<H: BootTimeHost>(
+    args: &Value,
+    ctx: &AppContext<'_, H>,
+) -> Result<Value, CliError> {
     let boot_id = args.get("boot_id").and_then(Value::as_str);
-    let mut detail = build_boot_detail(ctx, boot_id)?;
+    let mut detail: BootDetail = ctx
+        .app
+        .get_boot_detail(boot_id, SyncPolicy::SyncBeforeRead)?
+        .into();
     for s in &mut detail.slowdowns {
         s.name = sanitize_path(&s.name, &ctx.privacy);
         s.display_name = sanitize_text(&s.display_name, &ctx.privacy);
@@ -391,7 +393,10 @@ fn call_get_boot_detail(args: &Value, ctx: &AppContext<'_>) -> Result<Value, Cli
     Ok(serde_json::to_value(detail)?)
 }
 
-fn call_compare_boots(args: &Value, ctx: &AppContext<'_>) -> Result<Value, CliError> {
+fn call_compare_boots<H: BootTimeHost>(
+    args: &Value,
+    ctx: &AppContext<'_, H>,
+) -> Result<Value, CliError> {
     let before = args.get("before_boot_id").and_then(Value::as_str);
     let after = args.get("after_boot_id").and_then(Value::as_str);
     let baseline = args.get("baseline_id").and_then(Value::as_str);
@@ -399,12 +404,17 @@ fn call_compare_boots(args: &Value, ctx: &AppContext<'_>) -> Result<Value, CliEr
         .get("window")
         .and_then(Value::as_u64)
         .map(|w| w.clamp(1, 100) as usize);
-    let mut cmp = build_comparison(ctx, before, after, baseline, window)?;
+    let mut cmp =
+        ctx.app
+            .compare_boots(before, after, baseline, window, SyncPolicy::SyncBeforeRead)?;
     sanitize_comparison(&mut cmp, &ctx.privacy);
     Ok(serde_json::to_value(cmp)?)
 }
 
-fn call_get_slowdown_ranking(args: &Value, ctx: &AppContext<'_>) -> Result<Value, CliError> {
+fn call_get_slowdown_ranking<H: BootTimeHost>(
+    args: &Value,
+    ctx: &AppContext<'_, H>,
+) -> Result<Value, CliError> {
     let limit_boots = args
         .get("limit_boots")
         .and_then(Value::as_u64)
@@ -415,7 +425,7 @@ fn call_get_slowdown_ranking(args: &Value, ctx: &AppContext<'_>) -> Result<Value
         .and_then(Value::as_u64)
         .unwrap_or(15)
         .clamp(1, 200) as usize;
-    let mut ranking = build_slowdown_ranking(ctx, limit_boots, top)?;
+    let mut ranking = ctx.app.get_slowdown_ranking(Some(limit_boots), Some(top))?;
     for entry in &mut ranking {
         entry.display_name = sanitize_text(&entry.display_name, &ctx.privacy);
         entry.key = sanitize_text(&entry.key, &ctx.privacy);
@@ -426,15 +436,18 @@ fn call_get_slowdown_ranking(args: &Value, ctx: &AppContext<'_>) -> Result<Value
     }))
 }
 
-fn call_list_startup_items(args: &Value, ctx: &AppContext<'_>) -> Result<Value, CliError> {
+fn call_list_startup_items<H: BootTimeHost>(
+    args: &Value,
+    ctx: &AppContext<'_, H>,
+) -> Result<Value, CliError> {
     let include_advanced = args
         .get("include_advanced")
         .and_then(Value::as_bool)
         .unwrap_or(false);
     let source_filter = args.get("source_kind").and_then(Value::as_str);
     let state_filter = args.get("state").and_then(Value::as_str);
-    let (mut inventory, mut items) =
-        build_startup_list(ctx, include_advanced, source_filter, state_filter)?;
+    let mut inventory = ctx.app.list_startup_items(include_advanced)?;
+    let mut items = filter_startup_inventory(&inventory, source_filter, state_filter)?;
     for item in &mut items {
         sanitize_startup_item(item, &ctx.privacy);
     }
@@ -458,13 +471,16 @@ fn call_list_startup_items(args: &Value, ctx: &AppContext<'_>) -> Result<Value, 
     }))
 }
 
-fn call_list_change_history(args: &Value, ctx: &AppContext<'_>) -> Result<Value, CliError> {
+fn call_list_change_history<H: BootTimeHost>(
+    args: &Value,
+    ctx: &AppContext<'_, H>,
+) -> Result<Value, CliError> {
     let limit = args
         .get("limit")
         .and_then(Value::as_u64)
         .unwrap_or(20)
         .clamp(1, 1000) as usize;
-    let mut baselines = ctx.store.list_change_baselines(limit)?;
+    let mut baselines = ctx.app.list_change_history(Some(limit))?;
     for b in &mut baselines {
         b.startup_item_name = sanitize_text(&b.startup_item_name, &ctx.privacy);
         if let Some(note) = b.note.as_mut() {

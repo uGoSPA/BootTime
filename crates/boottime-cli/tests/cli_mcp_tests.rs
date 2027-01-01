@@ -1,5 +1,6 @@
 use std::io::Cursor;
 
+use boottime_app::BootTimeApp;
 use boottime_cli::cli::Cli;
 use boottime_cli::i18n::Lang;
 use boottime_cli::mcp::{run_mcp_server, READ_ONLY_TOOLS};
@@ -13,7 +14,6 @@ use boottime_core::{
     StartupItem, StartupScope, StartupSourceKind, StartupSourceResult, StartupState, StartupTier,
     StartupTrigger,
 };
-use boottime_storage::HistoryStore;
 use chrono::{DateTime, Duration, Utc};
 use clap::Parser;
 use serde_json::{json, Value};
@@ -289,7 +289,16 @@ fn build_fixture_host() -> (InMemoryHost, BootRecord, BootRecord) {
     (host, boot_old, boot_new)
 }
 
-fn run_args(args: &[&str], ctx: &AppContext<'_>) -> String {
+fn make_ctx(app: &BootTimeApp<InMemoryHost>) -> AppContext<'_, InMemoryHost> {
+    AppContext {
+        app,
+        privacy: privacy_ctx(),
+        use_color: false,
+        lang_override: Some(Lang::En),
+    }
+}
+
+fn run_args(args: &[&str], ctx: &AppContext<'_, InMemoryHost>) -> String {
     let cli = Cli::try_parse_from(args).expect("parse cli args");
     let mut out = Vec::new();
     run_cli(cli, ctx, &mut out).expect("run cli");
@@ -320,18 +329,8 @@ fn cjk_display_width_and_alignment() {
 #[test]
 fn cli_root_legacy_flags_verbose_json_and_zh() {
     let (host, _, _) = build_fixture_host();
-    let store = HistoryStore::open_in_memory().expect("in-memory store");
-    let ctx = AppContext {
-        telemetry: &host,
-        startup: &host,
-        acl: &host,
-        integration: &host,
-        updater: &host,
-        store: &store,
-        privacy: privacy_ctx(),
-        use_color: false,
-        lang_override: Some(Lang::En),
-    };
+    let app = BootTimeApp::in_memory(host).expect("in-memory app");
+    let ctx = make_ctx(&app);
 
     // -c 2 -a 5 -v (triggers too-few notice, BIOS time, pending note, verbose sections)
     let out = run_args(&["boottime", "-c", "2", "-a", "5", "-v"], &ctx);
@@ -365,18 +364,8 @@ fn cli_graceful_access_denied_degradation() {
     let host = InMemoryHost::new()
         .with_boot_events(BootEventRead::access_denied("UnauthorizedAccessException"))
         .with_inventory(make_inventory());
-    let store = HistoryStore::open_in_memory().expect("in-memory store");
-    let ctx = AppContext {
-        telemetry: &host,
-        startup: &host,
-        acl: &host,
-        integration: &host,
-        updater: &host,
-        store: &store,
-        privacy: privacy_ctx(),
-        use_color: false,
-        lang_override: Some(Lang::En),
-    };
+    let app = BootTimeApp::in_memory(host).expect("in-memory app");
+    let ctx = make_ctx(&app);
 
     let out = run_args(&["boottime"], &ctx);
     assert!(out.contains("boottime setup-acl"));
@@ -390,18 +379,8 @@ fn cli_graceful_access_denied_degradation() {
 #[test]
 fn cli_subcommands_phases_startup_toggle_compare_history_acl() {
     let (host, boot_old, boot_new) = build_fixture_host();
-    let store = HistoryStore::open_in_memory().expect("in-memory store");
-    let ctx = AppContext {
-        telemetry: &host,
-        startup: &host,
-        acl: &host,
-        integration: &host,
-        updater: &host,
-        store: &store,
-        privacy: privacy_ctx(),
-        use_color: false,
-        lang_override: Some(Lang::En),
-    };
+    let app = BootTimeApp::in_memory(host).expect("in-memory app");
+    let ctx = make_ctx(&app);
 
     // phases
     let phases_out = run_args(&["boottime", "phases", "--boot", &boot_new.boot_id], &ctx);
@@ -531,27 +510,18 @@ fn cli_subcommands_phases_startup_toggle_compare_history_acl() {
 #[test]
 fn mcp_stdio_protocol_all_seven_tools_privacy_and_readonly() {
     let (host, boot_old, boot_new) = build_fixture_host();
-    let store = HistoryStore::open_in_memory().expect("in-memory store");
-    let ctx = AppContext {
-        telemetry: &host,
-        startup: &host,
-        acl: &host,
-        integration: &host,
-        updater: &host,
-        store: &store,
-        privacy: privacy_ctx(),
-        use_color: false,
-        lang_override: Some(Lang::En),
-    };
+    let app = BootTimeApp::in_memory(host).expect("in-memory app");
+    let ctx = make_ctx(&app);
 
-    // Seed a change baseline via CLI toggle helper so compare_boots(baseline) and list_change_history have data.
-    let (_, _, baseline) = boottime_cli::toggle_startup_item(
-        &ctx,
-        "run:hkcu:discord",
-        false,
-        Some("disable discord".to_string()),
-    )
-    .expect("seed baseline");
+    // Seed a change baseline via BootTimeApp so compare_boots(baseline) and list_change_history have data.
+    let baseline = app
+        .toggle_startup_item(
+            "run:hkcu:discord",
+            false,
+            Some("disable discord".to_string()),
+        )
+        .expect("seed baseline")
+        .baseline;
 
     let requests = [
         json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2024-11-05", "capabilities": {}, "clientInfo": {"name": "test", "version": "1.0"}}}),
@@ -679,18 +649,8 @@ fn mcp_stdio_protocol_all_seven_tools_privacy_and_readonly() {
 #[test]
 fn cli_background_subcommand_manages_startup_notify_and_identity() {
     let (host, _, _) = build_fixture_host();
-    let store = HistoryStore::open_in_memory().expect("in-memory store");
-    let ctx = AppContext {
-        telemetry: &host,
-        startup: &host,
-        acl: &host,
-        integration: &host,
-        updater: &host,
-        store: &store,
-        privacy: privacy_ctx(),
-        use_color: false,
-        lang_override: Some(Lang::En),
-    };
+    let app = BootTimeApp::in_memory(host).expect("in-memory app");
+    let ctx = make_ctx(&app);
 
     // Default status (fresh install: notify pref defaults to true, hibernate notify defaults to false, startup not yet registered)
     let status_json = run_args(&["boottime", "background", "--json"], &ctx);
@@ -782,7 +742,7 @@ fn cli_background_subcommand_manages_startup_notify_and_identity() {
 
     let test_out = run_args(&["boottime", "background", "test-notify"], &ctx);
     assert!(test_out.contains("Sent test"));
-    assert_eq!(host.sent_notifications().len(), 1);
+    assert_eq!(app.host().sent_notifications().len(), 1);
 }
 
 #[test]
@@ -838,18 +798,8 @@ fn cli_update_subcommand_checks_and_applies_by_edition() {
 
     let (base_host, _, _) = build_fixture_host();
     let host = base_host.with_latest_release(release);
-    let store = HistoryStore::open_in_memory().expect("in-memory store");
-    let ctx = AppContext {
-        telemetry: &host,
-        startup: &host,
-        acl: &host,
-        integration: &host,
-        updater: &host,
-        store: &store,
-        privacy: privacy_ctx(),
-        use_color: false,
-        lang_override: Some(Lang::En),
-    };
+    let app = BootTimeApp::in_memory(host).expect("in-memory app");
+    let ctx = make_ctx(&app);
 
     // Human-readable --check shows only the selected language and omits Assets.
     let check_en = run_args(&["boottime", "update", "--check"], &ctx);
@@ -868,7 +818,7 @@ fn cli_update_subcommand_checks_and_applies_by_edition() {
     assert_eq!(parsed["update_available"], true);
     assert_eq!(parsed["edition"], "cli_only");
     assert!(parsed["asset_name"].as_str().unwrap().ends_with("-cli.zip"));
-    assert!(host.applied_updates().is_empty());
+    assert!(app.host().applied_updates().is_empty());
 
     // --edition full picks setup.exe
     let full_apply = run_args(
@@ -903,9 +853,9 @@ fn cli_update_subcommand_checks_and_applies_by_edition() {
         .unwrap()
         .ends_with("-portable.zip"));
 
-    assert_eq!(host.applied_updates().len(), 2);
+    assert_eq!(app.host().applied_updates().len(), 2);
     assert_eq!(
-        host.fetched_tags().last(),
+        app.host().fetched_tags().last(),
         Some(&Some("v9.9.0".to_string()))
     );
 
@@ -932,18 +882,8 @@ fn cli_phases_and_mcp_expose_supplementary_degradation_reason() {
     });
 
     let host = InMemoryHost::new().with_boot_events(BootEventRead::ok(vec![boot]));
-    let store = HistoryStore::open_in_memory().unwrap();
-    let ctx = AppContext {
-        telemetry: &host,
-        startup: &host,
-        acl: &host,
-        integration: &host,
-        updater: &host,
-        store: &store,
-        privacy: privacy_ctx(),
-        use_color: false,
-        lang_override: Some(Lang::En),
-    };
+    let app = BootTimeApp::in_memory(host).expect("in-memory app");
+    let ctx = make_ctx(&app);
 
     let en_phases = run_args(&["boottime", "--lang", "en", "phases"], &ctx);
     assert!(en_phases.contains("Degraded"));

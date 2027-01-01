@@ -5,25 +5,18 @@ pub mod error;
 pub mod i18n;
 pub mod mcp;
 pub mod render;
-pub mod sync;
 
 use std::io::{self, BufReader, Write};
 use std::process::Command as ProcessCommand;
 
+use boottime_app::{BootDetailData, BootOverviewData, BootTimeApp, BootTimeHost, SyncPolicy};
 use boottime_core::privacy::PrivacyContext;
 use boottime_core::{
-    build_boot_notification_payload, build_phase_waterfall, build_update_apply_request,
-    compare_baseline_window, compare_boots, correlate_startup_inventory,
-    detect_install_edition_from_paths, diff_startup_inventories, evaluate_update_check,
-    is_newer_version, rank_slowdowns, select_localized_release_notes, select_update_asset_name,
-    AclManager, AclStatus, AppIntegrationHost, BackgroundSettings, BootComparison, BootRecord,
-    BootTelemetryHost, ChangeBaseline, ControlCapability, CurrentBootInfo, InstallEdition,
-    PhaseWaterfallEntry, ReadStatus, SlowdownItem, SlowdownRankingEntry, StartupAttribution,
-    StartupInventory, StartupInventoryHost, StartupItem, StartupRegistrationState,
-    StartupSourceKind, StartupState, ToggleOutcome, UpdateArch, UpdateHost,
+    select_localized_release_notes, AclStatus, BootRecord, CurrentBootInfo, InstallEdition,
+    PhaseWaterfallEntry, ReadStatus, SlowdownItem, StartupAttribution, StartupInventory,
+    StartupItem, StartupSourceKind, StartupState,
 };
-use boottime_storage::{default_notification_icon_path, HistoryStats, HistoryStore};
-use chrono::{Duration, Utc};
+use boottime_storage::HistoryStats;
 use serde::{Deserialize, Serialize};
 
 use crate::cli::{
@@ -36,22 +29,16 @@ use crate::render::{
     render_acl_status, render_comparison, render_history, render_phases, render_root_summary,
     render_startup_inventory, render_toggle_result, SummaryRow, VerboseBootDetail,
 };
-use crate::sync::sync_host_to_store;
 
-/// Dependency-injected runtime context so CLI and MCP are 100% testable offline.
-pub struct AppContext<'a> {
-    pub telemetry: &'a dyn BootTelemetryHost,
-    pub startup: &'a dyn StartupInventoryHost,
-    pub acl: &'a dyn AclManager,
-    pub integration: &'a dyn AppIntegrationHost,
-    pub updater: &'a dyn UpdateHost,
-    pub store: &'a HistoryStore,
+/// Thin presentation context wrapping [`BootTimeApp`] for CLI and stdio MCP rendering.
+pub struct AppContext<'a, H: BootTimeHost> {
+    pub app: &'a BootTimeApp<H>,
     pub privacy: PrivacyContext,
     pub use_color: bool,
     pub lang_override: Option<Lang>,
 }
 
-/// Overview payload returned by `get_boot_overview`.
+/// Overview wire payload returned by CLI/MCP `get_boot_overview`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BootOverview {
     pub current_boot: Option<CurrentBootInfo>,
@@ -63,7 +50,21 @@ pub struct BootOverview {
     pub history_stats: HistoryStats,
 }
 
-/// Detailed single-boot payload returned by `get_boot_detail` and `phases`.
+impl From<BootOverviewData> for BootOverview {
+    fn from(data: BootOverviewData) -> Self {
+        Self {
+            current_boot: data.current_boot,
+            latest_boot: data.latest_boot,
+            current_boot_pending: data.pending_current_boot,
+            boot_read_status: data.boot_read_status,
+            boot_read_error: data.boot_read_error,
+            acl_status: data.acl,
+            history_stats: data.stats,
+        }
+    }
+}
+
+/// Detailed single-boot wire payload returned by CLI `phases --json` and MCP `get_boot_detail`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BootDetail {
     pub record: BootRecord,
@@ -72,8 +73,30 @@ pub struct BootDetail {
     pub attribution: Option<StartupAttribution>,
 }
 
+impl From<BootDetailData> for BootDetail {
+    fn from(data: BootDetailData) -> Self {
+        Self {
+            record: data.boot,
+            phases: data.phases,
+            slowdowns: data.slowdowns,
+            attribution: data.attribution,
+        }
+    }
+}
+
+/// Resolves the companion `BootTime.exe` path when invoked from `bin/boottime.exe`.
+pub fn resolve_gui_exe_for_cli() -> String {
+    if let Ok(current_exe) = std::env::current_exe() {
+        if let Some(gui_path) = boottime_core::resolve_gui_exe_from_cli_path(&current_exe) {
+            return gui_path.to_string_lossy().into_owned();
+        }
+        return current_exe.to_string_lossy().into_owned();
+    }
+    "BootTime.exe".to_string()
+}
+
 /// Launches the MCP server over real process `stdin` and `stdout` with zero banner noise.
-pub fn run_mcp_stdio(ctx: &AppContext<'_>) -> Result<(), CliError> {
+pub fn run_mcp_stdio<H: BootTimeHost>(ctx: &AppContext<'_, H>) -> Result<(), CliError> {
     let stdin = io::stdin();
     let stdout = io::stdout();
     let reader = BufReader::new(stdin.lock());
@@ -82,7 +105,11 @@ pub fn run_mcp_stdio(ctx: &AppContext<'_>) -> Result<(), CliError> {
 }
 
 /// Executes a parsed `Cli` invocation, writing output to `out`.
-pub fn run_cli<W: Write>(args: Cli, ctx: &AppContext<'_>, out: &mut W) -> Result<(), CliError> {
+pub fn run_cli<H: BootTimeHost, W: Write>(
+    args: Cli,
+    ctx: &AppContext<'_, H>,
+    out: &mut W,
+) -> Result<(), CliError> {
     if args.mcp {
         return Err(CliError::Usage(
             "`--mcp` must be invoked via stdio MCP runner".to_string(),
@@ -99,7 +126,10 @@ pub fn run_cli<W: Write>(args: Cli, ctx: &AppContext<'_>, out: &mut W) -> Result
     match args.command {
         None => run_root_mode(&args, ctx, text, out),
         Some(Command::Phases(phases_args)) => {
-            let detail = build_boot_detail(ctx, phases_args.boot.as_deref())?;
+            let detail: BootDetail = ctx
+                .app
+                .get_boot_detail(phases_args.boot.as_deref(), SyncPolicy::SyncBeforeRead)?
+                .into();
             if args.json {
                 write_json(out, &detail)?;
             } else {
@@ -119,7 +149,7 @@ pub fn run_cli<W: Write>(args: Cli, ctx: &AppContext<'_>, out: &mut W) -> Result
         }
         Some(Command::Compare(cmp_args)) => run_compare_cmd(&cmp_args, args.json, ctx, text, out),
         Some(Command::History(hist_args)) => {
-            let baselines = ctx.store.list_change_baselines(hist_args.limit)?;
+            let baselines = ctx.app.list_change_history(Some(hist_args.limit))?;
             if args.json {
                 write_json(out, &baselines)?;
             } else {
@@ -149,9 +179,9 @@ fn validate_range(name: &str, value: usize) -> Result<(), CliError> {
     Ok(())
 }
 
-fn run_root_mode<W: Write>(
+fn run_root_mode<H: BootTimeHost, W: Write>(
     args: &Cli,
-    ctx: &AppContext<'_>,
+    ctx: &AppContext<'_, H>,
     text: Text,
     out: &mut W,
 ) -> Result<(), CliError> {
@@ -165,8 +195,7 @@ fn run_root_mode<W: Write>(
     let show_rows = args.verbose || count_provided || args.average.is_none();
     let needed = count.max(args.average.unwrap_or(0));
 
-    let sync_report = sync_host_to_store(ctx.telemetry, ctx.store, needed)?;
-    let records = ctx.store.list_boots(needed)?;
+    let (sync_report, records) = ctx.app.list_boots_with_sync(Some(needed))?;
 
     if records.is_empty() {
         if args.json {
@@ -244,8 +273,7 @@ fn run_root_mode<W: Write>(
     let verbose_details: Vec<VerboseBootDetail> = if args.verbose {
         let mut details = Vec::new();
         for r in &shown_records {
-            let slowdowns = ctx.store.get_slowdowns(&r.boot_id)?;
-            let attribution = ctx.store.get_attribution(&r.boot_id)?;
+            let (slowdowns, attribution) = ctx.app.get_stored_boot_extras(&r.boot_id)?;
             details.push(VerboseBootDetail {
                 record: r.clone(),
                 attribution,
@@ -333,15 +361,39 @@ fn run_root_mode<W: Write>(
     Ok(())
 }
 
-fn run_startup_cmd<W: Write>(
+pub(crate) fn filter_startup_inventory(
+    inventory: &StartupInventory,
+    source_filter: Option<&str>,
+    state_filter: Option<&str>,
+) -> Result<Vec<StartupItem>, CliError> {
+    let parsed_source = match source_filter {
+        Some(raw) => Some(parse_source_kind(raw)?),
+        None => None,
+    };
+    let parsed_state = match state_filter {
+        Some(raw) => Some(parse_startup_state(raw)?),
+        None => None,
+    };
+
+    Ok(inventory
+        .items
+        .iter()
+        .filter(|i| parsed_source.is_none_or(|s| i.source_kind == s))
+        .filter(|i| parsed_state.is_none_or(|s| i.state == s))
+        .cloned()
+        .collect())
+}
+
+fn run_startup_cmd<H: BootTimeHost, W: Write>(
     args: &StartupArgs,
     as_json: bool,
-    ctx: &AppContext<'_>,
+    ctx: &AppContext<'_, H>,
     text: Text,
     out: &mut W,
 ) -> Result<(), CliError> {
-    let (inventory, items) =
-        build_startup_list(ctx, args.all, args.source.as_deref(), args.state.as_deref())?;
+    let inventory = ctx.app.list_startup_items(args.all)?;
+    let items =
+        filter_startup_inventory(&inventory, args.source.as_deref(), args.state.as_deref())?;
     if as_json {
         let payload = serde_json::json!({
             "scanned_at_utc": inventory.scanned_at_utc,
@@ -356,41 +408,45 @@ fn run_startup_cmd<W: Write>(
     Ok(())
 }
 
-fn run_toggle_cmd<W: Write>(
+fn run_toggle_cmd<H: BootTimeHost, W: Write>(
     args: &ToggleArgs,
     enabled: bool,
     as_json: bool,
-    ctx: &AppContext<'_>,
+    ctx: &AppContext<'_, H>,
     text: Text,
     out: &mut W,
 ) -> Result<(), CliError> {
-    let (item, outcome, baseline) = toggle_startup_item(ctx, &args.id, enabled, args.note.clone())?;
+    let res = ctx
+        .app
+        .toggle_startup_item(&args.id, enabled, args.note.clone())?;
     if as_json {
         let payload = serde_json::json!({
-            "item": item,
-            "outcome": outcome,
-            "baseline": baseline,
+            "item": res.item,
+            "outcome": res.outcome,
+            "baseline": res.baseline,
         });
         write_json(out, &payload)?;
     } else {
-        out.write_all(render_toggle_result(text, &item, &outcome, &baseline).as_bytes())?;
+        out.write_all(
+            render_toggle_result(text, &res.item, &res.outcome, &res.baseline).as_bytes(),
+        )?;
     }
     Ok(())
 }
 
-fn run_compare_cmd<W: Write>(
+fn run_compare_cmd<H: BootTimeHost, W: Write>(
     args: &CompareArgs,
     as_json: bool,
-    ctx: &AppContext<'_>,
+    ctx: &AppContext<'_, H>,
     text: Text,
     out: &mut W,
 ) -> Result<(), CliError> {
-    let cmp = build_comparison(
-        ctx,
+    let cmp = ctx.app.compare_boots(
         args.before.as_deref(),
         args.after.as_deref(),
         args.baseline.as_deref(),
         args.window,
+        SyncPolicy::SyncBeforeRead,
     )?;
     if as_json {
         write_json(out, &cmp)?;
@@ -400,10 +456,10 @@ fn run_compare_cmd<W: Write>(
     Ok(())
 }
 
-fn run_setup_acl_cmd<W: Write>(
+fn run_setup_acl_cmd<H: BootTimeHost, W: Write>(
     args: &SetupAclArgs,
     as_json: bool,
-    ctx: &AppContext<'_>,
+    ctx: &AppContext<'_, H>,
     text: Text,
     out: &mut W,
 ) -> Result<(), CliError> {
@@ -415,11 +471,11 @@ fn run_setup_acl_cmd<W: Write>(
         "grant"
     };
     let result = if args.status {
-        ctx.acl.check_acl_status()
+        ctx.app.get_acl_status()
     } else if args.restore {
-        ctx.acl.restore_acl_from_backup()
+        ctx.app.restore_acl()
     } else {
-        ctx.acl.grant_read_only_acl()
+        ctx.app.grant_acl()
     };
     match &result {
         Ok(st) => boottime_storage::append_log(
@@ -446,109 +502,28 @@ fn run_setup_acl_cmd<W: Write>(
     Ok(())
 }
 
-fn resolve_gui_exe_for_cli() -> String {
-    if let Ok(current_exe) = std::env::current_exe() {
-        if let Some(gui_path) = boottime_core::resolve_gui_exe_from_cli_path(&current_exe) {
-            return gui_path.to_string_lossy().into_owned();
-        }
-        return current_exe.to_string_lossy().into_owned();
-    }
-    "BootTime.exe".to_string()
-}
-
-fn build_background_settings(ctx: &AppContext<'_>) -> Result<BackgroundSettings, CliError> {
-    let (startup_registration, startup_command) = ctx.integration.query_startup_registration();
-    let startup_task_enabled = startup_registration == StartupRegistrationState::Enabled;
-    let post_boot_notify_enabled = ctx.store.get_post_boot_notify_enabled()?;
-    let hibernate_notify_enabled = ctx.store.get_hibernate_notify_enabled()?;
-    let (hibernate_task_registration, hibernate_task_command) =
-        ctx.integration.query_hibernate_resume_task();
-    let (windows_app_identity_registered, windows_notifications_enabled) =
-        ctx.integration.query_notification_integration();
-    let last_notified_boot_id = ctx.store.get_last_notified_boot_id()?;
-    let last_post_boot_run_utc = ctx.store.get_last_post_boot_run_utc()?;
-    let is_elevated = ctx.integration.is_process_elevated();
-    let always_run_as_admin = ctx.store.get_always_run_as_admin()?;
-
-    Ok(BackgroundSettings {
-        startup_task_enabled,
-        startup_registration,
-        startup_command,
-        post_boot_notify_enabled,
-        effective_post_boot_notify: startup_task_enabled && post_boot_notify_enabled,
-        hibernate_notify_enabled,
-        hibernate_task_registration,
-        hibernate_task_command,
-        effective_hibernate_notify: startup_task_enabled
-            && hibernate_notify_enabled
-            && hibernate_task_registration == StartupRegistrationState::Enabled,
-        windows_app_identity_registered,
-        windows_notifications_enabled,
-        last_notified_boot_id,
-        last_post_boot_run_utc,
-        is_elevated,
-        always_run_as_admin,
-    })
-}
-
-fn run_background_cmd<W: Write>(
+fn run_background_cmd<H: BootTimeHost, W: Write>(
     args: &BackgroundArgs,
     as_json: bool,
-    ctx: &AppContext<'_>,
+    ctx: &AppContext<'_, H>,
     lang: Lang,
     out: &mut W,
 ) -> Result<(), CliError> {
     let action = args.action.unwrap_or(BackgroundAction::Status);
-    let gui_exe = resolve_gui_exe_for_cli();
     let is_zh = matches!(lang, Lang::Zh);
 
-    match action {
-        BackgroundAction::Status => {}
-        BackgroundAction::EnableStartup => {
-            ctx.integration.set_startup_registration(&gui_exe, true)?;
-            if ctx.store.get_hibernate_notify_enabled().unwrap_or(false) {
-                let _ = ctx.integration.set_hibernate_resume_task(&gui_exe, true);
-            }
-        }
-        BackgroundAction::DisableStartup => {
-            ctx.integration.set_startup_registration(&gui_exe, false)?;
-            let _ = ctx.integration.set_hibernate_resume_task(&gui_exe, false);
-        }
-        BackgroundAction::EnableNotify => {
-            ctx.store.set_post_boot_notify_enabled(true)?;
-        }
-        BackgroundAction::DisableNotify => {
-            ctx.store.set_post_boot_notify_enabled(false)?;
-        }
-        BackgroundAction::EnableHibernateNotify => {
-            ctx.store.set_hibernate_notify_enabled(true)?;
-            let (startup_reg, _) = ctx.integration.query_startup_registration();
-            if startup_reg == StartupRegistrationState::Enabled {
-                ctx.integration.set_hibernate_resume_task(&gui_exe, true)?;
-            }
-        }
-        BackgroundAction::DisableHibernateNotify => {
-            ctx.store.set_hibernate_notify_enabled(false)?;
-            ctx.integration.set_hibernate_resume_task(&gui_exe, false)?;
-        }
-        BackgroundAction::RepairIdentity => {
-            let icon_path = default_notification_icon_path();
-            ctx.integration
-                .ensure_windows_identity(&gui_exe, &icon_path.to_string_lossy())?;
-        }
+    let settings = match action {
+        BackgroundAction::Status => ctx.app.get_background_settings()?,
+        BackgroundAction::EnableStartup => ctx.app.set_startup_task_enabled(true)?,
+        BackgroundAction::DisableStartup => ctx.app.set_startup_task_enabled(false)?,
+        BackgroundAction::EnableNotify => ctx.app.set_post_boot_notify_enabled(true)?,
+        BackgroundAction::DisableNotify => ctx.app.set_post_boot_notify_enabled(false)?,
+        BackgroundAction::EnableHibernateNotify => ctx.app.set_hibernate_notify_enabled(true)?,
+        BackgroundAction::DisableHibernateNotify => ctx.app.set_hibernate_notify_enabled(false)?,
+        BackgroundAction::RepairIdentity => ctx.app.repair_windows_identity()?,
         BackgroundAction::TestNotify => {
-            let _ = sync_host_to_store(ctx.telemetry, ctx.store, 10);
-            let boots = ctx.store.list_boots(10)?;
-            let latest = boots
-                .first()
-                .ok_or_else(|| CliError::NotFound("no boot records available".to_string()))?;
-            let prev = boots
-                .iter()
-                .skip(1)
-                .find(|b| b.boot_type == latest.boot_type);
-            let top_slow = ctx.store.get_slowdowns(&latest.boot_id)?.into_iter().next();
-            let payload = build_boot_notification_payload(latest, prev, top_slow.as_ref(), is_zh);
-            ctx.integration.send_boot_notification(&payload)?;
+            let lang_tag = if is_zh { "zh-CN" } else { "en-US" };
+            let payload = ctx.app.send_test_boot_notification(Some(lang_tag), false)?;
             if as_json {
                 write_json(out, &payload)?;
             } else if is_zh {
@@ -562,9 +537,8 @@ fn run_background_cmd<W: Write>(
             }
             return Ok(());
         }
-    }
+    };
 
-    let settings = build_background_settings(ctx)?;
     if as_json {
         write_json(out, &settings)?;
     } else if is_zh {
@@ -605,65 +579,33 @@ fn run_background_cmd<W: Write>(
     Ok(())
 }
 
-fn run_update_cmd<W: Write>(
+fn run_update_cmd<H: BootTimeHost, W: Write>(
     args: &UpdateArgs,
     as_json: bool,
-    ctx: &AppContext<'_>,
+    ctx: &AppContext<'_, H>,
     lang: Lang,
     out: &mut W,
 ) -> Result<(), CliError> {
     let is_zh = matches!(lang, Lang::Zh);
-    let current_exe =
-        std::env::current_exe().unwrap_or_else(|_| std::path::PathBuf::from("boottime.exe"));
-    let (detected_edition, detected_dir) = detect_install_edition_from_paths(&current_exe, false);
-    let edition = match args.edition {
-        UpdateEditionArg::Auto => detected_edition,
-        UpdateEditionArg::Full => InstallEdition::FullInstalled,
-        UpdateEditionArg::Portable => InstallEdition::FullPortable,
-        UpdateEditionArg::Cli => InstallEdition::CliOnly,
-    };
-    let target_dir = if matches!(args.edition, UpdateEditionArg::Auto) {
-        detected_dir
-    } else if matches!(
-        edition,
-        InstallEdition::FullInstalled | InstallEdition::FullPortable
-    ) {
-        boottime_core::resolve_gui_exe_from_cli_path(&current_exe)
-            .and_then(|p| p.parent().map(std::path::Path::to_path_buf))
-            .unwrap_or(detected_dir)
-    } else {
-        current_exe
-            .parent()
-            .filter(|p| !p.as_os_str().is_empty())
-            .map(std::path::Path::to_path_buf)
-            .unwrap_or(detected_dir)
+    let edition_override = match args.edition {
+        UpdateEditionArg::Auto => None,
+        UpdateEditionArg::Full => Some(InstallEdition::FullInstalled),
+        UpdateEditionArg::Portable => Some(InstallEdition::FullPortable),
+        UpdateEditionArg::Cli => Some(InstallEdition::CliOnly),
     };
 
-    let current_version = env!("CARGO_PKG_VERSION");
-    let arch = UpdateArch::current();
-    let release = ctx.updater.fetch_release(args.version.as_deref())?;
-    let checked_at = Utc::now();
-    let _ = ctx.store.set_last_update_check_utc(checked_at);
-
-    let skipped_version = ctx.store.get_skipped_update_version().ok().flatten();
-    let mut check = evaluate_update_check(
-        current_version,
-        edition,
-        arch,
-        Some(release.clone()),
-        skipped_version.as_deref(),
-        checked_at,
-    );
-    let target_version_requested = args.version.is_some();
-    let asset_name = select_update_asset_name(&release.version, edition, arch);
-    check.asset_name = Some(asset_name.clone());
-
-    let needs_apply = if target_version_requested {
-        true
-    } else {
-        is_newer_version(current_version, &release.version)
-    };
-
+    let check = ctx
+        .app
+        .check_for_updates(false, args.version.as_deref(), edition_override)?;
+    let release = check
+        .latest
+        .clone()
+        .ok_or_else(|| CliError::NotFound("no release metadata returned".to_string()))?;
+    let current_version = &check.current_version;
+    let edition = check.edition;
+    let arch = check.arch;
+    let asset_name = check.asset_name.clone().unwrap_or_default();
+    let needs_apply = args.version.is_some() || check.update_available;
     let localized_notes = select_localized_release_notes(&release.body, is_zh);
 
     if args.check || !needs_apply {
@@ -760,15 +702,9 @@ fn run_update_cmd<W: Write>(
         }
     }
 
-    let request = build_update_apply_request(
-        &release,
-        edition,
-        arch,
-        &target_dir,
-        std::process::id(),
-        false,
-    )?;
-    let apply_result = ctx.updater.apply_update(&request);
+    let apply_result =
+        ctx.app
+            .apply_update_with_progress(false, &release, edition_override, &mut |_| {});
     match &apply_result {
         Ok(ok_out) => boottime_storage::append_log(
             "info",
@@ -822,285 +758,6 @@ fn run_ui_cmd() -> Result<(), CliError> {
     })?;
     ProcessCommand::new(&gui_path).spawn()?;
     Ok(())
-}
-
-/// Builds the overview payload shared by MCP `get_boot_overview`.
-pub fn build_boot_overview(ctx: &AppContext<'_>) -> Result<BootOverview, CliError> {
-    let sync_report = sync_host_to_store(ctx.telemetry, ctx.store, 10)?;
-    let latest_boot = ctx.store.list_boots(1)?.into_iter().next();
-    let acl_status = ctx.acl.check_acl_status().ok();
-    let history_stats = ctx.store.stats()?;
-    Ok(BootOverview {
-        current_boot: sync_report.current_boot,
-        latest_boot,
-        current_boot_pending: sync_report.current_boot_pending,
-        boot_read_status: sync_report.boot_read_status,
-        boot_read_error: sync_report.boot_error,
-        acl_status,
-        history_stats,
-    })
-}
-
-/// Builds detailed boot info including phase waterfall, slowdowns, and attribution.
-pub fn build_boot_detail(
-    ctx: &AppContext<'_>,
-    boot_id: Option<&str>,
-) -> Result<BootDetail, CliError> {
-    let _ = sync_host_to_store(ctx.telemetry, ctx.store, 10)?;
-    let record = match boot_id {
-        Some(id) => ctx
-            .store
-            .get_boot(id)?
-            .ok_or_else(|| CliError::NotFound(format!("boot `{id}`")))?,
-        None => ctx
-            .store
-            .list_boots(1)?
-            .into_iter()
-            .next()
-            .ok_or_else(|| CliError::NotFound("no boot records available".to_string()))?,
-    };
-    let phases = build_phase_waterfall(&record);
-    let slowdowns = ctx.store.get_slowdowns(&record.boot_id)?;
-    let attribution = ctx.store.get_attribution(&record.boot_id)?;
-    Ok(BootDetail {
-        record,
-        phases,
-        slowdowns,
-        attribution,
-    })
-}
-
-/// Builds a filtered, telemetry-correlated startup inventory list.
-pub fn build_startup_list(
-    ctx: &AppContext<'_>,
-    include_advanced: bool,
-    source_filter: Option<&str>,
-    state_filter: Option<&str>,
-) -> Result<(StartupInventory, Vec<StartupItem>), CliError> {
-    // Gracefully sync telemetry so observed slowdown/launch delays can be correlated.
-    const STARTUP_CORRELATION_BOOTS: usize = 20;
-    let _ = sync_host_to_store(ctx.telemetry, ctx.store, STARTUP_CORRELATION_BOOTS);
-
-    let mut inventory = ctx.startup.scan_startup_sources(include_advanced)?;
-
-    // Correlate against recent boots (newest-first) so recurring slowdowns and Run-key launches
-    // remain visible even when the single latest boot had no slowdowns or was a Hibernate Resume.
-    let mut attributed_commands = Vec::new();
-    let mut slowdowns = Vec::new();
-    if let Ok(boots) = ctx.store.list_boots(STARTUP_CORRELATION_BOOTS) {
-        for boot in &boots {
-            slowdowns.extend(ctx.store.get_slowdowns(&boot.boot_id).unwrap_or_default());
-            if let Ok(Some(attr)) = ctx.store.get_attribution(&boot.boot_id) {
-                attributed_commands.extend(attr.pre_desktop.commands);
-                attributed_commands.extend(attr.post_desktop.commands);
-            }
-        }
-    }
-    correlate_startup_inventory(&mut inventory, &attributed_commands, &slowdowns);
-
-    let parsed_source = match source_filter {
-        Some(raw) => Some(parse_source_kind(raw)?),
-        None => None,
-    };
-    let parsed_state = match state_filter {
-        Some(raw) => Some(parse_startup_state(raw)?),
-        None => None,
-    };
-
-    let items: Vec<StartupItem> = inventory
-        .items
-        .iter()
-        .filter(|i| parsed_source.is_none_or(|s| i.source_kind == s))
-        .filter(|i| parsed_state.is_none_or(|s| i.state == s))
-        .cloned()
-        .collect();
-
-    Ok((inventory, items))
-}
-
-/// Safely validates capability, toggles a startup item, saves before/after snapshots, and records
-/// a `ChangeBaseline` in `HistoryStore`.
-pub fn toggle_startup_item(
-    ctx: &AppContext<'_>,
-    item_id: &str,
-    enabled: bool,
-    note: Option<String>,
-) -> Result<(StartupItem, ToggleOutcome, ChangeBaseline), CliError> {
-    let mut before_inventory = ctx.startup.scan_startup_sources(true)?;
-    let item = before_inventory
-        .items
-        .iter()
-        .find(|i| i.id == item_id)
-        .cloned()
-        .ok_or_else(|| CliError::NotFound(format!("startup item `{item_id}`")))?;
-
-    match item.control_capability {
-        ControlCapability::Toggleable | ControlCapability::ElevationRequired => {}
-        ControlCapability::ReadOnly
-        | ControlCapability::SystemProtected
-        | ControlCapability::PolicyManaged => {
-            return Err(CliError::Refused(format!(
-                "startup item `{}` ({}) cannot be modified ({:?})",
-                item.name, item.id, item.control_capability
-            )));
-        }
-    }
-
-    let mut before_ts = Utc::now();
-    if let Ok(Some(latest_snap)) = ctx.store.latest_startup_snapshot() {
-        if before_ts <= latest_snap.scanned_at_utc {
-            before_ts = latest_snap.scanned_at_utc + Duration::milliseconds(1);
-        }
-    }
-    if let Ok(baselines) = ctx.store.list_change_baselines(1) {
-        if let Some(latest_base) = baselines.first() {
-            if before_ts <= latest_base.changed_at_utc {
-                before_ts = latest_base.changed_at_utc + Duration::milliseconds(1);
-            }
-        }
-    }
-    before_inventory.scanned_at_utc = before_ts;
-    ctx.store.save_startup_snapshot(&before_inventory)?;
-
-    let outcome = ctx.startup.set_startup_item_enabled(item_id, enabled)?;
-
-    let changed_at_utc = before_ts + Duration::milliseconds(1);
-    let seq = {
-        use std::sync::atomic::{AtomicU64, Ordering};
-        static BASELINE_SEQ: AtomicU64 = AtomicU64::new(1);
-        BASELINE_SEQ.fetch_add(1, Ordering::Relaxed)
-    };
-    let baseline = ChangeBaseline {
-        id: format!("chg-{}-{seq}", changed_at_utc.format("%Y%m%dT%H%M%S%.9fZ")),
-        changed_at_utc,
-        startup_item_id: item.id.clone(),
-        startup_item_name: item.name.clone(),
-        source_kind: item.source_kind,
-        previous_state: outcome.previous_state,
-        new_state: outcome.new_state,
-        note,
-    };
-    ctx.store.record_change_baseline(&baseline)?;
-
-    if let Ok(mut after_inventory) = ctx.startup.scan_startup_sources(true) {
-        after_inventory.scanned_at_utc = changed_at_utc + Duration::milliseconds(1);
-        let _ = ctx.store.save_startup_snapshot(&after_inventory);
-    }
-
-    Ok((item, outcome, baseline))
-}
-
-/// Builds a 1-vs-1 or baseline-window `BootComparison`.
-pub fn build_comparison(
-    ctx: &AppContext<'_>,
-    before_boot_id: Option<&str>,
-    after_boot_id: Option<&str>,
-    baseline_id: Option<&str>,
-    window: Option<usize>,
-) -> Result<BootComparison, CliError> {
-    let _ = sync_host_to_store(ctx.telemetry, ctx.store, 100);
-
-    match (baseline_id, before_boot_id, after_boot_id) {
-        (Some(base_id), None, None) => {
-            let baseline = ctx
-                .store
-                .get_change_baseline(base_id)?
-                .ok_or_else(|| CliError::NotFound(format!("change baseline `{base_id}`")))?;
-            let all_boots = ctx.store.list_boots(1000)?;
-            let selected_boots = if let Some(w) = window {
-                // `list_boots` returns newest-first.
-                let mut before: Vec<BootRecord> = all_boots
-                    .iter()
-                    .filter(|b| b.boot_start_utc < baseline.changed_at_utc)
-                    .take(w)
-                    .cloned()
-                    .collect();
-                let mut after: Vec<BootRecord> = all_boots
-                    .iter()
-                    .filter(|b| b.boot_start_utc >= baseline.changed_at_utc)
-                    .rev()
-                    .take(w)
-                    .cloned()
-                    .collect();
-                before.append(&mut after);
-                before
-            } else {
-                all_boots
-            };
-
-            let startup_diff = match (
-                ctx.store.startup_snapshot_before(baseline.changed_at_utc)?,
-                ctx.store.startup_snapshot_after(baseline.changed_at_utc)?,
-            ) {
-                (Some(before_snap), Some(after_snap)) => {
-                    Some(diff_startup_inventories(&before_snap, &after_snap))
-                }
-                _ => None,
-            };
-
-            Ok(compare_baseline_window(
-                &baseline,
-                &selected_boots,
-                startup_diff,
-            ))
-        }
-        (None, Some(before_id), Some(after_id)) => {
-            let before = ctx
-                .store
-                .get_boot(before_id)?
-                .ok_or_else(|| CliError::NotFound(format!("boot `{before_id}`")))?;
-            let after = ctx
-                .store
-                .get_boot(after_id)?
-                .ok_or_else(|| CliError::NotFound(format!("boot `{after_id}`")))?;
-            let startup_diff = match (
-                ctx.store.startup_snapshot_before(before.boot_start_utc)?,
-                ctx.store.startup_snapshot_after(after.boot_start_utc)?,
-            ) {
-                (Some(b), Some(a)) => Some(diff_startup_inventories(&b, &a)),
-                _ => None,
-            };
-            Ok(compare_boots(
-                before.boot_id.clone(),
-                &[before],
-                after.boot_id.clone(),
-                &[after],
-                startup_diff,
-            ))
-        }
-        _ => Err(CliError::Usage(
-            "provide either `--before <id> --after <id>` or `--baseline <id>`".to_string(),
-        )),
-    }
-}
-
-/// Computes cross-boot slowdown rankings linked against the latest startup inventory.
-pub fn build_slowdown_ranking(
-    ctx: &AppContext<'_>,
-    limit_boots: usize,
-    top: usize,
-) -> Result<Vec<SlowdownRankingEntry>, CliError> {
-    let _ = sync_host_to_store(ctx.telemetry, ctx.store, limit_boots);
-    let boots = ctx.store.list_boots(limit_boots)?;
-    let mut all_slowdowns = Vec::new();
-    for boot in &boots {
-        all_slowdowns.extend(ctx.store.get_slowdowns(&boot.boot_id)?);
-    }
-
-    let startup_items = ctx
-        .startup
-        .scan_startup_sources(true)
-        .map(|inv| inv.items)
-        .or_else(|_| {
-            ctx.store
-                .latest_startup_snapshot()
-                .map(|opt| opt.map(|inv| inv.items).unwrap_or_default())
-        })
-        .unwrap_or_default();
-
-    let mut ranked = rank_slowdowns(&all_slowdowns, boots.len(), &startup_items);
-    ranked.truncate(top);
-    Ok(ranked)
 }
 
 fn parse_source_kind(raw: &str) -> Result<StartupSourceKind, CliError> {

@@ -4,6 +4,7 @@ members = [
     "crates/boottime-core",
     "crates/boottime-storage",
     "crates/boottime-win",
+    "crates/boottime-app",
     "crates/boottime-cli",
 ]
 
@@ -17,6 +18,7 @@ repository = "https://github.com/uGoSPA/BootTime"
 boottime-core = { path = "crates/boottime-core" }
 boottime-storage = { path = "crates/boottime-storage" }
 boottime-win = { path = "crates/boottime-win" }
+boottime-app = { path = "crates/boottime-app" }
 
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

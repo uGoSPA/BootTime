@@ -87,9 +87,23 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3b5a669bcc736fea33ebf6dd91582933f8a3a409fec6b08e0a36d401736a86a6"
 
 [[package]]
+name = "boottime-app"
+version = "3.8.0"
+dependencies = [
+ "boottime-core",
+ "boottime-storage",
+ "boottime-win",
+ "chrono",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "boottime-cli"
 version = "3.8.0"
 dependencies = [
+ "boottime-app",
  "boottime-core",
  "boottime-storage",
  "boottime-win",
