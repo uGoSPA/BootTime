@@ -199,6 +199,18 @@ Pair `boottime --mcp` with [skills/boottime/SKILL.md](skills/boottime/SKILL.md) 
 
 Requires Rust stable, Node.js 22+, and `pnpm` (plus Visual Studio C++ Build Tools &amp; WebView2 SDK for the Tauri desktop shell on Windows).
 
+Common developer workflows are wrapped in the root [Makefile](Makefile) (`make help` lists all targets):
+
+```sh
+make install-ui     # Install desktop frontend dependencies
+make dev-ui         # Start Vite dev server in Demo Mode
+make ci             # Run fmt-check, clippy, Rust & UI tests, typecheck, and UI build
+make build          # Build release CLI + standalone BootTime.exe
+make clean          # Clean Rust & UI build artifacts (keeps node_modules; use distclean to wipe all)
+```
+
+Or run commands directly:
+
 Rust workspace checks:
 
 ```sh

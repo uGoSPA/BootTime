@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { t, type Lang } from '../../i18n';
 import type { BootRecord, ChangeBaseline } from '../../types/boottime';
 import { formatDateTime, formatDayLabel, formatDuration, formatSeconds } from '../../utils/format';
+import { computeTrendAxisTicks } from '../../utils/chartTicks';
 import { bootTypeLabel } from '../ui/Badges';
 
 interface BootTrendChartProps {
@@ -30,14 +31,6 @@ export function BootTrendChart({
     [boots],
   );
 
-  if (ordered.length === 0) {
-    return (
-      <div className="flex h-56 items-center justify-center rounded-md border border-dashed border-[var(--win-stroke-strong)] text-[13px] text-[var(--win-ink-2)]">
-        {t(lang, 'trendNoData')}
-      </div>
-    );
-  }
-
   const width = 760;
   const height = 270;
   const padLeft = 48;
@@ -47,17 +40,15 @@ export function BootTrendChart({
   const plotW = width - padLeft - padRight;
   const plotH = height - padTop - padBottom;
 
-  const maxTotal = Math.max(
-    10_000,
-    ...ordered.map((b) => b.phases.main_path_ms + b.phases.post_boot_ms),
-  );
-  const yMax = Math.ceil(maxTotal / 10_000) * 10_000;
-  const yTicks = [0, 0.25, 0.5, 0.75, 1].map((r) => Math.round(yMax * r));
+  const slotW = ordered.length > 0 ? plotW / ordered.length : plotW;
 
-  const slotW = plotW / ordered.length;
-  const barW = Math.min(34, Math.max(14, slotW * 0.56));
+  const axisPlan = useMemo(
+    () => computeTrendAxisTicks(ordered, plotW, padLeft),
+    [ordered, plotW, padLeft],
+  );
 
   const baselineMarkers = useMemo(() => {
+    if (ordered.length === 0) return [];
     const firstMs = new Date(ordered[0].boot_start_utc).getTime();
     const lastMs = new Date(ordered[ordered.length - 1].boot_start_utc).getTime();
     const markers: Array<{ baseline: ChangeBaseline; x: number }> = [];
@@ -78,6 +69,29 @@ export function BootTrendChart({
     }
     return markers;
   }, [baselines, ordered, plotW, slotW]);
+
+  if (ordered.length === 0) {
+    return (
+      <div className="flex h-56 items-center justify-center rounded-md border border-dashed border-[var(--win-stroke-strong)] text-[13px] text-[var(--win-ink-2)]">
+        {t(lang, 'trendNoData')}
+      </div>
+    );
+  }
+
+  const maxTotal = Math.max(
+    10_000,
+    ...ordered.map((b) => b.phases.main_path_ms + b.phases.post_boot_ms),
+  );
+  const yMax = Math.ceil(maxTotal / 10_000) * 10_000;
+  const yTicks = [0, 0.25, 0.5, 0.75, 1].map((r) => Math.round(yMax * r));
+
+  const barW =
+    slotW >= 25
+      ? Math.min(34, Math.max(14, slotW * 0.56))
+      : Math.max(2, Math.min(slotW - 1.5, slotW * 0.68));
+  const barRx = barW >= 6 ? 2 : 1;
+  const dotR = slotW >= 12 ? 3 : slotW >= 7 ? 2.2 : 1.5;
+  const showBootTypeDots = slotW >= 3.5;
 
   const hoveredBoot = hoveredIdx !== null ? ordered[hoveredIdx] : null;
 
@@ -180,9 +194,9 @@ export function BootTrendChart({
             >
               {isHovered && (
                 <rect
-                  x={padLeft + idx * slotW + 2}
+                  x={padLeft + idx * slotW + (slotW >= 8 ? 2 : 0)}
                   y={padTop}
-                  width={Math.max(0, slotW - 4)}
+                  width={Math.max(2, slotW - (slotW >= 8 ? 4 : 0))}
                   height={plotH}
                   rx="4"
                   fill="var(--win-hover)"
@@ -195,7 +209,7 @@ export function BootTrendChart({
                 y={mainY}
                 width={barW}
                 height={Math.max(1, mainH)}
-                rx="2"
+                rx={barRx}
                 fill={isHovered ? 'var(--win-chart-main-hover)' : 'var(--win-chart-main)'}
               />
 
@@ -205,7 +219,7 @@ export function BootTrendChart({
                 y={postY}
                 width={barW}
                 height={Math.max(1, postH)}
-                rx="2"
+                rx={barRx}
                 fill={isHovered ? 'var(--win-chart-post-hover)' : 'var(--win-chart-post)'}
                 fillOpacity={isHovered ? '0.88' : '0.68'}
               />
@@ -215,25 +229,45 @@ export function BootTrendChart({
                 <circle
                   cx={cx}
                   cy={postY - 6}
-                  r="3"
+                  r={dotR}
                   fill="var(--win-chart-degraded)"
                 />
               )}
 
-              {/* X-axis Boot Type indicator dot + date label */}
-              <circle cx={cx} cy={padTop + plotH + 14} r="3" fill={typeColor} />
-              <text
-                x={cx}
-                y={padTop + plotH + 30}
-                textAnchor="middle"
-                fill="var(--win-ink-2)"
-                className="text-[10px] tabular-nums"
-              >
-                {formatDayLabel(boot.boot_start_utc)}
-              </text>
+              {/* X-axis Boot Type indicator dot */}
+              {showBootTypeDots && (
+                <circle cx={cx} cy={padTop + plotH + 14} r={dotR} fill={typeColor} />
+              )}
             </g>
           );
         })}
+
+        {/* Adaptive X-axis date ticks (prevents overlap when viewing All boots, #13) */}
+        <g data-axis-ticks data-tick-unit={axisPlan.unit}>
+          {axisPlan.ticks.map((tick) => (
+            <g key={`${axisPlan.unit}-${tick.index}`}>
+              {axisPlan.unit !== 'boot' && (
+                <line
+                  x1={tick.x}
+                  x2={tick.x}
+                  y1={padTop + plotH}
+                  y2={padTop + plotH + 5}
+                  stroke="var(--win-stroke-strong)"
+                  strokeWidth="1"
+                />
+              )}
+              <text
+                x={tick.x}
+                y={padTop + plotH + 30}
+                textAnchor={tick.anchor}
+                fill="var(--win-ink-2)"
+                className="text-[10px] tabular-nums"
+              >
+                {tick.label}
+              </text>
+            </g>
+          ))}
+        </g>
 
         {/* Vertical Change Baseline Markers */}
         {baselineMarkers.map(({ baseline, x }) => {

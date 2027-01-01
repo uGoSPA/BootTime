@@ -199,6 +199,18 @@ Windows 默认仅允许管理员读取 `Microsoft-Windows-Diagnostics-Performanc
 
 需要 Rust stable、Node.js 22+ 与 `pnpm`（Windows 下构建 Tauri 桌面端另需 Visual Studio C++ 构建工具与 WebView2 SDK）。
 
+常用开发、校验、构建与清理流程已整理到根目录 [Makefile](Makefile)（运行 `make help` 查看全部目标）：
+
+```sh
+make install-ui     # 安装桌面端前端依赖
+make dev-ui         # 以演示模式启动 Vite 前端开发服务
+make ci             # 一键运行格式检查、Clippy、Rust/前端测试、类型检查与前端打包
+make build          # 构建发布版 CLI 与独立桌面端 BootTime.exe
+make clean          # 清理 Rust 与前端构建产物（保留 node_modules；全清用 make distclean）
+```
+
+也可直接执行底层命令：
+
 Rust 工作区校验：
 
 ```sh

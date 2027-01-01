@@ -636,10 +636,10 @@ export function createMockClient(options?: MockClientOptions): BootTimeClient {
     const sample = [
       'BootTime Diagnostic Logs (Demo Mode)',
       `Exported: ${now.toISOString()}`,
-      'Version: v3.7.0',
+      'Version: v3.7.1',
       '',
-      `${now.toISOString()} [INFO] [app] launch v3.7.0 elevated=false`,
-      `${now.toISOString()} [INFO] [update.check] current=3.7.0 latest=3.8.0 available=true`,
+      `${now.toISOString()} [INFO] [app] launch v3.7.1 elevated=false`,
+      `${now.toISOString()} [INFO] [update.check] current=3.7.1 latest=3.8.0 available=true`,
     ].join('\n');
     const bytes = new TextEncoder().encode(sample).length;
     return {
@@ -807,7 +807,7 @@ export function createMockClient(options?: MockClientOptions): BootTimeClient {
       '- `BootTime_3.8.0_x64-setup.exe`',
       '- `SHA256SUMS.txt`',
       '',
-      '**Full Changelog**: https://github.com/uGoSPA/BootTime/compare/v3.7.0...v3.8.0',
+      '**Full Changelog**: https://github.com/uGoSPA/BootTime/compare/v3.7.1...v3.8.0',
     ].join('\n'),
     html_url: 'https://github.com/uGoSPA/BootTime/releases/tag/v3.8.0',
     published_at: '2026-12-31T15:00:00.000Z',
@@ -861,7 +861,7 @@ export function createMockClient(options?: MockClientOptions): BootTimeClient {
   };
 
   let updateState: UpdateSettings = {
-    current_version: '3.7.0',
+    current_version: '3.7.1',
     edition: 'full_installed',
     arch: 'x64',
     auto_check_updates: readStoredBool(AUTO_CHECK_KEY, true),

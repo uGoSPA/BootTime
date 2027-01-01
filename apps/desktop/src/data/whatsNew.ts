@@ -6,9 +6,25 @@ export interface WhatsNewRelease {
   highlights: Record<Lang, string[]>;
 }
 
-export const APP_VERSION = '3.7.0';
+export const APP_VERSION = '3.7.1';
 
 export const WHATS_NEW_RELEASES: WhatsNewRelease[] = [
+  {
+    version: '3.7.1',
+    date: '2027-01-01',
+    highlights: {
+      'en-US': [
+        '**Disabled default browser right-click menu (#12)**: Suppressed the WebView2 browser context menu across the desktop interface for a cleaner native feel, while preserving Cut/Copy/Paste inside editable text fields.',
+        '**Adaptive X-axis date ticks in Boot Trend Chart (#13)**: When viewing `All` boot records with many entries, the chart now automatically switches tick units (per-boot `MM/DD` → thinned daily/weekly `MM/DD` → monthly `YYYY/MM` → yearly `YYYY`), adds axis tick marks, and scales bar width & indicator dots so labels never overlap.',
+        '**Developer `Makefile`**: Added a cross-platform root `Makefile` (`make help`, `make ci`, `make build`, `make clean`, `make distclean`, and more) for streamlined local builds, verification, and artifact cleanup.',
+      ],
+      'zh-CN': [
+        '**禁用桌面端默认右键菜单（#12）**：拦截非编辑区域的 WebView2 浏览器默认右键菜单，提升原生桌面体验，同时保留文本输入框内的剪切/复制/粘贴菜单。',
+        '**修复开机趋势图 `All` 视图下日期刻度重叠（#13）**：记录较多时自动按时间跨度切换刻度单位（单次 `MM/DD` → 抽稀按日/按周 `MM/DD` → 按月 `YYYY/MM` → 按年 `YYYY`），补充坐标刻度线并自适应缩放柱宽与类型圆点，彻底告别日期挤压重叠。',
+        '**新增跨平台 `Makefile`**：在仓库根目录提供 `make help`、`make ci`、`make build`、`make clean`、`make distclean` 等快捷命令，简化本地开发、校验与构建物清理流程。',
+      ],
+    },
+  },
   {
     version: '3.7.0',
     date: '2026-12-31',

@@ -5,6 +5,7 @@ import { InitProgressView } from '../components/InitProgressView';
 import { Layout } from '../components/Layout';
 import { UpdateModal } from '../components/UpdateModal';
 import { BootTypeBadge, bootTypeLabel } from '../components/ui/Badges';
+import { BootTrendChart } from '../components/charts/BootTrendChart';
 import { PhaseWaterfallChart } from '../components/charts/PhaseWaterfallChart';
 import { buildPhaseWaterfall } from '../utils/format';
 import { selectLocalizedReleaseNotes } from '../data/whatsNew';
@@ -341,7 +342,7 @@ describe('SSR rendering of all 4 core pages', () => {
         onClearSkippedVersion={noop}
       />,
     );
-    expect(enHtml).toContain('3.7.0');
+    expect(enHtml).toContain('3.7.1');
     expect(enHtml).toContain('Software Updates');
     expect(enHtml).toContain('What&#x27;s New');
     expect(enHtml).toContain('Check for Updates');
@@ -366,7 +367,7 @@ describe('SSR rendering of all 4 core pages', () => {
     expect(zhHtml).toContain('开机对比预设');
     expect(zhHtml).not.toContain('Boot Comparison Presets');
     expect(zhHtml).not.toContain('## Assets');
-    expect(zhHtml).toContain('3.7.0');
+    expect(zhHtml).toContain('3.7.1');
     expect(zhHtml).toContain('MITNC-1.0');
     expect(zhHtml).toContain('Ctrl+5');
   });
@@ -409,7 +410,7 @@ describe('SSR rendering of all 4 core pages', () => {
     const enModal = renderToStaticMarkup(
       <UpdateModal
         open={true}
-        currentVersion="3.7.0"
+        currentVersion="3.7.1"
         edition={check.edition}
         assetName={check.asset_name}
         release={check.latest!}
@@ -433,7 +434,7 @@ describe('SSR rendering of all 4 core pages', () => {
     const zhModal = renderToStaticMarkup(
       <UpdateModal
         open={true}
-        currentVersion="3.7.0"
+        currentVersion="3.7.1"
         edition={check.edition}
         assetName={check.asset_name}
         release={check.latest!}
@@ -458,7 +459,7 @@ describe('SSR rendering of all 4 core pages', () => {
     const progressModal = renderToStaticMarkup(
       <UpdateModal
         open={true}
-        currentVersion="3.7.0"
+        currentVersion="3.7.1"
         edition={check.edition}
         assetName={check.asset_name}
         release={check.latest!}
@@ -567,7 +568,7 @@ describe('SSR rendering of all 4 core pages', () => {
     expect(idleHtml).toContain('text-[var(--win-ink-3)]');
     expect(idleHtml).toContain('opacity-85');
     expect(idleHtml).not.toContain('animate-spin');
-    expect(idleHtml).toContain('v3.7.0');
+    expect(idleHtml).toContain('v3.7.1');
     expect(idleHtml).not.toContain('>v3<');
   });
 
@@ -1051,5 +1052,52 @@ describe('SSR rendering of all 4 core pages', () => {
     );
     expect(pausedHtml).toContain('Hibernate resume notification');
     expect(pausedHtml).toContain('Paused (scheduled task removed)');
+  });
+
+  it('switches BootTrendChart X-axis tick unit to month for dense multi-month All history (#13)', () => {
+    const startMs = new Date('2026-08-01T12:00:00Z').getTime();
+    const manyBoots = Array.from({ length: 60 }, (_, idx) => {
+      const iso = new Date(startMs + idx * 60 * 3_600_000).toISOString();
+      return {
+        boot_id: `boot-dense-${idx}`,
+        boot_start_utc: iso,
+        recorded_at_utc: iso,
+        start_known: true,
+        boot_start_raw: null,
+        boot_type: 'cold' as const,
+        is_degraded: false,
+        firmware_ms: 2800,
+        phases: {
+          firmware_ms: 2800,
+          kernel_init_ms: 1500,
+          driver_init_ms: 2000,
+          devices_init_ms: 1200,
+          prefetch_init_ms: null,
+          smss_init_ms: 900,
+          winlogon_init_ms: 1500,
+          explorer_init_ms: 1800,
+          shell_startup_ms: 1100,
+          hiber_read_ms: null,
+          main_path_ms: 10000,
+          post_boot_ms: 4000,
+          total_ms: 14000,
+          user_logon_wait_ms: 500,
+        },
+        startup_apps_count: 4,
+      };
+    });
+
+    const html = renderToStaticMarkup(
+      <BootTrendChart
+        boots={manyBoots}
+        baselines={[]}
+        lang="zh-CN"
+        onSelectBaseline={noop}
+      />,
+    );
+
+    expect(html).toContain('data-tick-unit="month"');
+    expect(html).toContain('2026/09');
+    expect(html).toContain('2026/10');
   });
 });

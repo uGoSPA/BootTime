@@ -4,6 +4,22 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 3.7.1 - 2027-01-01
+
+### Added
+
+- **Cross-platform `Makefile`**: Added a root `Makefile` wrapping common development, verification,
+  release build, and artifact cleanup workflows (`make ci`, `make build`, `make clean`, `make distclean`).
+
+### Fixed
+
+- **Disabled default desktop context menu (#12)**: Suppressed the WebView2 default browser right-click
+  context menu across non-editable UI chrome while keeping standard edit menus inside text inputs and
+  textareas.
+- **Prevented Boot Trend Chart X-axis date label overlap (#13)**: Added adaptive X-axis tick planning
+  that switches from per-boot `MM/DD` labels to thinned daily, weekly, monthly (`YYYY/MM`), or yearly
+  (`YYYY`) ticks with guaranteed spacing and responsive bar/dot sizing when viewing `All` boot records.
+
 ## 3.7.0 - 2026-12-31
 
 ### Added

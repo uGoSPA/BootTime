@@ -34,6 +34,7 @@ import type {
   UpdateSettings,
 } from './types/boottime';
 import { applyAccent, getInitialAccent, type AccentPreference } from './utils/accent';
+import { handleAppContextMenu } from './utils/contextMenu';
 import { filterStartupInventory } from './utils/startupFilter';
 import { applyTheme, getInitialTheme, resolveDarkMode, type ThemePreference } from './utils/theme';
 
@@ -169,6 +170,13 @@ export function App() {
     window.addEventListener('focus', onFocus);
     return () => window.removeEventListener('focus', onFocus);
   }, [client]);
+
+  // Disable default browser/WebView2 right-click context menu outside editable inputs (#12)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    window.addEventListener('contextmenu', handleAppContextMenu);
+    return () => window.removeEventListener('contextmenu', handleAppContextMenu);
+  }, []);
 
   // Argus-style Ctrl+1..5 keyboard navigation
   useEffect(() => {
