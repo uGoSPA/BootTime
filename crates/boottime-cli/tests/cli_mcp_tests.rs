@@ -921,3 +921,131 @@ fn cli_phases_and_mcp_expose_supplementary_degradation_reason() {
         true
     );
 }
+
+#[test]
+fn cli_import_supports_dry_run_conflict_fail_closed_keep_and_overwrite() {
+    let (source_host, _old_boot, mut new_boot) = build_fixture_host();
+    let source_app = BootTimeApp::in_memory(source_host).expect("source app");
+    let _ = source_app
+        .list_boots(Some(10), boottime_app::SyncPolicy::SyncBeforeRead)
+        .expect("sync source");
+    let _ = source_app
+        .toggle_startup_item("run:hkcu:discord", false, Some("source note".to_string()))
+        .expect("seed baseline");
+    let archive_json = source_app
+        .export_history_json(boottime_app::SyncPolicy::CacheFirst)
+        .expect("export archive");
+
+    // Write archive to an isolated temp file
+    let temp_file = std::env::temp_dir().join(format!(
+        "boottime-cli-import-test-{}.json",
+        std::process::id()
+    ));
+    std::fs::write(&temp_file, &archive_json).expect("write temp archive");
+    let file_arg = temp_file.to_string_lossy().into_owned();
+
+    // 1. Fresh target DB: dry-run reports 2 new boots and 0 conflicts, then direct import succeeds
+    let empty_app = BootTimeApp::in_memory(InMemoryHost::new()).expect("empty target");
+    let empty_ctx = make_ctx(&empty_app);
+
+    let dry_json: Value = serde_json::from_str(&run_args(
+        &["boottime", "import", &file_arg, "--dry-run", "--json"],
+        &empty_ctx,
+    ))
+    .expect("dry-run json");
+    assert_eq!(dry_json["new_boots"], 2);
+    assert_eq!(
+        dry_json["conflicting_boot_ids"].as_array().unwrap().len(),
+        0
+    );
+    assert_eq!(
+        empty_app
+            .list_boots(Some(10), boottime_app::SyncPolicy::CacheFirst)
+            .unwrap()
+            .len(),
+        0
+    );
+
+    let imported_json: Value = serde_json::from_str(&run_args(
+        &["boottime", "import", &file_arg, "--json"],
+        &empty_ctx,
+    ))
+    .expect("clean import json");
+    assert_eq!(imported_json["report"]["boots_inserted"], 2);
+    assert_eq!(imported_json["report"]["baselines_inserted"], 1);
+    assert_eq!(
+        empty_app
+            .list_boots(Some(10), boottime_app::SyncPolicy::CacheFirst)
+            .unwrap()
+            .len(),
+        2
+    );
+
+    // 2. Target DB with a conflicting boot_id (different total_ms)
+    new_boot.phases.total_ms = 99_999;
+    let conflict_host =
+        InMemoryHost::new().with_boot_events(BootEventRead::ok(vec![new_boot.clone()]));
+    let conflict_app = BootTimeApp::in_memory(conflict_host).expect("conflict app");
+    let _ = conflict_app
+        .list_boots(Some(10), boottime_app::SyncPolicy::SyncBeforeRead)
+        .expect("seed local conflicting boot");
+    let conflict_ctx = make_ctx(&conflict_app);
+
+    // Without --on-conflict, CLI must fail closed with actionable guidance
+    let parsed_cli =
+        Cli::try_parse_from(["boottime", "--lang", "en", "import", &file_arg]).unwrap();
+    let mut err_buf = Vec::new();
+    let err = run_cli(parsed_cli, &conflict_ctx, &mut err_buf)
+        .expect_err("conflicting import without --on-conflict must fail closed");
+    assert!(err.to_string().contains("--on-conflict keep"));
+
+    // With --on-conflict keep: inserts non-conflicting boot, preserves local 99_999ms boot
+    let keep_out: Value = serde_json::from_str(&run_args(
+        &[
+            "boottime",
+            "import",
+            &file_arg,
+            "--on-conflict",
+            "keep",
+            "--json",
+        ],
+        &conflict_ctx,
+    ))
+    .expect("keep import json");
+    assert_eq!(keep_out["report"]["boots_inserted"], 1);
+    assert_eq!(keep_out["report"]["boots_skipped"], 1);
+    assert_eq!(keep_out["report"]["boots_overwritten"], 0);
+    let kept_boot = conflict_app
+        .get_boot_detail(
+            Some(&new_boot.boot_id),
+            boottime_app::SyncPolicy::CacheFirst,
+        )
+        .unwrap()
+        .boot;
+    assert_eq!(kept_boot.phases.total_ms, 99_999);
+
+    // With --on-conflict overwrite: replaces conflicting boot with archive value
+    let overwrite_out: Value = serde_json::from_str(&run_args(
+        &[
+            "boottime",
+            "import",
+            &file_arg,
+            "--on-conflict",
+            "overwrite",
+            "--json",
+        ],
+        &conflict_ctx,
+    ))
+    .expect("overwrite import json");
+    assert_eq!(overwrite_out["report"]["boots_overwritten"], 1);
+    let overwritten_boot = conflict_app
+        .get_boot_detail(
+            Some(&new_boot.boot_id),
+            boottime_app::SyncPolicy::CacheFirst,
+        )
+        .unwrap()
+        .boot;
+    assert_ne!(overwritten_boot.phases.total_ms, 99_999);
+
+    let _ = std::fs::remove_file(&temp_file);
+}

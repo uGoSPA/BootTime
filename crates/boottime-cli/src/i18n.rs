@@ -2,6 +2,7 @@ use boottime_core::{
     AclState, BackgroundSettings, BootDegradationInfo, BootType, ControlCapability, InstallEdition,
     Locale, SlowdownKind, StartupSourceKind, StartupState, UpdateApplyOutcome, UpdateCheckResult,
 };
+use boottime_storage::{ConflictPolicy, ImportPlan, ImportReport};
 
 /// Canonical CLI locale type, unified directly with [`boottime_core::Locale`].
 pub type Lang = Locale;
@@ -579,6 +580,93 @@ impl Text {
             Locale::EnUs => format!(
                 "SHA-256 verified ({}).\n{}",
                 outcome.sha256, outcome.message
+            ),
+        }
+    }
+
+    pub fn format_import_plan(self, plan: &ImportPlan) -> String {
+        match self.locale {
+            Locale::ZhCn => format!(
+                "历史存档预览（格式 v{}）\n  开机记录：新增 {}，冲突 {}，相同 {}\n  变更基线：新增 {}，冲突 {}，相同 {}\n  启动项快照：新增 {}，冲突 {}，相同 {}\n",
+                plan.archive_format_version,
+                plan.new_boots,
+                plan.conflicting_boot_ids.len(),
+                plan.identical_boots,
+                plan.new_baselines,
+                plan.conflicting_baseline_ids.len(),
+                plan.identical_baselines,
+                plan.new_snapshots,
+                plan.conflicting_snapshots.len(),
+                plan.identical_snapshots,
+            ),
+            Locale::EnUs => format!(
+                "History Archive Import Preview (format v{})\n  Boot Records:      {} new, {} conflicts, {} identical\n  Change Baselines:  {} new, {} conflicts, {} identical\n  Startup Snapshots: {} new, {} conflicts, {} identical\n",
+                plan.archive_format_version,
+                plan.new_boots,
+                plan.conflicting_boot_ids.len(),
+                plan.identical_boots,
+                plan.new_baselines,
+                plan.conflicting_baseline_ids.len(),
+                plan.identical_baselines,
+                plan.new_snapshots,
+                plan.conflicting_snapshots.len(),
+                plan.identical_snapshots,
+            ),
+        }
+    }
+
+    pub fn format_import_conflict_required(self, plan: &ImportPlan) -> String {
+        match self.locale {
+            Locale::ZhCn => format!(
+                "检测到 {} 处本地历史冲突（开机记录 {}、变更基线 {}、启动项快照 {}）。请指定 `--on-conflict keep`（保留本地）或 `--on-conflict overwrite`（导入覆盖本地），或附加 `--dry-run` 仅预览。",
+                plan.total_conflicts(),
+                plan.conflicting_boot_ids.len(),
+                plan.conflicting_baseline_ids.len(),
+                plan.conflicting_snapshots.len(),
+            ),
+            Locale::EnUs => format!(
+                "Found {} conflict(s) with local history ({} boot(s), {} baseline(s), {} snapshot(s)). Re-run with `--on-conflict keep` or `--on-conflict overwrite`, or pass `--dry-run` to inspect.",
+                plan.total_conflicts(),
+                plan.conflicting_boot_ids.len(),
+                plan.conflicting_baseline_ids.len(),
+                plan.conflicting_snapshots.len(),
+            ),
+        }
+    }
+
+    pub fn format_import_report(self, report: &ImportReport) -> String {
+        let policy_label = match (self.locale, report.policy) {
+            (Locale::ZhCn, ConflictPolicy::KeepLocal) => "保留本地",
+            (Locale::ZhCn, ConflictPolicy::OverwriteWithImported) => "导入覆盖本地",
+            (Locale::EnUs, ConflictPolicy::KeepLocal) => "keep local",
+            (Locale::EnUs, ConflictPolicy::OverwriteWithImported) => "overwrite local",
+        };
+        match self.locale {
+            Locale::ZhCn => format!(
+                "历史数据导入完成（冲突策略：{}）\n  开机记录：新增 {}，覆盖 {}，跳过 {}\n  变更基线：新增 {}，覆盖 {}，跳过 {}\n  启动项快照：新增 {}，覆盖 {}，跳过 {}\n",
+                policy_label,
+                report.boots_inserted,
+                report.boots_overwritten,
+                report.boots_skipped,
+                report.baselines_inserted,
+                report.baselines_overwritten,
+                report.baselines_skipped,
+                report.snapshots_inserted,
+                report.snapshots_overwritten,
+                report.snapshots_skipped,
+            ),
+            Locale::EnUs => format!(
+                "History Archive imported (conflict policy: {})\n  Boot Records:      {} inserted, {} overwritten, {} skipped\n  Change Baselines:  {} inserted, {} overwritten, {} skipped\n  Startup Snapshots: {} inserted, {} overwritten, {} skipped\n",
+                policy_label,
+                report.boots_inserted,
+                report.boots_overwritten,
+                report.boots_skipped,
+                report.baselines_inserted,
+                report.baselines_overwritten,
+                report.baselines_skipped,
+                report.snapshots_inserted,
+                report.snapshots_overwritten,
+                report.snapshots_skipped,
             ),
         }
     }

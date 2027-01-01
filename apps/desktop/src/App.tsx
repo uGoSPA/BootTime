@@ -1,5 +1,6 @@
 import { useCallback, useRef } from 'react';
 import { getBootTimeClient } from './api/client';
+import { HistoryImportModal } from './components/HistoryImportModal';
 import { InitProgressView } from './components/InitProgressView';
 import { Layout } from './components/Layout';
 import { UpdateModal } from './components/UpdateModal';
@@ -54,13 +55,23 @@ export function App() {
     activePage: shell.activePage,
     pushToast: shell.pushToast,
     onRefreshSystemAppearance: shell.refreshSystemAppearance,
+    onHistoryImported: dashboard.reloadCachedDashboard,
   });
+
+  const anyModalOpen = updates.updateModalOpen || bgExport.pendingImport !== null;
+  const anyModalBusy = updates.applyingUpdate || bgExport.importingHistory;
 
   shellBridgeRef.current = {
     onApplyWaterfallNav: waterfall.applyWaterfallNav,
-    updateModalOpen: updates.updateModalOpen,
-    applyingUpdate: updates.applyingUpdate,
-    onCloseUpdateModal: updates.closeUpdateModal,
+    updateModalOpen: anyModalOpen,
+    applyingUpdate: anyModalBusy,
+    onCloseUpdateModal: () => {
+      if (bgExport.pendingImport) {
+        bgExport.handleCancelHistoryImport();
+      } else {
+        updates.closeUpdateModal();
+      }
+    },
   };
 
   auxRefreshRef.current = async () => {
@@ -241,10 +252,14 @@ export function App() {
                 storage={{
                   exportingHistory: bgExport.exportingHistory,
                   exportingLogs: bgExport.exportingLogs,
+                  importingHistory: bgExport.importingHistory,
                   lastExport: bgExport.lastExport,
+                  lastImport: bgExport.lastImport,
                   onRevealExportedFile: (p) => void bgExport.handleRevealExportedFile(p),
                   onExportJson: () => void bgExport.handleExportJson(),
                   onExportLogs: () => void bgExport.handleExportLogs(),
+                  onImportHistoryFile: (fileName, rawJson, byteSize) =>
+                    void bgExport.handleImportHistoryFile(fileName, rawJson, byteSize),
                 }}
                 onCopyText={shell.handleCopyText}
                 onJumpToBaselineCompare={handleJumpToBaselineCompare}
@@ -272,6 +287,18 @@ export function App() {
             updates.closeUpdateModal();
             shell.handleNavigatePage('settings');
           }}
+        />
+      )}
+
+      {bgExport.pendingImport && (
+        <HistoryImportModal
+          open={true}
+          fileName={bgExport.pendingImport.fileName}
+          plan={bgExport.pendingImport.plan}
+          applying={bgExport.importingHistory}
+          lang={shell.lang}
+          onChoosePolicy={(policy) => void bgExport.handleConfirmHistoryImport(policy)}
+          onCancel={bgExport.handleCancelHistoryImport}
         />
       )}
 

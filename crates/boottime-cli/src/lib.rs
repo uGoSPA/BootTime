@@ -16,12 +16,12 @@ use boottime_core::{
     ReadStatus, SlowdownItem, StartupAttribution, StartupInventory, StartupItem, StartupSourceKind,
     StartupState,
 };
-use boottime_storage::HistoryStats;
+use boottime_storage::{ConflictPolicy, HistoryStats};
 use serde::{Deserialize, Serialize};
 
 use crate::cli::{
-    BackgroundAction, BackgroundArgs, Cli, Command, CompareArgs, SetupAclArgs, StartupArgs,
-    ToggleArgs, UpdateArgs, UpdateEditionArg,
+    BackgroundAction, BackgroundArgs, Cli, Command, CompareArgs, ConflictPolicyArg, ImportArgs,
+    SetupAclArgs, StartupArgs, ToggleArgs, UpdateArgs, UpdateEditionArg,
 };
 use crate::error::CliError;
 use crate::i18n::Text;
@@ -155,6 +155,9 @@ pub fn run_cli<H: BootTimeHost, W: Write>(
                 out.write_all(render_history(text, &baselines).as_bytes())?;
             }
             Ok(())
+        }
+        Some(Command::Import(import_args)) => {
+            run_import_cmd(&import_args, args.json, ctx, text, out)
         }
         Some(Command::SetupAcl(acl_args)) => {
             run_setup_acl_cmd(&acl_args, args.json, ctx, text, out)
@@ -633,6 +636,45 @@ fn run_update_cmd<H: BootTimeHost, W: Write>(
         write_json(out, &outcome)?;
     } else {
         writeln!(out, "{}", text.format_update_applied(edition, &outcome))?;
+    }
+    Ok(())
+}
+
+fn run_import_cmd<H: BootTimeHost, W: Write>(
+    args: &ImportArgs,
+    as_json: bool,
+    ctx: &AppContext<'_, H>,
+    text: Text,
+    out: &mut W,
+) -> Result<(), CliError> {
+    let plan = ctx.app.plan_history_import_file(&args.file)?;
+    if args.dry_run {
+        if as_json {
+            write_json(out, &plan)?;
+        } else {
+            out.write_all(text.format_import_plan(&plan).as_bytes())?;
+        }
+        return Ok(());
+    }
+
+    let policy = match args.on_conflict {
+        Some(ConflictPolicyArg::Keep) => ConflictPolicy::KeepLocal,
+        Some(ConflictPolicyArg::Overwrite) => ConflictPolicy::OverwriteWithImported,
+        None if plan.has_conflicts() => {
+            return Err(CliError::Usage(text.format_import_conflict_required(&plan)));
+        }
+        None => ConflictPolicy::KeepLocal,
+    };
+
+    let report = ctx.app.apply_history_import_file(&args.file, policy)?;
+    if as_json {
+        let payload = serde_json::json!({
+            "plan": plan,
+            "report": report,
+        });
+        write_json(out, &payload)?;
+    } else {
+        out.write_all(text.format_import_report(&report).as_bytes())?;
     }
     Ok(())
 }

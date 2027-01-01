@@ -14,7 +14,9 @@ use boottime_core::{
     BootRecord, ChangeBaseline, LaunchTarget, SlowdownRankingEntry, StartupInventory,
     BOOTTIME_AUMID,
 };
-use boottime_storage::{append_log, default_db_path, HistoryStore};
+use boottime_storage::{
+    append_log, default_db_path, ConflictPolicy, HistoryStore, ImportPlan, ImportReport,
+};
 use boottime_win::{set_current_process_aumid, WindowsHost};
 use tauri::State;
 
@@ -270,6 +272,54 @@ async fn reveal_exported_file(
     path: String,
 ) -> Result<(), CommandError> {
     run_blocking(&state, move |s| Ok(s.app.reveal_exported_file(&path)?)).await
+}
+
+#[tauri::command]
+async fn plan_history_import(
+    state: State<'_, Arc<AppState>>,
+    raw_json: String,
+) -> Result<ImportPlan, CommandError> {
+    run_blocking(&state, move |s| {
+        Ok(s.app.plan_history_import_json(&raw_json)?)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn apply_history_import(
+    state: State<'_, Arc<AppState>>,
+    raw_json: String,
+    policy: ConflictPolicy,
+) -> Result<ImportReport, CommandError> {
+    run_blocking(&state, move |s| {
+        match s.app.apply_history_import_json(&raw_json, policy) {
+            Ok(report) => {
+                append_log(
+                    "info",
+                    "import.history",
+                    &format!(
+                        "policy={:?} boots=+{}/~{}/={} baselines=+{}/~{}/={} snapshots=+{}/~{}/={}",
+                        report.policy,
+                        report.boots_inserted,
+                        report.boots_overwritten,
+                        report.boots_skipped,
+                        report.baselines_inserted,
+                        report.baselines_overwritten,
+                        report.baselines_skipped,
+                        report.snapshots_inserted,
+                        report.snapshots_overwritten,
+                        report.snapshots_skipped,
+                    ),
+                );
+                Ok(report)
+            }
+            Err(err) => {
+                append_log("error", "import.history", &format!("import failed: {err}"));
+                Err(err.into())
+            }
+        }
+    })
+    .await
 }
 
 #[tauri::command]
@@ -633,6 +683,8 @@ fn main() {
             export_history_to_file,
             export_logs_to_file,
             reveal_exported_file,
+            plan_history_import,
+            apply_history_import,
             get_background_settings,
             set_startup_task_enabled,
             set_post_boot_notify_enabled,

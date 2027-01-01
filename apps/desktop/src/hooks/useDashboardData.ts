@@ -122,6 +122,18 @@ export function useDashboardData({
     ]);
   }, [client]);
 
+  const reloadCachedDashboard = useCallback(async () => {
+    try {
+      const snap = await client.getCachedDashboard();
+      if (snap.has_cached_data) {
+        applyDashboardSnapshot(snap);
+        setRefreshNonce((n) => n + 1);
+      }
+    } catch (err) {
+      pushToast('error', err instanceof Error ? err.message : String(err));
+    }
+  }, [client, applyDashboardSnapshot, pushToast]);
+
   const refreshLive = useCallback(
     async (isManualRefresh = false, showInitProgress = false) => {
       try {
@@ -291,6 +303,7 @@ export function useDashboardData({
     togglingItemId,
     aclAction,
     refreshLive,
+    reloadCachedDashboard,
     handleIncludeAdvancedChange,
     handleToggleItem,
     handleGrantAcl,

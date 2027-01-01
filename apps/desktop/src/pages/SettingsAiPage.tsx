@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState, type ChangeEvent } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -17,8 +17,13 @@ import {
   ShieldCheck,
   ShieldOff,
   Sparkles,
+  Upload,
   Wrench,
 } from 'lucide-react';
+import {
+  MAX_HISTORY_IMPORT_BYTES,
+  type LastImportRecord,
+} from '../hooks/useBackgroundAndExport';
 import { SUPPORTED_LOCALES, t, type Lang } from '../i18n';
 import type {
   BackgroundSettings,
@@ -79,10 +84,13 @@ export interface SettingsAclSection {
 export interface SettingsStorageSection {
   exportingHistory?: boolean;
   exportingLogs?: boolean;
+  importingHistory?: boolean;
   lastExport?: Pick<ExportHistoryResultDto, 'path' | 'file_name' | 'bytes'> | null;
+  lastImport?: LastImportRecord | null;
   onRevealExportedFile?: (path: string) => void;
   onExportJson: () => void;
   onExportLogs?: () => void;
+  onImportHistoryFile?: (fileName: string, rawJson: string, byteSize?: number) => void;
 }
 
 export interface SettingsAiPageProps {
@@ -165,12 +173,28 @@ export function SettingsAiPage({
   const {
     exportingHistory = false,
     exportingLogs = false,
+    importingHistory = false,
     lastExport = null,
+    lastImport = null,
     onRevealExportedFile,
     onExportJson,
     onExportLogs,
+    onImportHistoryFile,
   } = storage;
   const [copiedField, setCopiedField] = useState<'prompt' | 'json' | null>(null);
+  const importFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleImportInputChange = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || !onImportHistoryFile) return;
+    if (file.size > MAX_HISTORY_IMPORT_BYTES) {
+      onImportHistoryFile(file.name, '', file.size);
+      return;
+    }
+    const rawJson = await file.text();
+    onImportHistoryFile(file.name, rawJson, file.size);
+  };
 
   const handleCopy = async (field: 'prompt' | 'json', text: string) => {
     await onCopyText(text);
@@ -793,6 +817,31 @@ export function SettingsAiPage({
             </div>
           </div>
           <div className="flex flex-wrap gap-2">
+            {onImportHistoryFile && (
+              <>
+                <input
+                  ref={importFileInputRef}
+                  type="file"
+                  accept=".json,application/json"
+                  onChange={(e) => void handleImportInputChange(e)}
+                  className="hidden"
+                  aria-label={t(lang, 'dbImportBtn')}
+                />
+                <button
+                  type="button"
+                  onClick={() => importFileInputRef.current?.click()}
+                  disabled={importingHistory}
+                  className="win-control inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium disabled:cursor-not-allowed disabled:opacity-55"
+                >
+                  {importingHistory ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--win-accent)]" />
+                  ) : (
+                    <Upload className="h-3.5 w-3.5" />
+                  )}
+                  {importingHistory ? t(lang, 'dbImporting') : t(lang, 'dbImportBtn')}
+                </button>
+              </>
+            )}
             {onExportLogs && (
               <button
                 type="button"
@@ -886,6 +935,40 @@ export function SettingsAiPage({
                 <Copy className="h-3 w-3" />
                 <span>{t(lang, 'dbCopyPathBtn')}</span>
               </button>
+            </div>
+          </div>
+        )}
+
+        {lastImport && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5 rounded-md border border-[var(--win-success-stroke)] bg-[var(--win-success-bg)] px-3.5 py-2.5 text-[12px]">
+            <div className="flex min-w-0 flex-1 items-start gap-2">
+              <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--win-success)]" />
+              <div className="min-w-0 flex-1">
+                <span className="font-semibold text-[var(--win-ink)]">
+                  {t(lang, 'dbImportLastLabel')}:{' '}
+                </span>
+                <code className="select-text break-all font-mono text-[11px] text-[var(--win-ink)]">
+                  {lastImport.fileName}
+                </code>
+                <span className="ml-2 font-mono text-[10.5px] tabular-nums text-[var(--win-ink-2)]">
+                  (
+                  {t(lang, 'dbImportLastSummary', {
+                    inserted:
+                      lastImport.report.boots_inserted +
+                      lastImport.report.baselines_inserted +
+                      lastImport.report.snapshots_inserted,
+                    overwritten:
+                      lastImport.report.boots_overwritten +
+                      lastImport.report.baselines_overwritten +
+                      lastImport.report.snapshots_overwritten,
+                    skipped:
+                      lastImport.report.boots_skipped +
+                      lastImport.report.baselines_skipped +
+                      lastImport.report.snapshots_skipped,
+                  })}
+                  )
+                </span>
+              </div>
             </div>
           </div>
         )}

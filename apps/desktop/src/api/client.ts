@@ -9,11 +9,14 @@ import type {
   ChangeBaseline,
   ClientActionOutcome,
   CompareBootsArgs,
+  ConflictPolicy,
   DashboardSnapshotDto,
   ExportHistoryResultDto,
   ExportLogResultDto,
   GetBootDetailArgs,
   GetSlowdownRankingArgs,
+  ImportPlanDto,
+  ImportReportDto,
   LaunchTarget,
   ListBootsArgs,
   ListChangeHistoryArgs,
@@ -103,6 +106,9 @@ function createTauriClient(): BootTimeClient {
       await call<void>('reveal_exported_file', { path });
       return { simulated: false };
     },
+    planHistoryImport: (rawJson: string) => call<ImportPlanDto>('plan_history_import', { rawJson }),
+    applyHistoryImport: (rawJson: string, policy: ConflictPolicy) =>
+      call<ImportReportDto>('apply_history_import', { rawJson, policy }),
     getBackgroundSettings: () => call<BackgroundSettings>('get_background_settings'),
     setStartupTaskEnabled: (enabled: boolean) =>
       call<BackgroundSettings>('set_startup_task_enabled', { enabled }),

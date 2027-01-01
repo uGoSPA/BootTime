@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { createMockClient } from '../api/mockClient';
+import { HistoryImportModal } from '../components/HistoryImportModal';
 import { DialogSurface } from '../components/ui/DialogSurface';
 import { reconcileWaterfallSelections } from '../hooks/useWaterfallCompare';
 
@@ -73,5 +74,54 @@ describe('reconcileWaterfallSelections & DialogSurface primitive', () => {
     expect(openHtml).toContain('win-motion-backdrop');
     expect(openHtml).toContain('win-motion-dialog');
     expect(openHtml).toContain('Conflict Resolution');
+  });
+
+  it('renders HistoryImportModal conflict summary and both resolution actions in en-US and zh-CN', () => {
+    const plan = {
+      archive_format_version: 1,
+      new_boots: 3,
+      identical_boots: 2,
+      conflicting_boot_ids: ['boot-2026-12-20', 'boot-2026-12-21'],
+      new_baselines: 1,
+      identical_baselines: 0,
+      conflicting_baseline_ids: ['bl-1'],
+      new_snapshots: 2,
+      identical_snapshots: 1,
+      conflicting_snapshots: [],
+    };
+
+    const enHtml = renderToStaticMarkup(
+      <HistoryImportModal
+        open={true}
+        fileName="backup-2026.json"
+        plan={plan}
+        applying={false}
+        lang="en-US"
+        onChoosePolicy={() => {}}
+        onCancel={() => {}}
+      />,
+    );
+    expect(enHtml).toContain('Resolve History Import Conflicts');
+    expect(enHtml).toContain('backup-2026.json');
+    expect(enHtml).toContain('Keep Local Data');
+    expect(enHtml).toContain('Overwrite Local');
+    expect(enHtml).toContain('boot-2026-12-20');
+    expect(enHtml).toContain('Archive v1');
+
+    const zhHtml = renderToStaticMarkup(
+      <HistoryImportModal
+        open={true}
+        fileName="backup-2026.json"
+        plan={{ ...plan, archive_format_version: 0 }}
+        applying={false}
+        lang="zh-CN"
+        onChoosePolicy={() => {}}
+        onCancel={() => {}}
+      />,
+    );
+    expect(zhHtml).toContain('处理历史数据导入冲突');
+    expect(zhHtml).toContain('保留本地数据');
+    expect(zhHtml).toContain('导入覆盖本地');
+    expect(zhHtml).toContain('旧版 v0 存档');
   });
 });

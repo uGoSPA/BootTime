@@ -475,6 +475,39 @@ export interface HistoryArchiveDto {
   latest_startup_snapshot: StartupInventory | null;
 }
 
+export type ConflictPolicy = 'keep_local' | 'overwrite_with_imported';
+
+export interface SnapshotConflictKey {
+  scanned_at_utc: string;
+  include_advanced: boolean;
+}
+
+export interface ImportPlanDto {
+  archive_format_version: number;
+  new_boots: number;
+  identical_boots: number;
+  conflicting_boot_ids: string[];
+  new_baselines: number;
+  identical_baselines: number;
+  conflicting_baseline_ids: string[];
+  new_snapshots: number;
+  identical_snapshots: number;
+  conflicting_snapshots: SnapshotConflictKey[];
+}
+
+export interface ImportReportDto {
+  policy: ConflictPolicy;
+  boots_inserted: number;
+  boots_overwritten: number;
+  boots_skipped: number;
+  baselines_inserted: number;
+  baselines_overwritten: number;
+  baselines_skipped: number;
+  snapshots_inserted: number;
+  snapshots_overwritten: number;
+  snapshots_skipped: number;
+}
+
 export interface ClientActionOutcome {
   simulated: boolean;
 }
@@ -507,6 +540,8 @@ export interface BootTimeClient {
   exportHistoryToFile(): Promise<ExportHistoryResultDto>;
   exportLogsToFile(): Promise<ExportLogResultDto>;
   revealExportedFile(path: string): Promise<ClientActionOutcome>;
+  planHistoryImport(rawJson: string): Promise<ImportPlanDto>;
+  applyHistoryImport(rawJson: string, policy: ConflictPolicy): Promise<ImportReportDto>;
   getBackgroundSettings(): Promise<BackgroundSettings>;
   setStartupTaskEnabled(enabled: boolean): Promise<BackgroundSettings>;
   setPostBootNotifyEnabled(enabled: boolean): Promise<BackgroundSettings>;

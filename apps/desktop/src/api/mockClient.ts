@@ -9,12 +9,15 @@ import type {
   ChangeBaseline,
   ClientActionOutcome,
   CompareBootsArgs,
+  ConflictPolicy,
   DashboardSnapshotDto,
   ExportHistoryResultDto,
   ExportLogResultDto,
   GetBootDetailArgs,
   GetSlowdownRankingArgs,
   HistoryArchiveDto,
+  ImportPlanDto,
+  ImportReportDto,
   LaunchTarget,
   ListBootsArgs,
   ListChangeHistoryArgs,
@@ -25,7 +28,10 @@ import type {
   PhaseWaterfallEntry,
   RelaunchOutcome,
   ReleaseInfo,
+  SlowdownItem,
   SlowdownRankingEntry,
+  SnapshotConflictKey,
+  StartupAttribution,
   StartupInventory,
   StartupInventoryDiff,
   StartupItem,
@@ -827,6 +833,259 @@ export function createMockClient(options?: MockClientOptions): BootTimeClient {
     return { simulated: true };
   };
 
+  const canonicalize = (value: unknown): string => {
+    if (value === null || typeof value !== 'object') {
+      return JSON.stringify(value);
+    }
+    if (Array.isArray(value)) {
+      return `[${value.map((item) => canonicalize(item)).join(',')}]`;
+    }
+    const obj = value as Record<string, unknown>;
+    const keys = Object.keys(obj)
+      .filter((k) => obj[k] !== undefined)
+      .sort();
+    return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalize(obj[k])}`).join(',')}}`;
+  };
+
+  const snapshotKeyString = (inv: StartupInventory): string =>
+    `${inv.scanned_at_utc}|${inv.include_advanced ? '1' : '0'}`;
+
+  interface ParsedArchive {
+    format_version: number;
+    boots: BootRecord[];
+    slowdowns_by_boot: Record<string, SlowdownItem[]>;
+    attributions_by_boot?: Record<string, StartupAttribution>;
+    baselines: ChangeBaseline[];
+    snapshots: StartupInventory[];
+  }
+
+  const parseAndValidateArchive = (rawJson: string): ParsedArchive => {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(rawJson);
+    } catch (err) {
+      throw new Error(`invalid JSON: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error('archive root must be a JSON object');
+    }
+    const rec = parsed as Partial<HistoryArchiveDto>;
+    const formatVersion = rec.format_version ?? 0;
+    if (!Number.isInteger(formatVersion) || formatVersion < 0 || formatVersion > 1) {
+      throw new Error(`unsupported archive format_version ${String(formatVersion)} (max supported: 1)`);
+    }
+    const archiveBoots = Array.isArray(rec.boots) ? rec.boots : [];
+    const bootIdSet = new Set<string>();
+    for (const boot of archiveBoots) {
+      if (!boot || typeof boot.boot_id !== 'string' || !boot.boot_id.trim()) {
+        throw new Error('boot record has empty boot_id');
+      }
+      if (bootIdSet.has(boot.boot_id)) {
+        throw new Error(`duplicate boot_id "${boot.boot_id}" in archive`);
+      }
+      bootIdSet.add(boot.boot_id);
+    }
+    const slowdownsByBoot =
+      rec.slowdowns_by_boot && typeof rec.slowdowns_by_boot === 'object'
+        ? rec.slowdowns_by_boot
+        : {};
+    for (const bootId of Object.keys(slowdownsByBoot)) {
+      if (!bootIdSet.has(bootId)) {
+        throw new Error(`orphan slowdown entry references missing boot_id "${bootId}"`);
+      }
+    }
+    const attributionsByBoot =
+      rec.attributions_by_boot && typeof rec.attributions_by_boot === 'object'
+        ? rec.attributions_by_boot
+        : undefined;
+    if (attributionsByBoot) {
+      for (const bootId of Object.keys(attributionsByBoot)) {
+        if (!bootIdSet.has(bootId)) {
+          throw new Error(`orphan attribution entry references missing boot_id "${bootId}"`);
+        }
+      }
+    }
+    const archiveBaselines = Array.isArray(rec.baselines) ? rec.baselines : [];
+    const baselineIdSet = new Set<string>();
+    for (const bl of archiveBaselines) {
+      if (!bl || typeof bl.id !== 'string' || !bl.id.trim()) {
+        throw new Error('change baseline has empty id');
+      }
+      if (baselineIdSet.has(bl.id)) {
+        throw new Error(`duplicate change baseline id "${bl.id}" in archive`);
+      }
+      baselineIdSet.add(bl.id);
+    }
+    const rawSnapshots: StartupInventory[] = [
+      ...(Array.isArray(rec.startup_snapshots) ? rec.startup_snapshots : []),
+      ...(rec.latest_startup_snapshot ? [rec.latest_startup_snapshot] : []),
+    ];
+    const snapshotMap = new Map<string, StartupInventory>();
+    for (const snap of rawSnapshots) {
+      const key = snapshotKeyString(snap);
+      const existing = snapshotMap.get(key);
+      if (existing && canonicalize(existing) !== canonicalize(snap)) {
+        throw new Error(
+          `conflicting duplicate startup snapshot at ${snap.scanned_at_utc} (include_advanced=${snap.include_advanced})`,
+        );
+      }
+      snapshotMap.set(key, snap);
+    }
+
+    return {
+      format_version: formatVersion,
+      boots: archiveBoots,
+      slowdowns_by_boot: slowdownsByBoot,
+      attributions_by_boot: attributionsByBoot,
+      baselines: archiveBaselines,
+      snapshots: [...snapshotMap.values()],
+    };
+  };
+
+  const classifyBootEntry = (
+    archive: ParsedArchive,
+    incoming: BootRecord,
+  ): 'new' | 'identical' | 'conflict' => {
+    const localBoot = boots.find((b) => b.boot_id === incoming.boot_id);
+    if (!localBoot) return 'new';
+    const localSlowdowns = slowdownsMap[incoming.boot_id] ?? [];
+    const incomingSlowdowns = archive.slowdowns_by_boot[incoming.boot_id] ?? [];
+    const bootMatches = canonicalize(localBoot) === canonicalize(incoming);
+    const slowdownsMatch = canonicalize(localSlowdowns) === canonicalize(incomingSlowdowns);
+    const attrMatches =
+      archive.attributions_by_boot === undefined
+        ? true
+        : canonicalize(attributionsMap[incoming.boot_id] ?? null) ===
+          canonicalize(archive.attributions_by_boot[incoming.boot_id] ?? null);
+    return bootMatches && slowdownsMatch && attrMatches ? 'identical' : 'conflict';
+  };
+
+  const planHistoryImport = async (rawJson: string): Promise<ImportPlanDto> => {
+    const archive = parseAndValidateArchive(rawJson);
+    const plan: ImportPlanDto = {
+      archive_format_version: archive.format_version,
+      new_boots: 0,
+      identical_boots: 0,
+      conflicting_boot_ids: [],
+      new_baselines: 0,
+      identical_baselines: 0,
+      conflicting_baseline_ids: [],
+      new_snapshots: 0,
+      identical_snapshots: 0,
+      conflicting_snapshots: [],
+    };
+
+    for (const boot of archive.boots) {
+      const disp = classifyBootEntry(archive, boot);
+      if (disp === 'new') plan.new_boots += 1;
+      else if (disp === 'identical') plan.identical_boots += 1;
+      else plan.conflicting_boot_ids.push(boot.boot_id);
+    }
+
+    for (const bl of archive.baselines) {
+      const localBl = baselines.find((b) => b.id === bl.id);
+      if (!localBl) plan.new_baselines += 1;
+      else if (canonicalize(localBl) === canonicalize(bl)) plan.identical_baselines += 1;
+      else plan.conflicting_baseline_ids.push(bl.id);
+    }
+
+    for (const snap of archive.snapshots) {
+      const key = snapshotKeyString(snap);
+      const localSnap = startupSnapshots.find((s) => snapshotKeyString(s) === key);
+      if (!localSnap) plan.new_snapshots += 1;
+      else if (canonicalize(localSnap) === canonicalize(snap)) plan.identical_snapshots += 1;
+      else {
+        const conflictKey: SnapshotConflictKey = {
+          scanned_at_utc: snap.scanned_at_utc,
+          include_advanced: snap.include_advanced,
+        };
+        plan.conflicting_snapshots.push(conflictKey);
+      }
+    }
+
+    return plan;
+  };
+
+  const applyHistoryImport = async (
+    rawJson: string,
+    policy: ConflictPolicy,
+  ): Promise<ImportReportDto> => {
+    const archive = parseAndValidateArchive(rawJson);
+    const report: ImportReportDto = {
+      policy,
+      boots_inserted: 0,
+      boots_overwritten: 0,
+      boots_skipped: 0,
+      baselines_inserted: 0,
+      baselines_overwritten: 0,
+      baselines_skipped: 0,
+      snapshots_inserted: 0,
+      snapshots_overwritten: 0,
+      snapshots_skipped: 0,
+    };
+
+    for (const boot of archive.boots) {
+      const disp = classifyBootEntry(archive, boot);
+      if (disp === 'identical' || (disp === 'conflict' && policy === 'keep_local')) {
+        report.boots_skipped += 1;
+        continue;
+      }
+      const cloned: BootRecord = { ...boot, phases: { ...boot.phases } };
+      const existingIdx = boots.findIndex((b) => b.boot_id === boot.boot_id);
+      if (existingIdx >= 0) {
+        boots[existingIdx] = cloned;
+        report.boots_overwritten += 1;
+      } else {
+        boots.push(cloned);
+        report.boots_inserted += 1;
+      }
+      slowdownsMap[boot.boot_id] = (archive.slowdowns_by_boot[boot.boot_id] ?? []).map((s) => ({
+        ...s,
+      }));
+      if (archive.attributions_by_boot !== undefined) {
+        const incomingAttr = archive.attributions_by_boot[boot.boot_id];
+        if (incomingAttr) {
+          attributionsMap[boot.boot_id] = incomingAttr;
+        } else {
+          delete attributionsMap[boot.boot_id];
+        }
+      }
+    }
+
+    for (const bl of archive.baselines) {
+      const existingIdx = baselines.findIndex((b) => b.id === bl.id);
+      if (existingIdx < 0) {
+        baselines = [{ ...bl }, ...baselines];
+        report.baselines_inserted += 1;
+      } else if (canonicalize(baselines[existingIdx]) === canonicalize(bl)) {
+        report.baselines_skipped += 1;
+      } else if (policy === 'overwrite_with_imported') {
+        baselines[existingIdx] = { ...bl };
+        report.baselines_overwritten += 1;
+      } else {
+        report.baselines_skipped += 1;
+      }
+    }
+
+    for (const snap of archive.snapshots) {
+      const key = snapshotKeyString(snap);
+      const existingIdx = startupSnapshots.findIndex((s) => snapshotKeyString(s) === key);
+      if (existingIdx < 0) {
+        startupSnapshots.push(snap);
+        report.snapshots_inserted += 1;
+      } else if (canonicalize(startupSnapshots[existingIdx]) === canonicalize(snap)) {
+        report.snapshots_skipped += 1;
+      } else if (policy === 'overwrite_with_imported') {
+        startupSnapshots[existingIdx] = snap;
+        report.snapshots_overwritten += 1;
+      } else {
+        report.snapshots_skipped += 1;
+      }
+    }
+
+    return report;
+  };
+
   const ALWAYS_ADMIN_KEY = 'boottime.demo.alwaysRunAsAdmin';
   let demoAlwaysRunAsAdmin = false;
   if (typeof window !== 'undefined') {
@@ -1280,6 +1539,8 @@ export function createMockClient(options?: MockClientOptions): BootTimeClient {
     exportHistoryToFile,
     exportLogsToFile,
     revealExportedFile,
+    planHistoryImport,
+    applyHistoryImport,
     getBackgroundSettings,
     setStartupTaskEnabled,
     setPostBootNotifyEnabled,

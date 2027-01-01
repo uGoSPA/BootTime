@@ -350,4 +350,60 @@ describe('mockClient (all 13 IPC methods)', () => {
     expect(disabled.hibernate_task_registration).toBe('not_registered');
     expect(disabled.effective_hibernate_notify).toBe(false);
   });
+
+  it('plans and applies History Archive imports with conflict detection, keep_local, and overwrite_with_imported', async () => {
+    const client = createMockClient();
+    const exportedRaw = await client.exportHistoryJson();
+
+    // 1. Re-importing identical archive reports 0 new and 0 conflicts
+    const identicalPlan = await client.planHistoryImport(exportedRaw);
+    expect(identicalPlan.archive_format_version).toBe(1);
+    expect(identicalPlan.new_boots).toBe(0);
+    expect(identicalPlan.conflicting_boot_ids).toHaveLength(0);
+    expect(identicalPlan.identical_boots).toBeGreaterThan(0);
+
+    // 2. Construct an archive with 1 new boot + 1 modified conflicting boot
+    const parsed = JSON.parse(exportedRaw);
+    const targetBootId: string = parsed.boots[0].boot_id;
+    const originalTotalMs: number = parsed.boots[0].phases.total_ms;
+    const incomingTotalMs = originalTotalMs + 4321;
+    parsed.boots[0].phases.total_ms = incomingTotalMs;
+
+    const extraBoot = {
+      ...parsed.boots[0],
+      boot_id: 'boot-imported-extra-99',
+      boot_start_utc: '2026-12-28T08:00:00.000Z',
+      recorded_at_utc: '2026-12-28T08:01:00.000Z',
+      phases: { ...parsed.boots[0].phases, total_ms: 19500 },
+    };
+    parsed.boots.push(extraBoot);
+    const modifiedRaw = JSON.stringify(parsed);
+
+    const conflictPlan = await client.planHistoryImport(modifiedRaw);
+    expect(conflictPlan.new_boots).toBe(1);
+    expect(conflictPlan.conflicting_boot_ids).toEqual([targetBootId]);
+
+    // 3. keep_local inserts the new boot and preserves the local conflicting boot
+    const keepReport = await client.applyHistoryImport(modifiedRaw, 'keep_local');
+    expect(keepReport.policy).toBe('keep_local');
+    expect(keepReport.boots_inserted).toBe(1);
+    expect(keepReport.boots_overwritten).toBe(0);
+    const afterKeepDetail = await client.getBootDetail({ bootId: targetBootId });
+    expect(afterKeepDetail.boot.phases.total_ms).toBe(originalTotalMs);
+    const importedExtra = await client.getBootDetail({ bootId: 'boot-imported-extra-99' });
+    expect(importedExtra.boot.phases.total_ms).toBe(19500);
+
+    // 4. overwrite_with_imported updates the conflicting boot
+    const overwriteReport = await client.applyHistoryImport(modifiedRaw, 'overwrite_with_imported');
+    expect(overwriteReport.policy).toBe('overwrite_with_imported');
+    expect(overwriteReport.boots_overwritten).toBe(1);
+    const afterOverwriteDetail = await client.getBootDetail({ bootId: targetBootId });
+    expect(afterOverwriteDetail.boot.phases.total_ms).toBe(incomingTotalMs);
+
+    // 5. Invalid JSON and unsupported archive versions fail closed
+    await expect(client.planHistoryImport('{bad json')).rejects.toThrow(/invalid JSON/i);
+    await expect(
+      client.planHistoryImport(JSON.stringify({ format_version: 99, boots: [] })),
+    ).rejects.toThrow(/unsupported archive format_version/i);
+  });
 });

@@ -4,11 +4,27 @@ import { t, type Lang } from '../i18n';
 import type {
   BackgroundSettings,
   BootTimeClient,
+  ConflictPolicy,
   ExportHistoryResultDto,
+  ImportPlanDto,
+  ImportReportDto,
 } from '../types/boottime';
 import type { PushToastFn } from './useAppShell';
 
 export type LastExportRecord = Pick<ExportHistoryResultDto, 'path' | 'file_name' | 'bytes'>;
+
+export interface PendingHistoryImport {
+  fileName: string;
+  rawJson: string;
+  plan: ImportPlanDto;
+}
+
+export interface LastImportRecord {
+  fileName: string;
+  report: ImportReportDto;
+}
+
+export const MAX_HISTORY_IMPORT_BYTES = 64 * 1024 * 1024;
 
 export interface UseBackgroundAndExportOptions {
   client: BootTimeClient;
@@ -16,12 +32,13 @@ export interface UseBackgroundAndExportOptions {
   activePage: NavPage;
   pushToast: PushToastFn;
   onRefreshSystemAppearance: () => Promise<void>;
+  onHistoryImported?: () => Promise<void>;
 }
 
 /**
  * Owns Windows background startup tasks, post-boot/hibernate notifications, administrator
  * elevation, live OS-settings sync on focus and Settings view (#18), and diagnostic/history
- * archive exports (natural seam for upcoming #9 History JSON import).
+ * archive exports & conflict-aware imports (#9).
  */
 export function useBackgroundAndExport({
   client,
@@ -29,6 +46,7 @@ export function useBackgroundAndExport({
   activePage,
   pushToast,
   onRefreshSystemAppearance,
+  onHistoryImported,
 }: UseBackgroundAndExportOptions) {
   const [backgroundSettings, setBackgroundSettings] = useState<BackgroundSettings | null>(null);
   const [bgBusy, setBgBusy] = useState(false);
@@ -40,6 +58,11 @@ export function useBackgroundAndExport({
   const [exportingLogs, setExportingLogs] = useState(false);
   const exportLogsInFlightRef = useRef(false);
   const [lastExport, setLastExport] = useState<LastExportRecord | null>(null);
+
+  const [importingHistory, setImportingHistory] = useState(false);
+  const importInFlightRef = useRef(false);
+  const [pendingImport, setPendingImport] = useState<PendingHistoryImport | null>(null);
+  const [lastImport, setLastImport] = useState<LastImportRecord | null>(null);
 
   useEffect(() => {
     bgBusyRef.current = bgBusy;
@@ -282,6 +305,114 @@ export function useBackgroundAndExport({
     [client, lang, pushToast],
   );
 
+  const finishImportReport = useCallback(
+    async (fileName: string, report: ImportReportDto, hadConflicts: boolean) => {
+      setLastImport({ fileName, report });
+      await onHistoryImported?.();
+
+      if (hadConflicts) {
+        const inserted =
+          report.boots_inserted + report.baselines_inserted + report.snapshots_inserted;
+        const overwritten =
+          report.boots_overwritten + report.baselines_overwritten + report.snapshots_overwritten;
+        const skipped =
+          report.boots_skipped + report.baselines_skipped + report.snapshots_skipped;
+        const policyLabel = t(
+          lang,
+          report.policy === 'overwrite_with_imported'
+            ? 'dbImportPolicyOverwrite'
+            : 'dbImportPolicyKeep',
+        );
+        pushToast(
+          'success',
+          t(lang, 'dbImportMergedToast', {
+            file: fileName,
+            policy: policyLabel,
+            inserted,
+            overwritten,
+            skipped,
+          }),
+        );
+      } else {
+        pushToast(
+          'success',
+          t(lang, 'dbImportSuccessToast', {
+            file: fileName,
+            boots: report.boots_inserted,
+            baselines: report.baselines_inserted,
+            snapshots: report.snapshots_inserted,
+          }),
+        );
+      }
+    },
+    [lang, onHistoryImported, pushToast],
+  );
+
+  const handleImportHistoryFile = useCallback(
+    async (fileName: string, rawJson: string, byteSize?: number) => {
+      if (importInFlightRef.current) return;
+      if ((byteSize ?? rawJson.length) > MAX_HISTORY_IMPORT_BYTES) {
+        pushToast('error', t(lang, 'dbImportTooLargeError'));
+        return;
+      }
+      importInFlightRef.current = true;
+      setImportingHistory(true);
+      try {
+        const plan = await client.planHistoryImport(rawJson);
+        const totalConflicts =
+          plan.conflicting_boot_ids.length +
+          plan.conflicting_baseline_ids.length +
+          plan.conflicting_snapshots.length;
+        const totalNew = plan.new_boots + plan.new_baselines + plan.new_snapshots;
+
+        if (totalConflicts > 0) {
+          setPendingImport({ fileName, rawJson, plan });
+          return;
+        }
+        if (totalNew === 0) {
+          pushToast('info', t(lang, 'dbImportUpToDateToast', { file: fileName }));
+          return;
+        }
+
+        const report = await client.applyHistoryImport(rawJson, 'keep_local');
+        await finishImportReport(fileName, report, false);
+      } catch (err) {
+        const reason = err instanceof Error ? err.message : String(err);
+        pushToast('error', t(lang, 'dbImportInvalidError', { reason }));
+      } finally {
+        importInFlightRef.current = false;
+        setImportingHistory(false);
+      }
+    },
+    [client, finishImportReport, lang, pushToast],
+  );
+
+  const handleConfirmHistoryImport = useCallback(
+    async (policy: ConflictPolicy) => {
+      if (!pendingImport || importInFlightRef.current) return;
+      const { fileName, rawJson } = pendingImport;
+      importInFlightRef.current = true;
+      setImportingHistory(true);
+      try {
+        const report = await client.applyHistoryImport(rawJson, policy);
+        setPendingImport(null);
+        await finishImportReport(fileName, report, true);
+      } catch (err) {
+        const reason = err instanceof Error ? err.message : String(err);
+        pushToast('error', t(lang, 'dbImportInvalidError', { reason }));
+      } finally {
+        importInFlightRef.current = false;
+        setImportingHistory(false);
+      }
+    },
+    [client, finishImportReport, lang, pendingImport, pushToast],
+  );
+
+  const handleCancelHistoryImport = useCallback(() => {
+    if (importInFlightRef.current) return;
+    setPendingImport(null);
+  }, []);
+
   return {
     backgroundSettings,
     bgBusy,
@@ -300,5 +431,11 @@ export function useBackgroundAndExport({
     handleExportJson,
     handleExportLogs,
     handleRevealExportedFile,
+    importingHistory,
+    pendingImport,
+    lastImport,
+    handleImportHistoryFile,
+    handleConfirmHistoryImport,
+    handleCancelHistoryImport,
   };
 }

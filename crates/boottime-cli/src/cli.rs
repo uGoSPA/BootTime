@@ -63,6 +63,9 @@ pub enum Command {
     /// List recorded Change Baselines.
     History(HistoryArgs),
 
+    /// Import a BootTime History Archive JSON file with conflict detection and resolution.
+    Import(ImportArgs),
+
     /// Inspect, grant (with SDDL backup), or restore read-only Event Log ACL access.
     #[command(name = "setup-acl")]
     SetupAcl(SetupAclArgs),
@@ -188,6 +191,28 @@ pub struct HistoryArgs {
     /// Maximum number of Change Baselines to display.
     #[arg(long, default_value_t = 20)]
     pub limit: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum ConflictPolicyArg {
+    /// Keep existing local records on conflict and insert only non-conflicting records.
+    Keep,
+    /// Overwrite conflicting local records with records from the imported archive.
+    Overwrite,
+}
+
+#[derive(Debug, Args)]
+pub struct ImportArgs {
+    /// Path to a BootTime History Archive JSON file.
+    pub file: PathBuf,
+
+    /// How to resolve records that conflict with local history (`keep` or `overwrite`).
+    #[arg(long = "on-conflict", value_enum)]
+    pub on_conflict: Option<ConflictPolicyArg>,
+
+    /// Preview new, identical, and conflicting records without modifying the local database.
+    #[arg(long = "dry-run")]
+    pub dry_run: bool,
 }
 
 #[derive(Debug, Args)]
