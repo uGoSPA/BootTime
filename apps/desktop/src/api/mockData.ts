@@ -1,5 +1,6 @@
 import type {
   AclStatus,
+  BootDegradationInfo,
   BootRecord,
   ChangeBaseline,
   CurrentBootInfo,
@@ -39,6 +40,7 @@ interface SeedBootSpec {
   start: string;
   type: 'cold' | 'fast_startup';
   degraded: boolean;
+  degradation?: BootDegradationInfo | null;
   fw: number;
   kernel: number;
   driver: number;
@@ -60,6 +62,12 @@ const BOOT_SPECS: SeedBootSpec[] = [
     start: '2026-12-16T08:02:14.000Z',
     type: 'cold',
     degraded: true,
+    degradation: {
+      delta_ms: 9240,
+      is_step: true,
+      is_gradual: false,
+      root_cause_identified: true,
+    },
     fw: 8610,
     kernel: 1920,
     driver: 2840,
@@ -78,6 +86,12 @@ const BOOT_SPECS: SeedBootSpec[] = [
     start: '2026-12-17T08:11:40.000Z',
     type: 'fast_startup',
     degraded: true,
+    degradation: {
+      delta_ms: 6850,
+      is_step: false,
+      is_gradual: true,
+      root_cause_identified: true,
+    },
     fw: 8290,
     kernel: 1140,
     driver: 1790,
@@ -96,6 +110,12 @@ const BOOT_SPECS: SeedBootSpec[] = [
     start: '2026-12-18T08:05:09.000Z',
     type: 'cold',
     degraded: true,
+    degradation: {
+      delta_ms: 11420,
+      is_step: true,
+      is_gradual: true,
+      root_cause_identified: true,
+    },
     fw: 8740,
     kernel: 1980,
     driver: 2910,
@@ -295,6 +315,7 @@ function makeBootRecord(spec: SeedBootSpec): BootRecord {
     boot_start_raw: spec.start,
     boot_type: spec.type,
     is_degraded: spec.degraded,
+    degradation: spec.degraded ? (spec.degradation ?? null) : null,
     firmware_ms: spec.fw,
     phases: {
       firmware_ms: spec.fw,

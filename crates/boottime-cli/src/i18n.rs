@@ -1,5 +1,6 @@
 use boottime_core::{
-    AclState, BootType, ControlCapability, SlowdownKind, StartupSourceKind, StartupState,
+    AclState, BootDegradationInfo, BootType, ControlCapability, SlowdownKind, StartupSourceKind,
+    StartupState,
 };
 
 /// Supported UI languages for CLI text output.
@@ -151,6 +152,57 @@ impl Text {
             (Lang::Zh, BootType::FastStartup) => "快速启动",
             (Lang::Zh, BootType::Hibernate) => "休眠恢复",
             (Lang::Zh, BootType::Unknown) => "未知",
+        }
+    }
+
+    /// Formats a concise explanation of why Windows flagged a boot as degraded.
+    pub fn degradation_note(self, deg: Option<&BootDegradationInfo>) -> String {
+        let Some(info) = deg else {
+            return self
+                .pick(
+                    "Degraded (Windows rolling baseline; slower than preceding boots, not all-time max)",
+                    "偏慢异常（Windows 滚动基线判定，相对前几次开机变慢，并非历史最长）",
+                )
+                .to_string();
+        };
+
+        let kind = match (info.is_step, info.is_gradual, self.lang) {
+            (true, true, Lang::En) => Some("step + gradual"),
+            (true, true, Lang::Zh) => Some("突发+渐进变慢"),
+            (true, false, Lang::En) => Some("step increase"),
+            (true, false, Lang::Zh) => Some("突发变慢"),
+            (false, true, Lang::En) => Some("gradual slowdown"),
+            (false, true, Lang::Zh) => Some("渐进变慢"),
+            (false, false, _) => None,
+        };
+        let delta = info.delta_ms.filter(|&ms| ms > 0).map(|ms| {
+            let secs = ms as f64 / 1000.0;
+            match self.lang {
+                Lang::En => format!("+{secs:.1}s vs Windows baseline"),
+                Lang::Zh => format!("较基线 +{secs:.1} 秒"),
+            }
+        });
+
+        let mut parts: Vec<String> = Vec::new();
+        if let Some(k) = kind {
+            parts.push(k.to_string());
+        }
+        if let Some(d) = delta {
+            parts.push(d);
+        }
+        if info.root_cause_identified {
+            parts.push(
+                self.pick("root cause flagged", "系统已识别根因")
+                    .to_string(),
+            );
+        }
+
+        if parts.is_empty() {
+            return self.degradation_note(None);
+        }
+        match self.lang {
+            Lang::En => format!("Degraded ({})", parts.join(", ")),
+            Lang::Zh => format!("偏慢异常（{}）", parts.join("，")),
         }
     }
 

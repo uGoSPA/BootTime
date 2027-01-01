@@ -6,7 +6,8 @@ use quick_xml::Reader;
 
 use crate::error::CoreError;
 use crate::model::{
-    BootPhaseBreakdown, BootRecord, BootType, LogonAnchor, RunKeyEvent, SlowdownItem, SlowdownKind,
+    BootDegradationInfo, BootPhaseBreakdown, BootRecord, BootType, LogonAnchor, RunKeyEvent,
+    SlowdownItem, SlowdownKind,
 };
 
 /// Metadata extracted from a Windows Event XML `<System>` element.
@@ -205,6 +206,27 @@ pub fn parse_boot_event_100(
             .or_else(|| parsed.data.get("BootIsDegraded"))
             .map(String::as_str),
     );
+    let degradation = if is_degraded {
+        let info = BootDegradationInfo {
+            delta_ms: parse_optional_positive_u64(&parsed.data, "BootDegradationDelta"),
+            is_step: parse_bool(parsed.data.get("BootIsStepDegradation").map(String::as_str)),
+            is_gradual: parse_bool(
+                parsed
+                    .data
+                    .get("BootIsGradualDegradation")
+                    .map(String::as_str),
+            ),
+            root_cause_identified: parse_bool(
+                parsed
+                    .data
+                    .get("BootIsRootCauseIdentified")
+                    .map(String::as_str),
+            ),
+        };
+        info.has_details().then_some(info)
+    } else {
+        None
+    };
 
     let main_path_ms = parse_optional_u64(&parsed.data, "MainPathBootTime")?.unwrap_or(0);
     let post_boot_ms = parse_optional_u64(&parsed.data, "BootPostBootTime")?.unwrap_or(0);
@@ -250,6 +272,7 @@ pub fn parse_boot_event_100(
         boot_start_raw,
         boot_type,
         is_degraded,
+        degradation,
         firmware_ms,
         phases,
         startup_apps_count,
@@ -452,6 +475,16 @@ fn parse_optional_u64(
     parse_u64_field(field, trimmed).map(Some)
 }
 
+/// Parses an optional supplementary positive `u64` diagnostic field without failing the parent
+/// event if Windows emits `0`, a signed negative value, or a non-numeric placeholder.
+fn parse_optional_positive_u64(data: &BTreeMap<String, String>, field: &str) -> Option<u64> {
+    data.get(field)
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .and_then(|s| s.parse::<u64>().ok())
+        .filter(|&v| v > 0)
+}
+
 fn parse_u64_field(field: &str, value: &str) -> Result<u64, CoreError> {
     value.parse::<u64>().map_err(|_| CoreError::InvalidField {
         field: field.to_string(),
@@ -611,6 +644,7 @@ pub struct StandbyResumeEvent300 {
     pub devices_init_ms: Option<u64>,
     pub bios_init_ms: Option<u64>,
     pub is_degraded: bool,
+    pub degradation: Option<BootDegradationInfo>,
 }
 
 /// Parses a `Diagnostics-Performance` Event 300 XML record (optional enrichment/fallback).
@@ -649,6 +683,44 @@ pub fn parse_standby_resume_event_300(xml: &str) -> Result<StandbyResumeEvent300
             .or_else(|| parsed.data.get("StandbyIsDegradation"))
             .map(String::as_str),
     );
+    let degradation = if is_degraded {
+        let delta_ms = parse_optional_positive_u64(&parsed.data, "ResumeDegradationDelta")
+            .or_else(|| parse_optional_positive_u64(&parsed.data, "StandbyDegradationDelta"))
+            .or_else(|| parse_optional_positive_u64(&parsed.data, "DegradationDelta"));
+        let is_step = parse_bool(
+            parsed
+                .data
+                .get("ResumeIsStepDegradation")
+                .or_else(|| parsed.data.get("StandbyIsStepDegradation"))
+                .or_else(|| parsed.data.get("IsStepDegradation"))
+                .map(String::as_str),
+        );
+        let is_gradual = parse_bool(
+            parsed
+                .data
+                .get("ResumeIsGradualDegradation")
+                .or_else(|| parsed.data.get("StandbyIsGradualDegradation"))
+                .or_else(|| parsed.data.get("IsGradualDegradation"))
+                .map(String::as_str),
+        );
+        let root_cause_identified = parse_bool(
+            parsed
+                .data
+                .get("ResumeIsRootCauseIdentified")
+                .or_else(|| parsed.data.get("StandbyIsRootCauseIdentified"))
+                .or_else(|| parsed.data.get("IsRootCauseIdentified"))
+                .map(String::as_str),
+        );
+        let info = BootDegradationInfo {
+            delta_ms,
+            is_step,
+            is_gradual,
+            root_cause_identified,
+        };
+        info.has_details().then_some(info)
+    } else {
+        None
+    };
 
     Ok(StandbyResumeEvent300 {
         time_created_utc,
@@ -659,6 +731,7 @@ pub fn parse_standby_resume_event_300(xml: &str) -> Result<StandbyResumeEvent300
         devices_init_ms,
         bios_init_ms,
         is_degraded,
+        degradation,
     })
 }
 
@@ -843,6 +916,7 @@ pub fn synthesize_resume_boot_records(
             boot_start_raw: Some(boot_start_utc.to_rfc3339()),
             boot_type,
             is_degraded: matched_e300.is_some_and(|e| e.is_degraded),
+            degradation: matched_e300.and_then(|e| e.degradation.clone()),
             firmware_ms,
             phases: BootPhaseBreakdown {
                 firmware_ms,
@@ -912,6 +986,7 @@ pub fn synthesize_resume_boot_records(
                 .or_else(|| Some(boot_start_utc.to_rfc3339())),
             boot_type: kb.boot_type,
             is_degraded: e300.is_degraded,
+            degradation: e300.degradation.clone(),
             firmware_ms,
             phases: BootPhaseBreakdown {
                 firmware_ms,

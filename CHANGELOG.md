@@ -4,6 +4,28 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 3.7.2 - 2027-01-01
+
+### Added
+
+- **Supplementary degradation reason for Degraded boots (#19)**: Parses Windows Event 100/300 degradation
+  metadata (`BootDegradationDelta`, `BootIsStepDegradation`, `BootIsGradualDegradation`,
+  `BootIsRootCauseIdentified`), persists and enriches it in SQLite, and explains why Windows flagged a
+  boot as Degraded against its rolling baseline of preceding boots (not all-time max) across the Boot
+  Trend Chart tooltip & legend, the Waterfall view InfoBar banner, CLI `phases` / verbose summary, and
+  MCP JSON responses.
+
+### Fixed
+
+- **Boot Trend Chart hover hit-testing & cursor-following tooltip (#16)**: Expanded each bar's hover and
+  click target to the full contiguous vertical column of the plot area (zero horizontal gaps, covering
+  empty space above short bars next to tall outliers), eliminating inter-bar flicker, and changed the
+  hover popover to follow the cursor smoothly with automatic edge clamping.
+- **MainPath vs PostBoot visual distinction across all themes (#17)**: Paired every accent preset and
+  Windows 11 system accent (including neutral Gray and Cyan) with a high-contrast secondary PostBoot hue,
+  added a subtle diagonal hatch overlay with a 1 px segment split, removed mismatched legend/bar opacity
+  overrides, and replaced flat legend dots with 2-tier stacked-bar icons showing lower vs upper placement.
+
 ## 3.7.1 - 2027-01-01
 
 ### Added

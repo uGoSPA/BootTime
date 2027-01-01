@@ -171,7 +171,7 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "list_boots",
-            "description": "List recent boot records with boot_type, phase timings, degradation flag, and startup app counts.",
+            "description": "List recent boot records with boot_type, phase timings, degradation flag & supplementary Windows rolling-baseline degradation details, and startup app counts.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

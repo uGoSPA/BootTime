@@ -345,6 +345,7 @@ mod tests {
             boot_start_raw: Some(start.to_rfc3339()),
             boot_type: BootType::Cold,
             is_degraded: false,
+            degradation: None,
             firmware_ms: Some(4_000),
             phases: BootPhaseBreakdown {
                 firmware_ms: Some(4_000),

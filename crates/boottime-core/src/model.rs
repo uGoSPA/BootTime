@@ -111,6 +111,36 @@ pub struct BootPhaseBreakdown {
     pub user_logon_wait_ms: u64,
 }
 
+/// Supplementary degradation details reported by Windows Diagnostics-Performance
+/// (Event 100 / Event 300) explaining why a boot was flagged as degraded against
+/// Windows' internal rolling baseline.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct BootDegradationInfo {
+    /// Measured slowdown in milliseconds relative to Windows' rolling baseline
+    /// (`BootDegradationDelta` in Event 100).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delta_ms: Option<u64>,
+    /// True when Windows detected a sudden step increase (`BootIsStepDegradation`).
+    #[serde(default)]
+    pub is_step: bool,
+    /// True when Windows detected a gradual slowdown trend (`BootIsGradualDegradation`).
+    #[serde(default)]
+    pub is_gradual: bool,
+    /// True when Windows reported identifying a root cause (`BootIsRootCauseIdentified`).
+    #[serde(default)]
+    pub root_cause_identified: bool,
+}
+
+impl BootDegradationInfo {
+    /// Returns true when at least one supplementary degradation field is populated.
+    pub fn has_details(&self) -> bool {
+        self.delta_ms.is_some_and(|v| v > 0)
+            || self.is_step
+            || self.is_gradual
+            || self.root_cause_identified
+    }
+}
+
 /// A single Diagnostics-Performance Event 100 boot record.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BootRecord {
@@ -121,6 +151,8 @@ pub struct BootRecord {
     pub boot_start_raw: Option<String>,
     pub boot_type: BootType,
     pub is_degraded: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub degradation: Option<BootDegradationInfo>,
     pub firmware_ms: Option<u64>,
     pub phases: BootPhaseBreakdown,
     pub startup_apps_count: u32,

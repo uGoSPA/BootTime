@@ -46,7 +46,7 @@ export function BootTypeBadge({ type, lang }: { type: BootType; lang: Lang }) {
   }
   if (type === 'fast_startup') {
     return (
-      <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-[4px] border border-[var(--win-info-stroke)] bg-[var(--win-info-bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--win-chart-post)]">
+      <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-[4px] border border-[var(--win-chart-post-stroke)] bg-[var(--win-chart-post-subtle)] px-2 py-0.5 text-[11px] font-medium text-[var(--win-chart-post)]">
         <Zap className="h-3 w-3" />
         {t(lang, 'bootFastStartup')}
       </span>

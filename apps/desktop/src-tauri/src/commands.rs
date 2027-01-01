@@ -1151,6 +1151,7 @@ pub fn send_test_boot_notification(
             boot_start_raw: Some(start.to_rfc3339()),
             boot_type: boottime_core::BootType::Cold,
             is_degraded: false,
+            degradation: None,
             firmware_ms: Some(4_800),
             phases: boottime_core::BootPhaseBreakdown {
                 firmware_ms: Some(4_800),
@@ -1373,6 +1374,7 @@ mod tests {
             boot_start_raw: Some(ts.to_rfc3339()),
             boot_type,
             is_degraded: post_ms > 20_000,
+            degradation: None,
             firmware_ms: Some(4_200),
             phases: BootPhaseBreakdown {
                 firmware_ms: Some(4_200),

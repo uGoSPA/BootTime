@@ -1,8 +1,9 @@
 use boottime_core::{
-    AttributedRunCommand, AttributionPart, AttributionState, BootPhaseBreakdown, BootRecord,
-    BootType, ChangeBaseline, ControlCapability, CoverageStatus, SlowdownItem, SlowdownKind,
-    SlowdownPlacement, StartupAttribution, StartupInventory, StartupItem, StartupScope,
-    StartupSourceKind, StartupSourceResult, StartupState, StartupTier, StartupTrigger,
+    AttributedRunCommand, AttributionPart, AttributionState, BootDegradationInfo,
+    BootPhaseBreakdown, BootRecord, BootType, ChangeBaseline, ControlCapability, CoverageStatus,
+    SlowdownItem, SlowdownKind, SlowdownPlacement, StartupAttribution, StartupInventory,
+    StartupItem, StartupScope, StartupSourceKind, StartupSourceResult, StartupState, StartupTier,
+    StartupTrigger,
 };
 use boottime_storage::{default_db_path, HistoryStats, HistoryStore, StorageError};
 use chrono::{DateTime, Utc};
@@ -25,6 +26,7 @@ fn sample_boot(boot_start: &str, recorded: &str, boot_type: BootType, main_ms: u
         boot_start_raw: Some(boot_start.to_string()),
         boot_type,
         is_degraded: main_ms > 20_000,
+        degradation: None,
         firmware_ms: Some(4_200),
         phases: BootPhaseBreakdown {
             firmware_ms: Some(4_200),
@@ -814,4 +816,45 @@ fn storage_round_trips_hiber_read_ms_and_hibernate_notify_pref() {
     assert_eq!(loaded.boot_type, BootType::Hibernate);
     assert_eq!(loaded.phases.hiber_read_ms, Some(2_582));
     assert_eq!(loaded.phases.kernel_init_ms, None);
+}
+
+#[test]
+fn storage_enriches_and_preserves_boot_degradation_info() {
+    let store = HistoryStore::open_in_memory().unwrap();
+
+    // Start with a legacy-style degraded boot lacking supplementary degradation details.
+    let mut boot = sample_boot(
+        "2026-12-24T00:47:32.713Z",
+        "2026-12-24T00:49:35.902Z",
+        BootType::Cold,
+        29_987,
+    );
+    boot.is_degraded = true;
+    boot.degradation = None;
+    store.upsert_boot(&boot).unwrap();
+    assert_eq!(
+        store.get_boot(&boot.boot_id).unwrap().unwrap().degradation,
+        None
+    );
+
+    // Re-syncing from Event 100 enriches the row with degradation details.
+    let mut enriched = boot.clone();
+    enriched.degradation = Some(BootDegradationInfo {
+        delta_ms: Some(20_051),
+        is_step: true,
+        is_gradual: false,
+        root_cause_identified: true,
+    });
+    store.upsert_boot(&enriched).unwrap();
+    assert_eq!(
+        store.get_boot(&boot.boot_id).unwrap().unwrap().degradation,
+        enriched.degradation
+    );
+
+    // A later upsert with degradation=None while still degraded preserves stored details.
+    store.upsert_boot(&boot).unwrap();
+    assert_eq!(
+        store.get_boot(&boot.boot_id).unwrap().unwrap().degradation,
+        enriched.degradation
+    );
 }

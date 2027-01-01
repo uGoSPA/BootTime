@@ -6,9 +6,25 @@ export interface WhatsNewRelease {
   highlights: Record<Lang, string[]>;
 }
 
-export const APP_VERSION = '3.7.1';
+export const APP_VERSION = '3.7.2';
 
 export const WHATS_NEW_RELEASES: WhatsNewRelease[] = [
+  {
+    version: '3.7.2',
+    date: '2027-01-01',
+    highlights: {
+      'en-US': [
+        '**Supplementary degradation reason (#19)**: Parses Windows Event 100/300 rolling-baseline degradation metadata (`BootDegradationDelta`, step/gradual flags, root-cause flag) and explains why a boot was flagged **Degraded** (relative to preceding boots, not all-time max) in the trend chart hover tooltip, Waterfall view banner, CLI output, and MCP JSON.',
+        '**Full-column hover & cursor-following tooltip in Boot Trend Chart (#16)**: Hovering or clicking anywhere along a bar\'s full vertical column now selects that boot with zero gaps or flicker—even for short bars beside tall outliers—and the detail popover smoothly follows your cursor with automatic edge clamping.',
+        '**Clearer MainPath vs PostBoot bar distinction (#17)**: Upgraded all 8 accent presets and Windows 11 system accents (including Gray and Cyan) with high-contrast PostBoot pairings, added a subtle diagonal hatch pattern with a crisp 1 px segment seam, matched legend/bar opacity 1:1, and introduced 2-tier stacked-bar legend icons so lower vs upper segments are unmistakable at a glance.',
+      ],
+      'zh-CN': [
+        '**为「偏慢异常 / Degraded」补充原因说明（#19）**：新增解析 Windows Event 100/300 的滚动基线退化详情（`BootDegradationDelta`、突发/渐进变慢与根因标记），在趋势图悬浮卡片、单次剖析页顶部横幅、CLI 输出与 MCP JSON 中明确说明 Windows 是相对前几次开机基线判定异常（而非与历史最长对比），并展示较基线变慢耗时与关联拖慢项。',
+        '**优化开机趋势图鼠标悬浮交互（#16）**：将柱状图悬浮与点击热区扩展至整列垂直空间且相邻列无缝衔接，彻底消除在短柱子或柱间移动时的闪烁与难选中问题；详情卡片改为跟随鼠标位置动态展示并自动贴边防溢出。',
+        '**增强柱状图两阶段颜色与图例区分度（#17）**：为全部 8 套主题色及 Windows 11 系统色（特别是灰色与青色系）重新配对高对比度「桌面后 (PostBoot)」色彩，叠加斜纹纹理与 1px 分隔缝、消除图例与柱体透明度不一致，并将图例升级为上下两段微缩堆叠柱图标，一眼区分上下阶段。',
+      ],
+    },
+  },
   {
     version: '3.7.1',
     date: '2027-01-01',

@@ -284,6 +284,13 @@ pub fn render_root_summary(
             };
             let badge = text.boot_type_badge(r.boot_type);
             lines.push(colorize(&format!("{header} [{badge}]"), "36", use_color));
+            if r.is_degraded {
+                lines.push(colorize(
+                    &text.degradation_note(r.degradation.as_ref()),
+                    "33",
+                    use_color,
+                ));
+            }
 
             lines.push(colorize(text.pre_title(), "32", use_color));
             lines.push(text.run_title().to_string());
@@ -464,6 +471,13 @@ pub fn render_phases(
         record.boot_id
     );
     let mut lines = vec![colorize(&header, "36", use_color)];
+    if record.is_degraded {
+        lines.push(colorize(
+            &text.degradation_note(record.degradation.as_ref()),
+            "33",
+            use_color,
+        ));
+    }
     let headers = vec![
         "Phase".to_string(),
         "Start (s)".to_string(),

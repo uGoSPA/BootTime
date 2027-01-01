@@ -1,8 +1,17 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { AlertTriangle } from 'lucide-react';
 import { t, type Lang } from '../../i18n';
 import type { BootRecord, ChangeBaseline } from '../../types/boottime';
-import { formatDateTime, formatDayLabel, formatDuration, formatSeconds } from '../../utils/format';
+import {
+  computeFloatingTooltipPosition,
+  computeStackedBarGeometry,
+  resolveHoveredBootIndex,
+} from '../../utils/chartTooltip';
+
+const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 import { computeTrendAxisTicks } from '../../utils/chartTicks';
+import { describeBootDegradation } from '../../utils/degradation';
+import { formatDateTime, formatDayLabel, formatDuration, formatSeconds } from '../../utils/format';
 import { bootTypeLabel } from '../ui/Badges';
 
 interface BootTrendChartProps {
@@ -13,6 +22,12 @@ interface BootTrendChartProps {
   onSelectBoot?: (bootId: string) => void;
 }
 
+const POST_BOOT_SWATCH_STYLE = {
+  backgroundColor: 'var(--win-chart-post)',
+  backgroundImage:
+    'repeating-linear-gradient(-45deg, transparent 0 2px, var(--win-chart-post-stripe) 2px 3.5px)',
+};
+
 export function BootTrendChart({
   boots,
   baselines,
@@ -20,8 +35,21 @@ export function BootTrendChart({
   onSelectBaseline,
   onSelectBoot,
 }: BootTrendChartProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const svgRef = useRef<SVGSVGElement>(null);
+  const tooltipRef = useRef<HTMLDivElement>(null);
+
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
   const [hoveredBaseline, setHoveredBaseline] = useState<ChangeBaseline | null>(null);
+  const [pointerPos, setPointerPos] = useState<{ x: number; y: number } | null>(null);
+  const [containerSize, setContainerSize] = useState<{ width: number; height: number }>({
+    width: 760,
+    height: 310,
+  });
+  const [tooltipSize, setTooltipSize] = useState<{ width: number; height: number }>({
+    width: 272,
+    height: 210,
+  });
 
   const ordered = useMemo(
     () =>
@@ -39,6 +67,13 @@ export function BootTrendChart({
   const padBottom = 50;
   const plotW = width - padLeft - padRight;
   const plotH = height - padTop - padBottom;
+  const topBandH = 10;
+  const dotBandH = 22;
+
+  const plotLayout = useMemo(
+    () => ({ padLeft, padTop, plotW, plotH, topBandH, dotBandH }),
+    [padLeft, padTop, plotW, plotH, topBandH, dotBandH],
+  );
 
   const slotW = ordered.length > 0 ? plotW / ordered.length : plotW;
 
@@ -70,6 +105,22 @@ export function BootTrendChart({
     return markers;
   }, [baselines, ordered, plotW, slotW]);
 
+  const hoveredBoot =
+    hoveredIdx !== null && hoveredIdx < ordered.length ? ordered[hoveredIdx] : null;
+  const hoveredDegradation = hoveredBoot ? describeBootDegradation(hoveredBoot, lang) : null;
+
+  useIsomorphicLayoutEffect(() => {
+    const el = tooltipRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    setTooltipSize((prev) =>
+      Math.abs(prev.width - rect.width) > 1 || Math.abs(prev.height - rect.height) > 1
+        ? { width: rect.width, height: rect.height }
+        : prev,
+    );
+  }, [hoveredBoot?.boot_id, hoveredDegradation?.tooltipReason, hoveredBaseline?.id, lang]);
+
   if (ordered.length === 0) {
     return (
       <div className="flex h-56 items-center justify-center rounded-md border border-dashed border-[var(--win-stroke-strong)] text-[13px] text-[var(--win-ink-2)]">
@@ -93,17 +144,98 @@ export function BootTrendChart({
   const dotR = slotW >= 12 ? 3 : slotW >= 7 ? 2.2 : 1.5;
   const showBootTypeDots = slotW >= 3.5;
 
-  const hoveredBoot = hoveredIdx !== null ? ordered[hoveredIdx] : null;
+  const syncPointerFromEvent = (e: MouseEvent<Element>) => {
+    const containerEl = containerRef.current;
+    if (!containerEl) return;
+    const containerRect = containerEl.getBoundingClientRect();
+    setPointerPos({
+      x: e.clientX - containerRect.left,
+      y: e.clientY - containerRect.top,
+    });
+    setContainerSize((prev) =>
+      Math.abs(prev.width - containerRect.width) > 1 ||
+      Math.abs(prev.height - containerRect.height) > 1
+        ? { width: containerRect.width, height: containerRect.height }
+        : prev,
+    );
+  };
+
+  const handleSvgMouseMove = (e: MouseEvent<SVGSVGElement>) => {
+    const svgEl = svgRef.current;
+    if (!svgEl) return;
+
+    const svgRect = svgEl.getBoundingClientRect();
+    if (svgRect.width <= 0 || svgRect.height <= 0) return;
+
+    syncPointerFromEvent(e);
+
+    const targetEl = e.target instanceof Element ? e.target : null;
+    if (targetEl?.closest('[data-baseline-marker]')) {
+      return;
+    }
+
+    const svgX = ((e.clientX - svgRect.left) / svgRect.width) * width;
+    const svgY = ((e.clientY - svgRect.top) / svgRect.height) * height;
+    const idx = resolveHoveredBootIndex(svgX, svgY, plotLayout, ordered.length);
+    setHoveredIdx(idx);
+    if (idx !== null) {
+      setHoveredBaseline(null);
+    }
+  };
+
+  const handleSvgMouseLeave = () => {
+    setHoveredIdx(null);
+    setHoveredBaseline(null);
+    setPointerPos(null);
+  };
+
+  const fallbackAnchor = (() => {
+    if (hoveredBoot && hoveredIdx !== null) {
+      const cx = padLeft + hoveredIdx * slotW + slotW / 2;
+      return {
+        x: (cx / width) * containerSize.width,
+        y: Math.max(48, containerSize.height * 0.35),
+      };
+    }
+    if (hoveredBaseline) {
+      const marker = baselineMarkers.find((m) => m.baseline.id === hoveredBaseline.id);
+      const x = marker ? (marker.x / width) * containerSize.width : containerSize.width * 0.5;
+      return { x, y: 48 };
+    }
+    return { x: containerSize.width * 0.5, y: 48 };
+  })();
+
+  const activePointer = pointerPos ?? fallbackAnchor;
+  const tooltipPos = computeFloatingTooltipPosition({
+    pointerX: activePointer.x,
+    pointerY: activePointer.y,
+    containerWidth: containerSize.width,
+    containerHeight: containerSize.height,
+    tooltipWidth: tooltipSize.width,
+    tooltipHeight: tooltipSize.height,
+  });
 
   return (
-    <div className="relative w-full">
+    <div ref={containerRef} className="relative w-full">
       <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11.5px] text-[var(--win-ink-2)]">
-        <span className="inline-flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-[2px] bg-[var(--win-chart-main)]" />
+        <span className="inline-flex items-center gap-1.5" data-legend-segment="main_path">
+          <span
+            aria-hidden="true"
+            className="inline-flex h-3 w-2.5 flex-col overflow-hidden rounded-[2px] border border-[var(--win-stroke-strong)]"
+          >
+            <span className="h-1/2 w-full bg-[var(--win-layer-subtle)]" />
+            <span className="h-1/2 w-full bg-[var(--win-chart-main)]" />
+          </span>
           {t(lang, 'trendMainPath')}
         </span>
-        <span className="inline-flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-[2px] bg-[var(--win-chart-post)] opacity-75" />
+        <span className="inline-flex items-center gap-1.5" data-legend-segment="post_boot">
+          <span
+            aria-hidden="true"
+            className="inline-flex h-3 w-2.5 flex-col overflow-hidden rounded-[2px] border border-[var(--win-stroke-strong)]"
+          >
+            <span className="h-1/2 w-full" style={POST_BOOT_SWATCH_STYLE} />
+            <span className="h-1/2 w-full bg-[var(--win-layer-subtle)]" />
+          </span>
           {t(lang, 'trendPostBoot')}
         </span>
         <span className="inline-flex items-center gap-1.5">
@@ -120,7 +252,10 @@ export function BootTrendChart({
             {t(lang, 'bootHibernate')}
           </span>
         )}
-        <span className="inline-flex items-center gap-1.5">
+        <span
+          className="inline-flex cursor-help items-center gap-1.5"
+          title={t(lang, 'degradedLegendTooltip')}
+        >
           <span className="h-2 w-2 rounded-full bg-[var(--win-chart-degraded)]" />
           {t(lang, 'trendDegraded')}
         </span>
@@ -131,11 +266,33 @@ export function BootTrendChart({
       </div>
 
       <svg
+        ref={svgRef}
         viewBox={`0 0 ${width} ${height}`}
         className="h-auto w-full overflow-visible select-none"
         role="img"
         aria-label={t(lang, 'trendTitle')}
+        onMouseMove={handleSvgMouseMove}
+        onMouseLeave={handleSvgMouseLeave}
       >
+        <defs>
+          <pattern
+            id="bt-post-boot-hatch"
+            width="6"
+            height="6"
+            patternUnits="userSpaceOnUse"
+            patternTransform="rotate(45)"
+          >
+            <line
+              x1="3"
+              y1="0"
+              x2="3"
+              y2="6"
+              stroke="var(--win-chart-post-stripe)"
+              strokeWidth="1.6"
+            />
+          </pattern>
+        </defs>
+
         {/* Horizontal gridlines & Y-axis labels */}
         {yTicks.map((val) => {
           const y = padTop + plotH - (val / yMax) * plotH;
@@ -163,14 +320,18 @@ export function BootTrendChart({
           );
         })}
 
-        {/* Stacked Bars */}
+        {/* Stacked Bars with full-column contiguous hit slots (#16, #17) */}
         {ordered.map((boot, idx) => {
-          const cx = padLeft + idx * slotW + slotW / 2;
+          const slotX = padLeft + idx * slotW;
+          const cx = slotX + slotW / 2;
           const x = cx - barW / 2;
-          const mainH = (boot.phases.main_path_ms / yMax) * plotH;
-          const postH = (boot.phases.post_boot_ms / yMax) * plotH;
-          const mainY = padTop + plotH - mainH;
-          const postY = mainY - postH;
+          const bar = computeStackedBarGeometry({
+            mainPathMs: boot.phases.main_path_ms,
+            postBootMs: boot.phases.post_boot_ms,
+            yMax,
+            padTop,
+            plotH,
+          });
           const isHovered = hoveredIdx === idx;
           const typeColor =
             boot.boot_type === 'cold'
@@ -184,51 +345,89 @@ export function BootTrendChart({
           return (
             <g
               key={boot.boot_id}
+              data-boot-column={boot.boot_id}
               className="cursor-pointer"
-              onMouseEnter={() => {
+              onMouseEnter={(e) => {
+                syncPointerFromEvent(e);
                 setHoveredIdx(idx);
                 setHoveredBaseline(null);
               }}
-              onMouseLeave={() => setHoveredIdx(null)}
               onClick={() => onSelectBoot?.(boot.boot_id)}
             >
+              {/* Contiguous full-column hit target covering empty space above short bars & top degraded dots */}
+              <rect
+                data-boot-hit-slot={boot.boot_id}
+                x={slotX}
+                y={padTop - topBandH}
+                width={slotW}
+                height={plotH + dotBandH + topBandH}
+                fill="transparent"
+              />
+
               {isHovered && (
-                <rect
-                  x={padLeft + idx * slotW + (slotW >= 8 ? 2 : 0)}
-                  y={padTop}
-                  width={Math.max(2, slotW - (slotW >= 8 ? 4 : 0))}
-                  height={plotH}
-                  rx="4"
-                  fill="var(--win-hover)"
-                />
+                <>
+                  <rect
+                    x={slotX + (slotW >= 8 ? 1 : 0)}
+                    y={padTop}
+                    width={Math.max(2, slotW - (slotW >= 8 ? 2 : 0))}
+                    height={plotH}
+                    rx="4"
+                    fill="var(--win-hover-strong)"
+                    className="pointer-events-none"
+                  />
+                  <line
+                    x1={cx}
+                    x2={cx}
+                    y1={padTop}
+                    y2={padTop + plotH}
+                    stroke="var(--win-stroke-strong)"
+                    strokeWidth="1"
+                    strokeDasharray="2 2"
+                    className="pointer-events-none"
+                  />
+                </>
               )}
 
               {/* MainPath bottom segment */}
-              <rect
-                x={x}
-                y={mainY}
-                width={barW}
-                height={Math.max(1, mainH)}
-                rx={barRx}
-                fill={isHovered ? 'var(--win-chart-main-hover)' : 'var(--win-chart-main)'}
-              />
+              {bar.hasMainPath && (
+                <rect
+                  x={x}
+                  y={bar.mainY}
+                  width={barW}
+                  height={bar.mainH}
+                  rx={barRx}
+                  fill={isHovered ? 'var(--win-chart-main-hover)' : 'var(--win-chart-main)'}
+                />
+              )}
 
-              {/* PostBoot top segment */}
-              <rect
-                x={x}
-                y={postY}
-                width={barW}
-                height={Math.max(1, postH)}
-                rx={barRx}
-                fill={isHovered ? 'var(--win-chart-post-hover)' : 'var(--win-chart-post)'}
-                fillOpacity={isHovered ? '0.88' : '0.68'}
-              />
+              {/* PostBoot top segment (distinct hue + subtle diagonal hatch, #17) */}
+              {bar.hasPostBoot && (
+                <>
+                  <rect
+                    x={x}
+                    y={bar.postY}
+                    width={barW}
+                    height={bar.postH}
+                    rx={barRx}
+                    fill={isHovered ? 'var(--win-chart-post-hover)' : 'var(--win-chart-post)'}
+                  />
+                  <rect
+                    x={x}
+                    y={bar.postY}
+                    width={barW}
+                    height={bar.postH}
+                    rx={barRx}
+                    fill="url(#bt-post-boot-hatch)"
+                    className="pointer-events-none"
+                  />
+                </>
+              )}
 
               {/* Degraded outline dot */}
               {boot.is_degraded && (
                 <circle
                   cx={cx}
-                  cy={postY - 6}
+                  cy={bar.degradedDotY}
                   r={dotR}
                   fill="var(--win-chart-degraded)"
                 />
@@ -281,7 +480,8 @@ export function BootTrendChart({
               key={baseline.id}
               data-baseline-marker={baseline.id}
               className="cursor-pointer"
-              onMouseEnter={() => {
+              onMouseEnter={(e) => {
+                syncPointerFromEvent(e);
                 setHoveredBaseline(baseline);
                 setHoveredIdx(null);
               }}
@@ -329,9 +529,14 @@ export function BootTrendChart({
         })}
       </svg>
 
-      {/* WinUI 3 Flyout Tooltip */}
+      {/* Cursor-following WinUI 3 Flyout Tooltip (#16, #19) */}
       {hoveredBoot && (
-        <div className="pointer-events-none absolute top-2 right-2 z-10 w-60 rounded-lg border border-[var(--win-stroke-strong)] bg-[var(--win-flyout)] p-3 text-[12px] shadow-md backdrop-blur">
+        <div
+          ref={tooltipRef}
+          data-floating-tooltip="boot"
+          style={{ left: tooltipPos.left, top: tooltipPos.top }}
+          className="pointer-events-none absolute z-20 w-[272px] rounded-lg border border-[var(--win-stroke-strong)] bg-[var(--win-flyout)] p-3 text-[12px] shadow-md backdrop-blur"
+        >
           <div className="mb-1.5 flex items-center justify-between gap-2">
             <span className="font-semibold text-[var(--win-ink)]">
               {formatDateTime(hoveredBoot.boot_start_utc, lang)}
@@ -347,12 +552,18 @@ export function BootTrendChart({
                 {formatSeconds(hoveredBoot.phases.total_ms, lang)}
               </span>
             </div>
-            <div className="flex justify-between">
-              <span>{t(lang, 'trendMainPath')}</span>
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2 w-2 rounded-[2px] bg-[var(--win-chart-main)]" />
+                {t(lang, 'trendMainPath')}
+              </span>
               <span>{formatDuration(hoveredBoot.phases.main_path_ms)}</span>
             </div>
-            <div className="flex justify-between">
-              <span>{t(lang, 'trendPostBoot')}</span>
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2 w-2 rounded-[2px]" style={POST_BOOT_SWATCH_STYLE} />
+                {t(lang, 'trendPostBoot')}
+              </span>
               <span>{formatDuration(hoveredBoot.phases.post_boot_ms)}</span>
             </div>
             <div className="flex justify-between">
@@ -364,11 +575,46 @@ export function BootTrendChart({
               <span>{hoveredBoot.startup_apps_count}</span>
             </div>
           </div>
+
+          {hoveredDegradation && (
+            <div className="mt-2 rounded-md border border-[var(--win-danger-stroke)] bg-[var(--win-danger-bg)] px-2.5 py-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--win-danger)]">
+                  <AlertTriangle className="h-3 w-3 shrink-0" />
+                  {t(lang, 'degraded')}
+                </span>
+                {hoveredDegradation.kindLabel && (
+                  <span className="rounded-[4px] border border-[var(--win-danger-stroke)] bg-[var(--win-card)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--win-danger)]">
+                    {hoveredDegradation.kindLabel}
+                  </span>
+                )}
+                {hoveredDegradation.deltaLabel && (
+                  <span className="rounded-[4px] border border-[var(--win-danger-stroke)] bg-[var(--win-card)] px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-[var(--win-danger)]">
+                    {hoveredDegradation.deltaLabel}
+                  </span>
+                )}
+              </div>
+              <p className="mt-1 text-[11px] leading-snug text-[var(--win-ink)]">
+                {hoveredDegradation.tooltipReason}
+              </p>
+            </div>
+          )}
+
+          {onSelectBoot && (
+            <div className="mt-2 text-[10.5px] font-medium text-[var(--win-accent)]">
+              {t(lang, 'trendTooltipClickHint')}
+            </div>
+          )}
         </div>
       )}
 
       {hoveredBaseline && (
-        <div className="pointer-events-none absolute top-2 right-2 z-10 w-64 rounded-lg border border-[var(--win-warning-stroke)] bg-[var(--win-flyout)] p-3 text-[12px] shadow-md backdrop-blur">
+        <div
+          ref={tooltipRef}
+          data-floating-tooltip="baseline"
+          style={{ left: tooltipPos.left, top: tooltipPos.top }}
+          className="pointer-events-none absolute z-20 w-64 rounded-lg border border-[var(--win-warning-stroke)] bg-[var(--win-flyout)] p-3 text-[12px] shadow-md backdrop-blur"
+        >
           <div className="mb-1 flex items-center justify-between">
             <span className="font-semibold text-[var(--win-warning)]">
               {t(lang, 'trendBaselineMarker')}

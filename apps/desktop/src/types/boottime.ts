@@ -22,6 +22,13 @@ export interface BootPhaseBreakdown {
   user_logon_wait_ms: number;
 }
 
+export interface BootDegradationInfo {
+  delta_ms?: number | null;
+  is_step: boolean;
+  is_gradual: boolean;
+  root_cause_identified: boolean;
+}
+
 export interface BootRecord {
   boot_id: string;
   boot_start_utc: string;
@@ -30,6 +37,7 @@ export interface BootRecord {
   boot_start_raw: string | null;
   boot_type: BootType;
   is_degraded: boolean;
+  degradation?: BootDegradationInfo | null;
   firmware_ms: number | null;
   phases: BootPhaseBreakdown;
   startup_apps_count: number;

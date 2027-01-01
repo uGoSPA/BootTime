@@ -91,6 +91,38 @@ const enUS = {
   trendTooltipFirmware: 'Firmware POST',
   trendTooltipTotal: 'Total OS boot',
   trendTooltipStartupApps: 'Startup apps',
+  trendTooltipClickHint: 'Click to inspect phases & slowdowns',
+
+  // Degradation supplementary reasons (#19)
+  degradedLegendTooltip:
+    'Flagged by Windows Event 100/300 (BootIsDegradation) when slower than Windows\' recent rolling baseline — not a comparison against all-time max.',
+  degradedKindStep: 'Step increase',
+  degradedKindGradual: 'Gradual slowdown',
+  degradedKindStepAndGradual: 'Step & gradual',
+  degradedDeltaVsBaseline: '+{delta} vs baseline',
+  degradedRootCauseIdentified: 'Root cause flagged',
+  degradedTooltipStepDelta:
+    'Windows rolling baseline: sudden +{delta} jump vs preceding boots (not all-time max).',
+  degradedTooltipGradualDelta:
+    'Windows rolling baseline: gradual +{delta} slowdown vs preceding boots (not all-time max).',
+  degradedTooltipBothDelta:
+    'Windows rolling baseline: sudden & gradual +{delta} slowdown vs preceding boots (not all-time max).',
+  degradedTooltipDeltaOnly:
+    'Windows rolling baseline: +{delta} slower than preceding boots (not all-time max).',
+  degradedTooltipStepOnly:
+    'Windows rolling baseline: sudden slowdown vs preceding boots (not all-time max).',
+  degradedTooltipGradualOnly:
+    'Windows rolling baseline: gradual slowdown across recent boots (not all-time max).',
+  degradedTooltipBothOnly:
+    'Windows rolling baseline: sudden & gradual slowdown vs preceding boots (not all-time max).',
+  degradedTooltipFallback:
+    'Flagged by Windows rolling baseline as slower than preceding boots (not all-time max).',
+  degradedBannerTitle: 'Flagged as Degraded by Windows',
+  degradedBannerExplain:
+    'Directly reported by Windows Diagnostics-Performance (BootIsDegradation) by comparing this boot against a rolling baseline of immediately preceding boots—so a boot can be flagged even if it is not your longest overall.',
+  degradedBannerTopSlowdowns: 'Companion slowdowns logged for this boot: {items}.',
+  degradedBannerNoSlowdowns:
+    'Windows did not log a specific Event 101–110 slowdown component for this boot; check the phase waterfall below to see which stage increased.',
 
   // Baselines quick strip
   baselinesTitle: 'Recorded Change Baselines',
@@ -588,6 +620,38 @@ const zhCN: Record<TranslationKeys, string> = {
   trendTooltipFirmware: '固件 POST',
   trendTooltipTotal: '系统总开机耗时',
   trendTooltipStartupApps: '启动应用数',
+  trendTooltipClickHint: '点击查看阶段瀑布图与拖慢项',
+
+  // Degradation supplementary reasons (#19)
+  degradedLegendTooltip:
+    '直接读取自 Windows 事件日志（BootIsDegradation），由系统对比此前若干次开机的滚动基线判定，并非与全部历史最长对比。',
+  degradedKindStep: '突发变慢',
+  degradedKindGradual: '渐进变慢',
+  degradedKindStepAndGradual: '突发 + 渐进变慢',
+  degradedDeltaVsBaseline: '较基线 +{delta}',
+  degradedRootCauseIdentified: '系统已识别根因',
+  degradedTooltipStepDelta:
+    'Windows 滚动基线判定：相对前几次开机突发变慢 +{delta}（并非与历史最长对比）。',
+  degradedTooltipGradualDelta:
+    'Windows 滚动基线判定：相对前几次开机渐进变慢 +{delta}（并非与历史最长对比）。',
+  degradedTooltipBothDelta:
+    'Windows 滚动基线判定：相对前几次开机突发且渐进变慢 +{delta}（并非与历史最长对比）。',
+  degradedTooltipDeltaOnly:
+    'Windows 滚动基线判定：较此前基线慢 +{delta}（并非与历史最长对比）。',
+  degradedTooltipStepOnly:
+    'Windows 滚动基线判定：相对前几次开机出现突发变慢（并非与历史最长对比）。',
+  degradedTooltipGradualOnly:
+    'Windows 滚动基线判定：近几次开机呈渐进变慢趋势（并非与历史最长对比）。',
+  degradedTooltipBothOnly:
+    'Windows 滚动基线判定：相对前几次开机出现突发且渐进变慢（并非与历史最长对比）。',
+  degradedTooltipFallback:
+    '由 Windows 滚动基线判定相对前几次开机变慢（并非与历史最长对比）。',
+  degradedBannerTitle: 'Windows 判定本次开机偏慢异常',
+  degradedBannerExplain:
+    '该标记直接读取自 Windows Diagnostics-Performance 日志（BootIsDegradation），由系统将本次开机与此前若干次开机的滚动基线比较得出——因此即使总耗时不是全部历史最长，只要相对前几次显著变慢也会被标红。',
+  degradedBannerTopSlowdowns: '本次同步记录的拖慢项：{items}。',
+  degradedBannerNoSlowdowns:
+    'Windows 未为本次开机单独记录 Event 101–110 拖慢组件，可结合下方阶段瀑布图查看具体变慢的阶段。',
 
   // Baselines quick strip
   baselinesTitle: '已记录的变更基线',

@@ -14,6 +14,7 @@ import { OverviewPage } from '../pages/OverviewPage';
 import { SettingsAiPage } from '../pages/SettingsAiPage';
 import { StartupManagerPage } from '../pages/StartupManagerPage';
 import { WaterfallComparePage } from '../pages/WaterfallComparePage';
+import type { BootRecord } from '../types/boottime';
 
 const noop = () => {};
 
@@ -342,7 +343,7 @@ describe('SSR rendering of all 4 core pages', () => {
         onClearSkippedVersion={noop}
       />,
     );
-    expect(enHtml).toContain('3.7.1');
+    expect(enHtml).toContain('3.7.2');
     expect(enHtml).toContain('Software Updates');
     expect(enHtml).toContain('What&#x27;s New');
     expect(enHtml).toContain('Check for Updates');
@@ -367,7 +368,7 @@ describe('SSR rendering of all 4 core pages', () => {
     expect(zhHtml).toContain('开机对比预设');
     expect(zhHtml).not.toContain('Boot Comparison Presets');
     expect(zhHtml).not.toContain('## Assets');
-    expect(zhHtml).toContain('3.7.1');
+    expect(zhHtml).toContain('3.7.2');
     expect(zhHtml).toContain('MITNC-1.0');
     expect(zhHtml).toContain('Ctrl+5');
   });
@@ -410,7 +411,7 @@ describe('SSR rendering of all 4 core pages', () => {
     const enModal = renderToStaticMarkup(
       <UpdateModal
         open={true}
-        currentVersion="3.7.1"
+        currentVersion="3.7.2"
         edition={check.edition}
         assetName={check.asset_name}
         release={check.latest!}
@@ -434,7 +435,7 @@ describe('SSR rendering of all 4 core pages', () => {
     const zhModal = renderToStaticMarkup(
       <UpdateModal
         open={true}
-        currentVersion="3.7.1"
+        currentVersion="3.7.2"
         edition={check.edition}
         assetName={check.asset_name}
         release={check.latest!}
@@ -459,7 +460,7 @@ describe('SSR rendering of all 4 core pages', () => {
     const progressModal = renderToStaticMarkup(
       <UpdateModal
         open={true}
-        currentVersion="3.7.1"
+        currentVersion="3.7.2"
         edition={check.edition}
         assetName={check.asset_name}
         release={check.latest!}
@@ -568,7 +569,7 @@ describe('SSR rendering of all 4 core pages', () => {
     expect(idleHtml).toContain('text-[var(--win-ink-3)]');
     expect(idleHtml).toContain('opacity-85');
     expect(idleHtml).not.toContain('animate-spin');
-    expect(idleHtml).toContain('v3.7.1');
+    expect(idleHtml).toContain('v3.7.2');
     expect(idleHtml).not.toContain('>v3<');
   });
 
@@ -1099,5 +1100,173 @@ describe('SSR rendering of all 4 core pages', () => {
     expect(html).toContain('data-tick-unit="month"');
     expect(html).toContain('2026/09');
     expect(html).toContain('2026/10');
+  });
+
+  it('renders BootTrendChart full-column hit slots, PostBoot hatch pattern, and 2-tier stacked legend (#16, #17, #19)', async () => {
+    const client = createMockClient();
+    const [boots, baselines] = await Promise.all([
+      client.listBoots(),
+      client.listChangeHistory(),
+    ]);
+
+    const html = renderToStaticMarkup(
+      <BootTrendChart
+        boots={boots}
+        baselines={baselines}
+        lang="zh-CN"
+        onSelectBaseline={noop}
+        onSelectBoot={noop}
+      />,
+    );
+
+    // #16: Every boot has a full-height transparent hit slot covering empty space above short bars & top degraded dots
+    for (const boot of boots) {
+      expect(html).toContain(`data-boot-hit-slot="${boot.boot_id}"`);
+    }
+    expect(html).toContain('height="218"');
+
+    // #17: Distinct centered PostBoot hatch pattern + 2-tier stacked legend swatches + no mismatched opacity hack
+    expect(html).toContain('id="bt-post-boot-hatch"');
+    expect(html).toContain('x1="3"');
+    expect(html).toContain('fill="url(#bt-post-boot-hatch)"');
+    expect(html).toContain('data-legend-segment="main_path"');
+    expect(html).toContain('data-legend-segment="post_boot"');
+    expect(html).not.toContain('fill-opacity="0.68"');
+    expect(html).not.toContain('bg-[var(--win-chart-post)] opacity-75');
+
+    // #19: Degraded legend item explains Windows rolling baseline on hover
+    expect(html).toContain('BootIsDegradation');
+
+    // #17: Fast Startup BootTypeBadge uses matching --win-chart-post-subtle / --win-chart-post-stroke tokens
+    const fastBadgeHtml = renderToStaticMarkup(
+      <BootTypeBadge type="fast_startup" lang="en-US" />,
+    );
+    expect(fastBadgeHtml).toContain('--win-chart-post-subtle');
+    expect(fastBadgeHtml).toContain('--win-chart-post-stroke');
+    expect(fastBadgeHtml).not.toContain('--win-info-bg');
+
+    // #19 + #16: Degraded Hibernate Resume boot with post_boot_ms === 0 renders degraded dot cleanly above mainY
+    const hiberDegraded: BootRecord = {
+      ...boots[0],
+      boot_id: 'boot-hiber-degraded',
+      boot_type: 'hibernate',
+      is_degraded: true,
+      phases: {
+        ...boots[0].phases,
+        main_path_ms: 40_000,
+        post_boot_ms: 0,
+        total_ms: 40_000,
+      },
+    };
+    const hiberHtml = renderToStaticMarkup(
+      <BootTrendChart
+        boots={[hiberDegraded]}
+        baselines={[]}
+        lang="en-US"
+        onSelectBaseline={noop}
+        onSelectBoot={noop}
+      />,
+    );
+    expect(hiberHtml).toContain('data-boot-hit-slot="boot-hiber-degraded"');
+    expect(hiberHtml).toContain('fill="var(--win-chart-degraded)"');
+    expect(hiberHtml).not.toContain('fill="url(#bt-post-boot-hatch)"');
+  });
+
+  it('renders WaterfallComparePage degradation InfoBar for degraded boots with and without Event 100 details (#19)', async () => {
+    const client = createMockClient();
+    const [boots, baselines] = await Promise.all([
+      client.listBoots(),
+      client.listChangeHistory(),
+    ]);
+
+    const degradedBoot = boots.find((b) => b.is_degraded)!;
+    const healthyBoot = boots.find((b) => !b.is_degraded)!;
+    const degradedDetail = await client.getBootDetail({ bootId: degradedBoot.boot_id });
+    const healthyDetail = await client.getBootDetail({ bootId: healthyBoot.boot_id });
+
+    const degradedZhHtml = renderToStaticMarkup(
+      <WaterfallComparePage
+        mode="single"
+        onModeChange={noop}
+        boots={boots}
+        selectedBootId={degradedBoot.boot_id}
+        onSelectBootId={noop}
+        bootDetail={degradedDetail}
+        baselines={baselines}
+        compareSubMode="baseline"
+        onCompareSubModeChange={noop}
+        beforeBootId={boots[boots.length - 1].boot_id}
+        afterBootId={boots[0].boot_id}
+        onBeforeBootChange={noop}
+        onAfterBootChange={noop}
+        selectedBaselineId={baselines[0].id}
+        onSelectBaselineId={noop}
+        compareWindow={undefined}
+        onCompareWindowChange={noop}
+        comparison={null}
+        lang="zh-CN"
+      />,
+    );
+    expect(degradedZhHtml).toContain('data-degradation-banner="true"');
+    expect(degradedZhHtml).toContain('Windows 判定本次开机偏慢异常');
+    expect(degradedZhHtml).toContain('滚动基线');
+
+    // Legacy degraded record (without degradation struct) still renders the rolling-baseline InfoBar
+    const legacyEnHtml = renderToStaticMarkup(
+      <WaterfallComparePage
+        mode="single"
+        onModeChange={noop}
+        boots={boots}
+        selectedBootId={degradedBoot.boot_id}
+        onSelectBootId={noop}
+        bootDetail={{
+          ...degradedDetail,
+          boot: { ...degradedDetail.boot, degradation: null },
+          slowdowns: [],
+        }}
+        baselines={baselines}
+        compareSubMode="baseline"
+        onCompareSubModeChange={noop}
+        beforeBootId={boots[boots.length - 1].boot_id}
+        afterBootId={boots[0].boot_id}
+        onBeforeBootChange={noop}
+        onAfterBootChange={noop}
+        selectedBaselineId={baselines[0].id}
+        onSelectBaselineId={noop}
+        compareWindow={undefined}
+        onCompareWindowChange={noop}
+        comparison={null}
+        lang="en-US"
+      />,
+    );
+    expect(legacyEnHtml).toContain('data-degradation-banner="true"');
+    expect(legacyEnHtml).toContain('Flagged as Degraded by Windows');
+    expect(legacyEnHtml).toContain('Event 101–110');
+
+    // Healthy boot must NOT render the degradation InfoBar
+    const healthyHtml = renderToStaticMarkup(
+      <WaterfallComparePage
+        mode="single"
+        onModeChange={noop}
+        boots={boots}
+        selectedBootId={healthyBoot.boot_id}
+        onSelectBootId={noop}
+        bootDetail={healthyDetail}
+        baselines={baselines}
+        compareSubMode="baseline"
+        onCompareSubModeChange={noop}
+        beforeBootId={boots[boots.length - 1].boot_id}
+        afterBootId={boots[0].boot_id}
+        onBeforeBootChange={noop}
+        onAfterBootChange={noop}
+        selectedBaselineId={baselines[0].id}
+        onSelectBaselineId={noop}
+        compareWindow={undefined}
+        onCompareWindowChange={noop}
+        comparison={null}
+        lang="en-US"
+      />,
+    );
+    expect(healthyHtml).not.toContain('data-degradation-banner');
   });
 });

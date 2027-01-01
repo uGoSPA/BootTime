@@ -7,13 +7,13 @@ use boottime_core::{
     parse_boot_event_100, parse_boottime_launch_uri, parse_event_data, parse_shell_core_event,
     parse_slowdown_event, rank_slowdowns, redact_command_args, resolve_boot_startup,
     resolve_boot_startup_default, sanitize_path, AclManager, AclState, AclStatus,
-    AppIntegrationHost, AttributionConfig, AttributionState, BootEventRead, BootPhaseBreakdown,
-    BootRecord, BootTelemetryHost, BootType, ChangeBaseline, ControlCapability, CoverageStatus,
-    CurrentBootInfo, InMemoryHost, LaunchTarget, LogonAnchor, ParsedShellEvent, PrivacyContext,
-    ReadStatus, RunKeyEvent, ShellCoreSnapshot, SlowdownItem, SlowdownKind, SlowdownPlacement,
-    StartupInventory, StartupInventoryHost, StartupItem, StartupRegistrationState, StartupScope,
-    StartupSourceKind, StartupSourceResult, StartupState, StartupTier, StartupTrigger,
-    WINDOWS_NOTIFICATIONS_SETTINGS_URI, WINDOWS_STARTUP_SETTINGS_URI,
+    AppIntegrationHost, AttributionConfig, AttributionState, BootDegradationInfo, BootEventRead,
+    BootPhaseBreakdown, BootRecord, BootTelemetryHost, BootType, ChangeBaseline, ControlCapability,
+    CoverageStatus, CurrentBootInfo, InMemoryHost, LaunchTarget, LogonAnchor, ParsedShellEvent,
+    PrivacyContext, ReadStatus, RunKeyEvent, ShellCoreSnapshot, SlowdownItem, SlowdownKind,
+    SlowdownPlacement, StartupInventory, StartupInventoryHost, StartupItem,
+    StartupRegistrationState, StartupScope, StartupSourceKind, StartupSourceResult, StartupState,
+    StartupTier, StartupTrigger, WINDOWS_NOTIFICATIONS_SETTINGS_URI, WINDOWS_STARTUP_SETTINGS_URI,
 };
 
 fn ts(s: &str) -> DateTime<Utc> {
@@ -40,6 +40,7 @@ fn sample_boot(
         boot_start_raw: Some(start.to_string()),
         boot_type: BootType::Cold,
         is_degraded: false,
+        degradation: None,
         firmware_ms,
         phases: BootPhaseBreakdown {
             firmware_ms,
@@ -1687,4 +1688,181 @@ fn synthesize_resume_records_handles_fast_startup_hibernate_sleep_and_dedup() {
     assert_eq!(hiber_delta.before_ms, Some(1465));
     assert_eq!(hiber_delta.after_ms, Some(2997));
     assert_eq!(hiber_delta.delta_ms, 1532);
+}
+
+#[test]
+fn parse_event_100_degradation_details_and_legacy_compat() {
+    // Real Windows Event 100 degraded payload (step degradation with +20.05s delta).
+    let step_xml = r#"<Event>
+        <System>
+            <EventID>100</EventID>
+            <TimeCreated SystemTime="2026-12-24T00:49:35.9022209Z"/>
+        </System>
+        <EventData>
+            <Data Name="BootStartTime">2026-12-24T00:47:32.7138439Z</Data>
+            <Data Name="BootTime">72787</Data>
+            <Data Name="MainPathBootTime">29987</Data>
+            <Data Name="BootPostBootTime">42800</Data>
+            <Data Name="BootIsDegradation">true</Data>
+            <Data Name="BootIsStepDegradation">true</Data>
+            <Data Name="BootIsGradualDegradation">false</Data>
+            <Data Name="BootDegradationDelta">20051</Data>
+            <Data Name="BootIsRootCauseIdentified">true</Data>
+            <Data Name="BootNumStartupApps">6</Data>
+        </EventData>
+    </Event>"#;
+
+    let step_boot = parse_boot_event_100(step_xml, None, None).expect("step degraded boot");
+    assert!(step_boot.is_degraded);
+    assert_eq!(
+        step_boot.degradation,
+        Some(BootDegradationInfo {
+            delta_ms: Some(20_051),
+            is_step: true,
+            is_gradual: false,
+            root_cause_identified: true,
+        })
+    );
+
+    // Gradual degradation without root cause identified.
+    let gradual_xml = r#"<Event>
+        <System>
+            <EventID>100</EventID>
+            <TimeCreated SystemTime="2026-12-25T00:49:35.000Z"/>
+        </System>
+        <EventData>
+            <Data Name="BootStartTime">2026-12-25T00:47:32.000Z</Data>
+            <Data Name="BootTime">65000</Data>
+            <Data Name="MainPathBootTime">28000</Data>
+            <Data Name="BootPostBootTime">37000</Data>
+            <Data Name="BootIsDegradation">true</Data>
+            <Data Name="BootIsStepDegradation">false</Data>
+            <Data Name="BootIsGradualDegradation">true</Data>
+            <Data Name="BootDegradationDelta">8500</Data>
+            <Data Name="BootIsRootCauseIdentified">false</Data>
+        </EventData>
+    </Event>"#;
+    let gradual_boot =
+        parse_boot_event_100(gradual_xml, None, None).expect("gradual degraded boot");
+    assert!(gradual_boot.is_degraded);
+    assert_eq!(
+        gradual_boot.degradation,
+        Some(BootDegradationInfo {
+            delta_ms: Some(8_500),
+            is_step: false,
+            is_gradual: true,
+            root_cause_identified: false,
+        })
+    );
+
+    // Degraded flag set with delta=0 and no sub-flags produces degradation=None (UI shows fallback).
+    let minimal_xml = r#"<Event>
+        <System>
+            <EventID>100</EventID>
+            <TimeCreated SystemTime="2026-12-26T00:49:35.000Z"/>
+        </System>
+        <EventData>
+            <Data Name="BootStartTime">2026-12-26T00:47:32.000Z</Data>
+            <Data Name="BootTime">60000</Data>
+            <Data Name="MainPathBootTime">25000</Data>
+            <Data Name="BootPostBootTime">35000</Data>
+            <Data Name="BootIsDegradation">true</Data>
+            <Data Name="BootDegradationDelta">0</Data>
+        </EventData>
+    </Event>"#;
+    let minimal_boot = parse_boot_event_100(minimal_xml, None, None).expect("minimal degraded");
+    assert!(minimal_boot.is_degraded);
+    assert_eq!(minimal_boot.degradation, None);
+
+    // Non-degraded boot omits degradation even if stray delta is present.
+    let healthy_xml = r#"<Event>
+        <System>
+            <EventID>100</EventID>
+            <TimeCreated SystemTime="2026-12-27T00:49:35.000Z"/>
+        </System>
+        <EventData>
+            <Data Name="BootStartTime">2026-12-27T00:47:32.000Z</Data>
+            <Data Name="BootTime">48000</Data>
+            <Data Name="MainPathBootTime">24000</Data>
+            <Data Name="BootPostBootTime">24000</Data>
+            <Data Name="BootIsDegradation">false</Data>
+            <Data Name="BootDegradationDelta">0</Data>
+        </EventData>
+    </Event>"#;
+    let healthy_boot = parse_boot_event_100(healthy_xml, None, None).expect("healthy boot");
+    assert!(!healthy_boot.is_degraded);
+    assert_eq!(healthy_boot.degradation, None);
+
+    // Legacy JSON without the `degradation` field deserializes cleanly with `None`.
+    let mut legacy_val = serde_json::to_value(&step_boot).expect("serialize");
+    legacy_val.as_object_mut().unwrap().remove("degradation");
+    let decoded: BootRecord = serde_json::from_value(legacy_val).expect("legacy deserialize");
+    assert!(decoded.is_degraded);
+    assert_eq!(decoded.degradation, None);
+
+    // Zero delta alone does not count as populated details.
+    let zero_only = BootDegradationInfo {
+        delta_ms: Some(0),
+        is_step: false,
+        is_gradual: false,
+        root_cause_identified: false,
+    };
+    assert!(!zero_only.has_details());
+
+    // Negative or malformed BootDegradationDelta must not drop the entire Event 100 record.
+    let negative_delta_xml = r#"<Event>
+        <System>
+            <EventID>100</EventID>
+            <TimeCreated SystemTime="2026-12-28T00:49:35.000Z"/>
+        </System>
+        <EventData>
+            <Data Name="BootStartTime">2026-12-28T00:47:32.000Z</Data>
+            <Data Name="BootTime">61000</Data>
+            <Data Name="MainPathBootTime">26000</Data>
+            <Data Name="BootPostBootTime">35000</Data>
+            <Data Name="BootIsDegradation">true</Data>
+            <Data Name="BootIsStepDegradation">true</Data>
+            <Data Name="BootDegradationDelta">-1</Data>
+        </EventData>
+    </Event>"#;
+    let neg_boot =
+        parse_boot_event_100(negative_delta_xml, None, None).expect("negative delta tolerated");
+    assert!(neg_boot.is_degraded);
+    assert_eq!(
+        neg_boot.degradation,
+        Some(BootDegradationInfo {
+            delta_ms: None,
+            is_step: true,
+            is_gradual: false,
+            root_cause_identified: false,
+        })
+    );
+
+    // Event 300 falls through zero/negative primary delta fields to secondary positive delta fields.
+    let e300_xml = r#"<Event>
+        <System>
+            <EventID>300</EventID>
+            <TimeCreated SystemTime="2026-12-28T02:00:00.000Z"/>
+        </System>
+        <EventData>
+            <Data Name="ResumeTime">5500</Data>
+            <Data Name="ResumeIsDegradation">true</Data>
+            <Data Name="ResumeDegradationDelta">0</Data>
+            <Data Name="StandbyDegradationDelta">-5</Data>
+            <Data Name="DegradationDelta">4200</Data>
+            <Data Name="ResumeIsGradualDegradation">true</Data>
+        </EventData>
+    </Event>"#;
+    let e300 = boottime_core::parse_standby_resume_event_300(e300_xml)
+        .expect("event 300 degradation fallback");
+    assert!(e300.is_degraded);
+    assert_eq!(
+        e300.degradation,
+        Some(BootDegradationInfo {
+            delta_ms: Some(4_200),
+            is_step: false,
+            is_gradual: true,
+            root_cause_identified: false,
+        })
+    );
 }

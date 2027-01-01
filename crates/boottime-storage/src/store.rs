@@ -67,11 +67,21 @@ impl HistoryStore {
     /// to existing slowdowns or attribution rows.
     pub fn upsert_boot(&self, record: &BootRecord) -> Result<(), StorageError> {
         let mut effective_buf: Option<BootRecord> = None;
-        if record.boot_type == BootType::Unknown {
+        let needs_boot_type = record.boot_type == BootType::Unknown;
+        let needs_degradation = record.is_degraded && record.degradation.is_none();
+        if needs_boot_type || needs_degradation {
             if let Some(existing) = self.get_boot(&record.boot_id)? {
-                if existing.boot_type != BootType::Unknown {
-                    let mut cloned = record.clone();
+                let mut cloned = record.clone();
+                let mut modified = false;
+                if needs_boot_type && existing.boot_type != BootType::Unknown {
                     cloned.boot_type = existing.boot_type;
+                    modified = true;
+                }
+                if needs_degradation && existing.degradation.is_some() {
+                    cloned.degradation = existing.degradation;
+                    modified = true;
+                }
+                if modified {
                     effective_buf = Some(cloned);
                 }
             }

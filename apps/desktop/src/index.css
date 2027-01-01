@@ -57,8 +57,11 @@
   /* Chart semantic palette (aligned with Argus) */
   --win-chart-main: #0067c0;
   --win-chart-main-hover: #005a9e;
-  --win-chart-post: #0a8bbd;
-  --win-chart-post-hover: #097aa6;
+  --win-chart-post: #7b5cd6;
+  --win-chart-post-hover: #6747c4;
+  --win-chart-post-subtle: rgba(123, 92, 214, 0.09);
+  --win-chart-post-stroke: rgba(123, 92, 214, 0.25);
+  --win-chart-post-stripe: rgba(255, 255, 255, 0.26);
   --win-chart-baseline: #c27a00;
   --win-chart-degraded: #c42b1c;
   --win-chart-grid: rgba(0, 0, 0, 0.065);
@@ -112,8 +115,11 @@
 
   --win-chart-main: #4cc2ff;
   --win-chart-main-hover: #6ad0ff;
-  --win-chart-post: #46cff4;
-  --win-chart-post-hover: #70dbf7;
+  --win-chart-post: #a98bff;
+  --win-chart-post-hover: #bea6ff;
+  --win-chart-post-subtle: rgba(169, 139, 255, 0.14);
+  --win-chart-post-stroke: rgba(169, 139, 255, 0.32);
+  --win-chart-post-stripe: rgba(20, 20, 24, 0.24);
   --win-chart-baseline: #f4b446;
   --win-chart-degraded: #ff6a5c;
   --win-chart-grid: rgba(255, 255, 255, 0.065);

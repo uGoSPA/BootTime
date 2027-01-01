@@ -53,6 +53,7 @@ fn make_boot(
         boot_start_raw: Some(boot_start_raw),
         boot_type,
         is_degraded: main_ms > 20_000,
+        degradation: None,
         firmware_ms,
         phases: BootPhaseBreakdown {
             firmware_ms,
@@ -910,4 +911,69 @@ fn cli_update_subcommand_checks_and_applies_by_edition() {
 
     // MCP stays strictly 7 read-only tools.
     assert_eq!(READ_ONLY_TOOLS.len(), 7);
+}
+
+#[test]
+fn cli_phases_and_mcp_expose_supplementary_degradation_reason() {
+    let mut boot = make_boot(
+        "2026-12-24T00:47:32.000Z",
+        BootType::Cold,
+        Some(4_900),
+        29_987,
+        42_800,
+        6,
+    );
+    boot.is_degraded = true;
+    boot.degradation = Some(boottime_core::BootDegradationInfo {
+        delta_ms: Some(20_051),
+        is_step: true,
+        is_gradual: false,
+        root_cause_identified: true,
+    });
+
+    let host = InMemoryHost::new().with_boot_events(BootEventRead::ok(vec![boot]));
+    let store = HistoryStore::open_in_memory().unwrap();
+    let ctx = AppContext {
+        telemetry: &host,
+        startup: &host,
+        acl: &host,
+        integration: &host,
+        updater: &host,
+        store: &store,
+        privacy: privacy_ctx(),
+        use_color: false,
+        lang_override: Some(Lang::En),
+    };
+
+    let en_phases = run_args(&["boottime", "--lang", "en", "phases"], &ctx);
+    assert!(en_phases.contains("Degraded"));
+    assert!(en_phases.contains("step increase"));
+    assert!(en_phases.contains("+20.1s vs Windows baseline"));
+    assert!(en_phases.contains("root cause flagged"));
+
+    let zh_phases = run_args(&["boottime", "--lang", "zh", "phases"], &ctx);
+    assert!(zh_phases.contains("偏慢异常"));
+    assert!(zh_phases.contains("突发变慢"));
+    assert!(zh_phases.contains("较基线 +20.1 秒"));
+    assert!(zh_phases.contains("系统已识别根因"));
+
+    // Zero delta must not render "+0.0s" and falls back cleanly when no other flags are set.
+    let zero_only = boottime_core::BootDegradationInfo {
+        delta_ms: Some(0),
+        is_step: false,
+        is_gradual: false,
+        root_cause_identified: false,
+    };
+    let en_zero = boottime_cli::i18n::Text::new(Lang::En).degradation_note(Some(&zero_only));
+    assert!(!en_zero.contains("+0.0s"));
+    assert!(en_zero.contains("rolling baseline"));
+
+    let json_phases = run_args(&["boottime", "phases", "--json"], &ctx);
+    let parsed: Value = serde_json::from_str(&json_phases).expect("valid json");
+    assert_eq!(parsed["record"]["degradation"]["delta_ms"], 20_051);
+    assert_eq!(parsed["record"]["degradation"]["is_step"], true);
+    assert_eq!(
+        parsed["record"]["degradation"]["root_cause_identified"],
+        true
+    );
 }

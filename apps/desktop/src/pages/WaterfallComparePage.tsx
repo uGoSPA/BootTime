@@ -32,6 +32,7 @@ import {
   formatSeconds,
   formatSignedOffset,
 } from '../utils/format';
+import { describeBootDegradation } from '../utils/degradation';
 
 export type WaterfallMode = 'single' | 'compare';
 export type CompareSubMode = 'boots' | 'baseline';
@@ -94,6 +95,9 @@ export function WaterfallComparePage({
     bootDetail?.slowdowns.filter((s) => s.placement === 'before_desktop') ?? [];
   const unknownSlowdowns =
     bootDetail?.slowdowns.filter((s) => s.placement === 'unknown') ?? [];
+  const degradationSummary = bootDetail
+    ? describeBootDegradation(bootDetail.boot, lang, bootDetail.slowdowns)
+    : null;
 
   return (
     <div className="space-y-5">
@@ -165,7 +169,10 @@ export function WaterfallComparePage({
               <div className="flex flex-wrap items-center gap-2">
                 <BootTypeBadge type={bootDetail.boot.boot_type} lang={lang} />
                 {bootDetail.boot.is_degraded && (
-                  <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-[4px] border border-[var(--win-danger-stroke)] bg-[var(--win-danger-bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--win-danger)]">
+                  <span
+                    title={degradationSummary?.tooltipReason}
+                    className="inline-flex cursor-help items-center gap-1 whitespace-nowrap rounded-[4px] border border-[var(--win-danger-stroke)] bg-[var(--win-danger-bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--win-danger)]"
+                  >
                     <AlertTriangle className="h-3 w-3" />
                     {t(lang, 'degraded')}
                   </span>
@@ -173,6 +180,45 @@ export function WaterfallComparePage({
               </div>
             )}
           </section>
+
+          {degradationSummary && (
+            <section
+              data-degradation-banner="true"
+              className="flex items-start gap-3 rounded-lg border border-[var(--win-danger-stroke)] bg-[var(--win-danger-bg)] px-4 py-3 text-[12px]"
+            >
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--win-danger)]" />
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-semibold text-[var(--win-danger)]">
+                    {degradationSummary.bannerTitle}
+                  </span>
+                  {degradationSummary.kindLabel && (
+                    <span className="rounded-[4px] border border-[var(--win-danger-stroke)] bg-[var(--win-card)] px-2 py-0.5 text-[11px] font-medium text-[var(--win-danger)]">
+                      {degradationSummary.kindLabel}
+                    </span>
+                  )}
+                  {degradationSummary.deltaLabel && (
+                    <span className="rounded-[4px] border border-[var(--win-danger-stroke)] bg-[var(--win-card)] px-2 py-0.5 text-[11px] font-medium tabular-nums text-[var(--win-danger)]">
+                      {degradationSummary.deltaLabel}
+                    </span>
+                  )}
+                  {degradationSummary.rootCauseLabel && (
+                    <span className="rounded-[4px] border border-[var(--win-stroke)] bg-[var(--win-card)] px-2 py-0.5 text-[11px] font-medium text-[var(--win-ink-2)]">
+                      {degradationSummary.rootCauseLabel}
+                    </span>
+                  )}
+                </div>
+                <p className="leading-relaxed text-[var(--win-ink)]">
+                  {degradationSummary.bannerExplain}
+                </p>
+                {degradationSummary.slowdownNote && (
+                  <p className="text-[11.5px] leading-relaxed text-[var(--win-ink-2)]">
+                    {degradationSummary.slowdownNote}
+                  </p>
+                )}
+              </div>
+            </section>
+          )}
 
           {bootDetail && (
             <>

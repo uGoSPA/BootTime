@@ -50,6 +50,8 @@ export interface AccentCssTokens {
   chartMainHover: string;
   chartPost: string;
   chartPostHover: string;
+  chartPostSubtle: string;
+  chartPostStroke: string;
 }
 
 export interface AccentPresetDefinition {
@@ -181,6 +183,18 @@ function relativeLuminance(hex: string): number {
   return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
 }
 
+function perceptualDistance(hexA: string, hexB: string): number {
+  const a = hexToRgb(hexA);
+  const b = hexToRgb(hexB);
+  const rMean = (a.r + b.r) / 2;
+  const dr = a.r - b.r;
+  const dg = a.g - b.g;
+  const db = a.b - b.b;
+  return Math.sqrt(
+    (2 + rMean / 256) * dr * dr + 4 * dg * dg + (2 + (255 - rMean) / 256) * db * db,
+  );
+}
+
 function contrastRatio(hexA: string, hexB: string): number {
   const l1 = relativeLuminance(hexA);
   const l2 = relativeLuminance(hexB);
@@ -233,6 +247,8 @@ function buildPresetTokens(
     chartMainHover,
     chartPost,
     chartPostHover,
+    chartPostSubtle: rgba(chartPost, isDark ? 0.14 : 0.09),
+    chartPostStroke: rgba(chartPost, isDark ? 0.32 : 0.25),
   };
 }
 
@@ -248,8 +264,8 @@ export const ACCENT_PRESETS: Record<AccentPresetId, AccentPresetDefinition> = {
       '#ffffff',
       '#c42b1c',
       '#a82417',
-      '#e36455',
-      '#d15142',
+      '#5362c9',
+      '#414fb5',
       false,
     ),
     dark: buildPresetTokens(
@@ -259,8 +275,8 @@ export const ACCENT_PRESETS: Record<AccentPresetId, AccentPresetDefinition> = {
       '#330805',
       '#ff7870',
       '#ff918a',
-      '#ff9f87',
-      '#ffb4a1',
+      '#8da0ff',
+      '#a8b6ff',
       true,
     ),
   },
@@ -275,8 +291,8 @@ export const ACCENT_PRESETS: Record<AccentPresetId, AccentPresetDefinition> = {
       '#ffffff',
       '#c8560d',
       '#ae4808',
-      '#eb8b38',
-      '#d67826',
+      '#0e8396',
+      '#0a6d7d',
       false,
     ),
     dark: buildPresetTokens(
@@ -286,8 +302,8 @@ export const ACCENT_PRESETS: Record<AccentPresetId, AccentPresetDefinition> = {
       '#331500',
       '#ff9d57',
       '#ffb075',
-      '#ffbe73',
-      '#ffce94',
+      '#47c7de',
+      '#6cd5e8',
       true,
     ),
   },
@@ -302,8 +318,8 @@ export const ACCENT_PRESETS: Record<AccentPresetId, AccentPresetDefinition> = {
       '#ffffff',
       '#b88600',
       '#9c7100',
-      '#e0b422',
-      '#cc9f14',
+      '#1d76b8',
+      '#166199',
       false,
     ),
     dark: buildPresetTokens(
@@ -313,8 +329,8 @@ export const ACCENT_PRESETS: Record<AccentPresetId, AccentPresetDefinition> = {
       '#2b1f00',
       '#f5c842',
       '#ffd666',
-      '#ffe07a',
-      '#ffea9e',
+      '#5cb4f5',
+      '#7dc5fa',
       true,
     ),
   },
@@ -329,8 +345,8 @@ export const ACCENT_PRESETS: Record<AccentPresetId, AccentPresetDefinition> = {
       '#ffffff',
       '#0f7b37',
       '#0c662d',
-      '#2ba66c',
-      '#218e5b',
+      '#1b74c9',
+      '#145fa8',
       false,
     ),
     dark: buildPresetTokens(
@@ -340,8 +356,8 @@ export const ACCENT_PRESETS: Record<AccentPresetId, AccentPresetDefinition> = {
       '#032613',
       '#4fd18b',
       '#6ade9f',
-      '#70e0b2',
-      '#8feac5',
+      '#5bb8ff',
+      '#7dc8ff',
       true,
     ),
   },
@@ -356,8 +372,8 @@ export const ACCENT_PRESETS: Record<AccentPresetId, AccentPresetDefinition> = {
       '#ffffff',
       '#007c89',
       '#006873',
-      '#24aeb8',
-      '#1996a0',
+      '#5b5fd6',
+      '#484cc2',
       false,
     ),
     dark: buildPresetTokens(
@@ -367,8 +383,8 @@ export const ACCENT_PRESETS: Record<AccentPresetId, AccentPresetDefinition> = {
       '#002629',
       '#3dd5e0',
       '#5ee0e9',
-      '#6ee3f2',
-      '#91ecf7',
+      '#939bff',
+      '#adb3ff',
       true,
     ),
   },
@@ -383,8 +399,8 @@ export const ACCENT_PRESETS: Record<AccentPresetId, AccentPresetDefinition> = {
       '#ffffff',
       '#0067c0',
       '#005a9e',
-      '#0a8bbd',
-      '#097aa6',
+      '#7b5cd6',
+      '#6747c4',
       false,
     ),
     dark: buildPresetTokens(
@@ -394,8 +410,8 @@ export const ACCENT_PRESETS: Record<AccentPresetId, AccentPresetDefinition> = {
       '#00213b',
       '#4cc2ff',
       '#6ad0ff',
-      '#46cff4',
-      '#70dbf7',
+      '#a98bff',
+      '#bea6ff',
       true,
     ),
   },
@@ -410,8 +426,8 @@ export const ACCENT_PRESETS: Record<AccentPresetId, AccentPresetDefinition> = {
       '#ffffff',
       '#6b47c6',
       '#5a39ad',
-      '#9671e8',
-      '#835bd9',
+      '#0e8599',
+      '#0a6f80',
       false,
     ),
     dark: buildPresetTokens(
@@ -421,8 +437,8 @@ export const ACCENT_PRESETS: Record<AccentPresetId, AccentPresetDefinition> = {
       '#1e0d42',
       '#b194ff',
       '#c3acff',
-      '#caabff',
-      '#dac4ff',
+      '#45d0e6',
+      '#6bdcf0',
       true,
     ),
   },
@@ -437,8 +453,8 @@ export const ACCENT_PRESETS: Record<AccentPresetId, AccentPresetDefinition> = {
       '#ffffff',
       '#b81d66',
       '#9c1655',
-      '#e35496',
-      '#cf4082',
+      '#5a5cd6',
+      '#4749c2',
       false,
     ),
     dark: buildPresetTokens(
@@ -448,8 +464,8 @@ export const ACCENT_PRESETS: Record<AccentPresetId, AccentPresetDefinition> = {
       '#38051c',
       '#ff7ab8',
       '#ff94c6',
-      '#ffa1d4',
-      '#ffb8e0',
+      '#9992ff',
+      '#b1abff',
       true,
     ),
   },
@@ -482,6 +498,50 @@ export function resolveEffectiveAccent(
   return isAccentPresetId(pref) ? pref : DEFAULT_ACCENT;
 }
 
+/**
+ * Derives a high-contrast secondary color for PostBoot bars & Fast Startup indicators
+ * that stays unmistakably distinct from `accentHex` (including neutral/gray, blue-gray,
+ * royal-blue, and cyan Windows 11 system accents) without colliding with semantic red
+ * (degraded) or amber (#17).
+ */
+function deriveDistinctChartPost(accentHex: string, isDark: boolean): string {
+  const hsl = rgbToHsl(hexToRgb(accentHex));
+
+  // Achromatic / near-gray system accents (e.g., Windows 11 Slate / Graphite):
+  // hue shifting has no effect when saturation ≈ 0, so pair neutral MainPath with
+  // a crisp cool steel-blue PostBoot color.
+  if (hsl.s < 0.15) {
+    return isDark ? '#66b2ff' : '#1f70b8';
+  }
+
+  // Curated cool/jewel candidate hues that avoid semantic red (degraded) and amber (baseline/hibernate).
+  const candidateHues = [266, 244, 212, 186, 160];
+  const saturation = isDark ? 0.86 : 0.74;
+  const surface = isDark ? '#2c2c2c' : '#ffffff';
+  const minContrast = isDark ? 5.0 : 4.2;
+
+  let bestCandidate = isDark ? '#a98bff' : '#7b5cd6';
+  let bestDistance = -1;
+
+  for (const targetHue of candidateHues) {
+    let lightness = isDark ? 0.72 : 0.42;
+    let candidate = rgbToHex(hslToRgb({ h: targetHue, s: saturation, l: lightness }));
+    for (let step = 0; step < 12 && contrastRatio(candidate, surface) < minContrast; step++) {
+      lightness = isDark
+        ? clamp(lightness + 0.025, 0.55, 0.88)
+        : clamp(lightness - 0.025, 0.2, 0.45);
+      candidate = rgbToHex(hslToRgb({ h: targetHue, s: saturation, l: lightness }));
+    }
+    const distance = perceptualDistance(accentHex, candidate);
+    if (distance > bestDistance) {
+      bestDistance = distance;
+      bestCandidate = candidate;
+    }
+  }
+
+  return bestCandidate;
+}
+
 function deriveSystemTokens(
   systemAppearance: SystemAppearance,
   isDark: boolean,
@@ -500,7 +560,7 @@ function deriveSystemTokens(
   const accentPress = shiftHsl(accent, 0, isDark ? -0.055 : -0.105);
   const onAccent = pickAccessibleOnAccent(accent);
 
-  const chartPost = shiftHsl(accent, 22, isDark ? 0.06 : 0.14);
+  const chartPost = deriveDistinctChartPost(accent, isDark);
   const chartPostHover = shiftHsl(chartPost, 0, isDark ? 0.06 : -0.06);
 
   return buildPresetTokens(
@@ -552,6 +612,8 @@ export function applyAccent(
     style.setProperty('--win-chart-main-hover', tokens.chartMainHover);
     style.setProperty('--win-chart-post', tokens.chartPost);
     style.setProperty('--win-chart-post-hover', tokens.chartPostHover);
+    style.setProperty('--win-chart-post-subtle', tokens.chartPostSubtle);
+    style.setProperty('--win-chart-post-stroke', tokens.chartPostStroke);
   }
   if (persist && typeof window !== 'undefined') {
     try {
