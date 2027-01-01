@@ -209,28 +209,10 @@ make build          # Build release CLI + standalone BootTime.exe
 make clean          # Clean Rust & UI build artifacts (keeps node_modules; use distclean to wipe all)
 ```
 
-Or run commands directly:
+### CI & Release Workflows
 
-Rust workspace checks:
-
-```sh
-cargo fmt --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
-```
-
-Desktop UI checks (runs in interactive Demo Mode outside Tauri):
-
-```sh
-cd apps/desktop
-pnpm install --frozen-lockfile
-pnpm typecheck
-pnpm test
-pnpm build
-```
-
-- [.github/workflows/ci.yml](.github/workflows/ci.yml) verifies Ubuntu (Rust, shell scripts, frontend) and Windows (Rust, PowerShell scripts, frontend, `src-tauri`).
-- [.github/workflows/release.yml](.github/workflows/release.yml) builds `x64`/`arm64` CLI binaries, bundles `boottime.exe` into the NSIS installer, generates `SHA256SUMS.txt`, and publishes tagged `v*` releases.
+- [.github/workflows/ci.yml](.github/workflows/ci.yml) verifies Ubuntu (Rust, shell scripts, release-notes script tests, frontend) and Windows (Rust, PowerShell scripts, frontend, `src-tauri`).
+- [.github/workflows/release.yml](.github/workflows/release.yml) builds `x64`/`arm64` CLI binaries, bundles `boottime.exe` into the NSIS installer, generates `SHA256SUMS.txt` and bilingual release notes, and publishes tagged `v*` releases.
 
 ## 🙏 Acknowledgments
 

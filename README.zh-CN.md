@@ -209,28 +209,10 @@ make build          # 构建发布版 CLI 与独立桌面端 BootTime.exe
 make clean          # 清理 Rust 与前端构建产物（保留 node_modules；全清用 make distclean）
 ```
 
-也可直接执行底层命令：
+### CI 与发布工作流
 
-Rust 工作区校验：
-
-```sh
-cargo fmt --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
-```
-
-桌面端前端校验（非 Tauri 环境自动进入交互式演示模式）：
-
-```sh
-cd apps/desktop
-pnpm install --frozen-lockfile
-pnpm typecheck
-pnpm test
-pnpm build
-```
-
-- [.github/workflows/ci.yml](.github/workflows/ci.yml) 在 Ubuntu（Rust、Shell 脚本、前端）与 Windows（Rust、PowerShell 脚本、前端、`src-tauri`）双平台自动运行校验。
-- [.github/workflows/release.yml](.github/workflows/release.yml) 在推送 `v*` 标签时构建 `x64`/`arm64` 产物、随 NSIS 安装包打包 `boottime.exe`、生成 `SHA256SUMS.txt` 并发布至 GitHub Releases。
+- [.github/workflows/ci.yml](.github/workflows/ci.yml) 在 Ubuntu（Rust、Shell 脚本、发布说明脚本测试、前端）与 Windows（Rust、PowerShell 脚本、前端、`src-tauri`）双平台自动运行校验。
+- [.github/workflows/release.yml](.github/workflows/release.yml) 在推送 `v*` 标签时构建 `x64`/`arm64` 产物、随 NSIS 安装包打包 `boottime.exe`、生成 `SHA256SUMS.txt` 与双语更新说明并发布至 GitHub Releases。
 
 ## 🙏 鸣谢
 
