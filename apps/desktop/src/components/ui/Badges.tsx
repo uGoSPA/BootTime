@@ -208,7 +208,7 @@ export function ToastStack({
         return (
           <div
             key={toast.id}
-            className="relative flex max-w-sm items-start gap-2.5 overflow-hidden rounded-lg border border-[var(--win-stroke-strong)] bg-[var(--win-flyout)] py-2.5 pr-3 pl-4 text-[13px] text-[var(--win-ink)] shadow-lg backdrop-blur"
+            className="win-motion-toast relative flex max-w-sm items-start gap-2.5 overflow-hidden rounded-lg border border-[var(--win-stroke-strong)] bg-[var(--win-flyout)] py-2.5 pr-3 pl-4 text-[13px] text-[var(--win-ink)] shadow-lg backdrop-blur"
           >
             <span aria-hidden="true" className={`absolute inset-y-0 left-0 w-[3px] ${barColor}`} />
             {toast.kind === 'error' ? (

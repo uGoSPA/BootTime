@@ -193,7 +193,9 @@ export function Layout({
 
       {/* Windows 11 Layered Page Surface */}
       <main className="min-w-0 flex-1 border-t border-[var(--win-stroke)] bg-[var(--win-surface)] px-5 py-6 sm:px-7 lg:px-8 md:mt-2 md:rounded-tl-lg md:border-l">
-        <div className="mx-auto max-w-[1160px] space-y-5">{children}</div>
+        <div key={activePage} className="win-motion-page mx-auto max-w-[1160px] space-y-5">
+          {children}
+        </div>
       </main>
     </div>
   );

@@ -39,12 +39,9 @@ import {
 import { formatBytes, formatDateTime } from '../utils/format';
 import type { ThemePreference } from '../utils/theme';
 
-interface SettingsAiPageProps {
-  overview: BootOverviewDto;
-  mcpConfig: McpConfigDto | null;
-  baselines: ChangeBaseline[];
-  backgroundSettings: BackgroundSettings | null;
-  bgBusy: boolean;
+export interface SettingsBackgroundSection {
+  settings: BackgroundSettings | null;
+  busy: boolean;
   onToggleStartupTask: (enabled: boolean) => void;
   onTogglePostBootNotify: (enabled: boolean) => void;
   onToggleHibernateNotify?: (enabled: boolean) => void;
@@ -53,10 +50,16 @@ interface SettingsAiPageProps {
   onToggleAlwaysRunAsAdmin?: (enabled: boolean) => void;
   onRelaunchAsAdmin?: () => void;
   onOpenWindowsSettings: (uri: string) => void;
-  updateSettings?: UpdateSettings | null;
-  updateBusy?: boolean;
-  onToggleAutoCheckUpdates?: (enabled: boolean) => void;
+}
+
+export interface SettingsUpdatesSection {
+  settings?: UpdateSettings | null;
+  busy?: boolean;
+  onToggleAutoCheck?: (enabled: boolean) => void;
   onClearSkippedVersion?: () => void;
+}
+
+export interface SettingsAppearanceSection {
   lang: Lang;
   onLangChange: (lang: Lang) => void;
   theme: ThemePreference;
@@ -64,16 +67,33 @@ interface SettingsAiPageProps {
   accent?: AccentPreference;
   onAccentChange?: (accent: AccentPreference) => void;
   systemAppearance?: SystemAppearance | null;
-  aclBusy: boolean;
-  aclAction?: 'grant' | 'revoke' | null;
-  onGrantAcl: () => void;
-  onRestoreAcl: () => void;
+}
+
+export interface SettingsAclSection {
+  busy: boolean;
+  action?: 'grant' | 'revoke' | null;
+  onGrant: () => void;
+  onRestore: () => void;
+}
+
+export interface SettingsStorageSection {
   exportingHistory?: boolean;
   exportingLogs?: boolean;
   lastExport?: Pick<ExportHistoryResultDto, 'path' | 'file_name' | 'bytes'> | null;
   onRevealExportedFile?: (path: string) => void;
   onExportJson: () => void;
   onExportLogs?: () => void;
+}
+
+export interface SettingsAiPageProps {
+  overview: BootOverviewDto;
+  mcpConfig: McpConfigDto | null;
+  baselines: ChangeBaseline[];
+  background: SettingsBackgroundSection;
+  updates?: SettingsUpdatesSection;
+  appearance: SettingsAppearanceSection;
+  acl: SettingsAclSection;
+  storage: SettingsStorageSection;
   onCopyText: (text: string) => Promise<void>;
   onJumpToBaselineCompare: (baselineId: string) => void;
 }
@@ -101,40 +121,55 @@ export function SettingsAiPage({
   overview,
   mcpConfig,
   baselines,
-  backgroundSettings,
-  bgBusy,
-  onToggleStartupTask,
-  onTogglePostBootNotify,
-  onToggleHibernateNotify,
-  onSendTestNotification,
-  onRepairIdentity,
-  onToggleAlwaysRunAsAdmin,
-  onRelaunchAsAdmin,
-  onOpenWindowsSettings,
-  updateSettings = null,
-  updateBusy = false,
-  onToggleAutoCheckUpdates,
-  onClearSkippedVersion,
-  lang,
-  onLangChange,
-  theme,
-  onThemeChange,
-  accent = DEFAULT_ACCENT,
-  onAccentChange,
-  systemAppearance = null,
-  aclBusy,
-  aclAction = null,
-  onGrantAcl,
-  onRestoreAcl,
-  exportingHistory = false,
-  exportingLogs = false,
-  lastExport = null,
-  onRevealExportedFile,
-  onExportJson,
-  onExportLogs,
+  background,
+  updates,
+  appearance,
+  acl,
+  storage,
   onCopyText,
   onJumpToBaselineCompare,
 }: SettingsAiPageProps) {
+  const {
+    settings: backgroundSettings,
+    busy: bgBusy,
+    onToggleStartupTask,
+    onTogglePostBootNotify,
+    onToggleHibernateNotify,
+    onSendTestNotification,
+    onRepairIdentity,
+    onToggleAlwaysRunAsAdmin,
+    onRelaunchAsAdmin,
+    onOpenWindowsSettings,
+  } = background;
+  const {
+    settings: updateSettings = null,
+    busy: updateBusy = false,
+    onToggleAutoCheck: onToggleAutoCheckUpdates,
+    onClearSkippedVersion,
+  } = updates ?? {};
+  const {
+    lang,
+    onLangChange,
+    theme,
+    onThemeChange,
+    accent = DEFAULT_ACCENT,
+    onAccentChange,
+    systemAppearance = null,
+  } = appearance;
+  const {
+    busy: aclBusy,
+    action: aclAction = null,
+    onGrant: onGrantAcl,
+    onRestore: onRestoreAcl,
+  } = acl;
+  const {
+    exportingHistory = false,
+    exportingLogs = false,
+    lastExport = null,
+    onRevealExportedFile,
+    onExportJson,
+    onExportLogs,
+  } = storage;
   const [copiedField, setCopiedField] = useState<'prompt' | 'json' | null>(null);
 
   const handleCopy = async (field: 'prompt' | 'json', text: string) => {

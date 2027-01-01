@@ -65,6 +65,14 @@
   --win-chart-baseline: #c27a00;
   --win-chart-degraded: #c42b1c;
   --win-chart-grid: rgba(0, 0, 0, 0.065);
+
+  /* WinUI 3 / Fluent 2 motion tokens */
+  --motion-fast: 120ms;
+  --motion-normal: 180ms;
+  --motion-slow: 260ms;
+  --ease-fluent-decelerate: cubic-bezier(0.1, 0.9, 0.2, 1);
+  --ease-fluent-accelerate: cubic-bezier(0.7, 0, 1, 0.5);
+  --ease-fluent-standard: cubic-bezier(0.2, 0, 0, 1);
 }
 
 .dark {
@@ -314,4 +322,79 @@
 
 ::-webkit-scrollbar-thumb:hover {
   background-color: rgba(128, 128, 128, 0.45);
+}
+
+/* Shared Fluent motion primitives (foundation for #10) */
+@keyframes win-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes win-page-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes win-dialog-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes win-toast-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.win-motion-page {
+  animation: win-page-enter var(--motion-normal) var(--ease-fluent-decelerate) both;
+}
+
+.win-motion-backdrop {
+  animation: win-fade-in var(--motion-fast) var(--ease-fluent-standard) both;
+}
+
+.win-motion-dialog {
+  animation: win-dialog-enter var(--motion-normal) var(--ease-fluent-decelerate) both;
+}
+
+.win-motion-toast {
+  animation: win-toast-enter var(--motion-normal) var(--ease-fluent-decelerate) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .win-motion-page,
+  .win-motion-backdrop,
+  .win-motion-dialog,
+  .win-motion-toast {
+    animation: none !important;
+  }
+
+  .win-control,
+  .win-btn-accent,
+  .win-input,
+  .win-nav-item {
+    transition-duration: 0.01ms !important;
+  }
 }

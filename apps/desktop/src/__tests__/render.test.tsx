@@ -10,12 +10,118 @@ import { PhaseWaterfallChart } from '../components/charts/PhaseWaterfallChart';
 import { getLocalizedReleaseNotes, getReleaseHighlights } from '../data/whatsNew';
 import { AboutPage } from '../pages/AboutPage';
 import { OverviewPage } from '../pages/OverviewPage';
-import { SettingsAiPage } from '../pages/SettingsAiPage';
+import {
+  SettingsAiPage,
+  type SettingsAclSection,
+  type SettingsAiPageProps,
+  type SettingsAppearanceSection,
+  type SettingsBackgroundSection,
+  type SettingsStorageSection,
+  type SettingsUpdatesSection,
+} from '../pages/SettingsAiPage';
 import { StartupManagerPage } from '../pages/StartupManagerPage';
-import { WaterfallComparePage } from '../pages/WaterfallComparePage';
-import type { BootRecord, PhaseWaterfallEntry } from '../types/boottime';
+import {
+  WaterfallComparePage,
+  type WaterfallComparePageProps,
+  type WaterfallCompareSection,
+  type WaterfallSingleSection,
+} from '../pages/WaterfallComparePage';
+import type {
+  BackgroundSettings,
+  BootOverviewDto,
+  BootRecord,
+  ChangeBaseline,
+  McpConfigDto,
+  PhaseWaterfallEntry,
+} from '../types/boottime';
 
 const noop = () => {};
+
+function makeSettingsProps(args: {
+  overview: BootOverviewDto;
+  mcpConfig: McpConfigDto | null;
+  baselines: ChangeBaseline[];
+  backgroundSettings: BackgroundSettings | null;
+  background?: Partial<SettingsBackgroundSection>;
+  updates?: SettingsUpdatesSection;
+  appearance?: Partial<SettingsAppearanceSection>;
+  acl?: Partial<SettingsAclSection>;
+  storage?: Partial<SettingsStorageSection>;
+}): SettingsAiPageProps {
+  return {
+    overview: args.overview,
+    mcpConfig: args.mcpConfig,
+    baselines: args.baselines,
+    background: {
+      settings: args.backgroundSettings,
+      busy: false,
+      onToggleStartupTask: noop,
+      onTogglePostBootNotify: noop,
+      onSendTestNotification: noop,
+      onRepairIdentity: noop,
+      onOpenWindowsSettings: noop,
+      ...args.background,
+    },
+    updates: args.updates,
+    appearance: {
+      lang: 'en-US',
+      onLangChange: noop,
+      theme: 'system',
+      onThemeChange: noop,
+      ...args.appearance,
+    },
+    acl: {
+      busy: false,
+      onGrant: noop,
+      onRestore: noop,
+      ...args.acl,
+    },
+    storage: {
+      onExportJson: noop,
+      ...args.storage,
+    },
+    onCopyText: async () => {},
+    onJumpToBaselineCompare: noop,
+  };
+}
+
+function makeWaterfallProps(args: {
+  mode: WaterfallComparePageProps['mode'];
+  boots: BootRecord[];
+  baselines: ChangeBaseline[];
+  lang: WaterfallComparePageProps['lang'];
+  single: Partial<WaterfallSingleSection>;
+  compare?: Partial<WaterfallCompareSection>;
+}): WaterfallComparePageProps {
+  const { boots, baselines } = args;
+  return {
+    mode: args.mode,
+    onModeChange: noop,
+    boots,
+    baselines,
+    single: {
+      selectedBootId: boots[0]?.boot_id ?? '',
+      onSelectBootId: noop,
+      bootDetail: null,
+      ...args.single,
+    },
+    compare: {
+      subMode: 'baseline',
+      onSubModeChange: noop,
+      beforeBootId: boots[boots.length - 1]?.boot_id ?? '',
+      afterBootId: boots[0]?.boot_id ?? '',
+      onBeforeBootChange: noop,
+      onAfterBootChange: noop,
+      selectedBaselineId: baselines[0]?.id ?? '',
+      onSelectBaselineId: noop,
+      window: undefined,
+      onWindowChange: noop,
+      comparison: null,
+      ...args.compare,
+    },
+    lang: args.lang,
+  };
+}
 
 describe('SSR rendering of all 4 core pages', () => {
   it('renders OverviewPage with ACL banner, KPIs, baseline markers, and ranking', async () => {
@@ -61,25 +167,14 @@ describe('SSR rendering of all 4 core pages', () => {
 
     const singleHtml = renderToStaticMarkup(
       <WaterfallComparePage
-        mode="single"
-        onModeChange={noop}
-        boots={boots}
-        selectedBootId={boots[0].boot_id}
-        onSelectBootId={noop}
-        bootDetail={detail}
-        baselines={baselines}
-        compareSubMode="baseline"
-        onCompareSubModeChange={noop}
-        beforeBootId={boots[boots.length - 1].boot_id}
-        afterBootId={boots[0].boot_id}
-        onBeforeBootChange={noop}
-        onAfterBootChange={noop}
-        selectedBaselineId="baseline-onedrive-001"
-        onSelectBaselineId={noop}
-        compareWindow={undefined}
-        onCompareWindowChange={noop}
-        comparison={comparison}
-        lang="en-US"
+        {...makeWaterfallProps({
+          mode: 'single',
+          boots,
+          baselines,
+          lang: 'en-US',
+          single: { selectedBootId: boots[0].boot_id, bootDetail: detail },
+          compare: { selectedBaselineId: 'baseline-onedrive-001', comparison },
+        })}
       />,
     );
 
@@ -90,25 +185,14 @@ describe('SSR rendering of all 4 core pages', () => {
 
     const compareHtml = renderToStaticMarkup(
       <WaterfallComparePage
-        mode="compare"
-        onModeChange={noop}
-        boots={boots}
-        selectedBootId={boots[0].boot_id}
-        onSelectBootId={noop}
-        bootDetail={detail}
-        baselines={baselines}
-        compareSubMode="baseline"
-        onCompareSubModeChange={noop}
-        beforeBootId={boots[boots.length - 1].boot_id}
-        afterBootId={boots[0].boot_id}
-        onBeforeBootChange={noop}
-        onAfterBootChange={noop}
-        selectedBaselineId="baseline-onedrive-001"
-        onSelectBaselineId={noop}
-        compareWindow={undefined}
-        onCompareWindowChange={noop}
-        comparison={comparison}
-        lang="zh-CN"
+        {...makeWaterfallProps({
+          mode: 'compare',
+          boots,
+          baselines,
+          lang: 'zh-CN',
+          single: { selectedBootId: boots[0].boot_id, bootDetail: detail },
+          compare: { selectedBaselineId: 'baseline-onedrive-001', comparison },
+        })}
       />,
     );
 
@@ -167,26 +251,12 @@ describe('SSR rendering of all 4 core pages', () => {
 
     const html = renderToStaticMarkup(
       <SettingsAiPage
-        overview={overview}
-        mcpConfig={mcpConfig}
-        baselines={baselines}
-        backgroundSettings={backgroundSettings}
-        bgBusy={false}
-        onToggleStartupTask={noop}
-        onTogglePostBootNotify={noop}
-        onSendTestNotification={noop}
-        onRepairIdentity={noop}
-        onOpenWindowsSettings={noop}
-        lang="en-US"
-        onLangChange={noop}
-        theme="system"
-        onThemeChange={noop}
-        aclBusy={false}
-        onGrantAcl={noop}
-        onRestoreAcl={noop}
-        onExportJson={noop}
-        onCopyText={async () => {}}
-        onJumpToBaselineCompare={noop}
+        {...makeSettingsProps({
+          overview,
+          mcpConfig,
+          baselines,
+          backgroundSettings,
+        })}
       />,
     );
 
@@ -220,34 +290,21 @@ describe('SSR rendering of all 4 core pages', () => {
 
     const pausedHtml = renderToStaticMarkup(
       <SettingsAiPage
-        overview={overview}
-        mcpConfig={mcpConfig}
-        baselines={baselines}
-        backgroundSettings={{
-          ...bg,
-          startup_task_enabled: false,
-          startup_registration: 'disabled',
-          post_boot_notify_enabled: true,
-          effective_post_boot_notify: false,
-          windows_app_identity_registered: false,
-          windows_notifications_enabled: false,
-        }}
-        bgBusy={false}
-        onToggleStartupTask={noop}
-        onTogglePostBootNotify={noop}
-        onSendTestNotification={noop}
-        onRepairIdentity={noop}
-        onOpenWindowsSettings={noop}
-        lang="en-US"
-        onLangChange={noop}
-        theme="light"
-        onThemeChange={noop}
-        aclBusy={false}
-        onGrantAcl={noop}
-        onRestoreAcl={noop}
-        onExportJson={noop}
-        onCopyText={async () => {}}
-        onJumpToBaselineCompare={noop}
+        {...makeSettingsProps({
+          overview,
+          mcpConfig,
+          baselines,
+          backgroundSettings: {
+            ...bg,
+            startup_task_enabled: false,
+            startup_registration: 'disabled',
+            post_boot_notify_enabled: true,
+            effective_post_boot_notify: false,
+            windows_app_identity_registered: false,
+            windows_notifications_enabled: false,
+          },
+          appearance: { theme: 'light' },
+        })}
       />,
     );
 
@@ -260,34 +317,21 @@ describe('SSR rendering of all 4 core pages', () => {
 
     const mutedWhileActiveHtml = renderToStaticMarkup(
       <SettingsAiPage
-        overview={overview}
-        mcpConfig={mcpConfig}
-        baselines={baselines}
-        backgroundSettings={{
-          ...bg,
-          startup_task_enabled: true,
-          startup_registration: 'enabled',
-          post_boot_notify_enabled: true,
-          effective_post_boot_notify: true,
-          windows_app_identity_registered: true,
-          windows_notifications_enabled: false,
-        }}
-        bgBusy={false}
-        onToggleStartupTask={noop}
-        onTogglePostBootNotify={noop}
-        onSendTestNotification={noop}
-        onRepairIdentity={noop}
-        onOpenWindowsSettings={noop}
-        lang="en-US"
-        onLangChange={noop}
-        theme="light"
-        onThemeChange={noop}
-        aclBusy={false}
-        onGrantAcl={noop}
-        onRestoreAcl={noop}
-        onExportJson={noop}
-        onCopyText={async () => {}}
-        onJumpToBaselineCompare={noop}
+        {...makeSettingsProps({
+          overview,
+          mcpConfig,
+          baselines,
+          backgroundSettings: {
+            ...bg,
+            startup_task_enabled: true,
+            startup_registration: 'enabled',
+            post_boot_notify_enabled: true,
+            effective_post_boot_notify: true,
+            windows_app_identity_registered: true,
+            windows_notifications_enabled: false,
+          },
+          appearance: { theme: 'light' },
+        })}
       />,
     );
     expect(mutedWhileActiveHtml).toContain('data-bg-child-settings="true"');
@@ -295,33 +339,22 @@ describe('SSR rendering of all 4 core pages', () => {
 
     const registeredHtml = renderToStaticMarkup(
       <SettingsAiPage
-        overview={overview}
-        mcpConfig={mcpConfig}
-        baselines={baselines}
-        backgroundSettings={{
-          ...bg,
-          windows_app_identity_registered: true,
-          is_elevated: false,
-          always_run_as_admin: false,
-        }}
-        bgBusy={false}
-        onToggleStartupTask={noop}
-        onTogglePostBootNotify={noop}
-        onSendTestNotification={noop}
-        onRepairIdentity={noop}
-        onToggleAlwaysRunAsAdmin={noop}
-        onRelaunchAsAdmin={noop}
-        onOpenWindowsSettings={noop}
-        lang="en-US"
-        onLangChange={noop}
-        theme="light"
-        onThemeChange={noop}
-        aclBusy={false}
-        onGrantAcl={noop}
-        onRestoreAcl={noop}
-        onExportJson={noop}
-        onCopyText={async () => {}}
-        onJumpToBaselineCompare={noop}
+        {...makeSettingsProps({
+          overview,
+          mcpConfig,
+          baselines,
+          backgroundSettings: {
+            ...bg,
+            windows_app_identity_registered: true,
+            is_elevated: false,
+            always_run_as_admin: false,
+          },
+          background: {
+            onToggleAlwaysRunAsAdmin: noop,
+            onRelaunchAsAdmin: noop,
+          },
+          appearance: { theme: 'light' },
+        })}
       />,
     );
     expect(registeredHtml).toContain('Repair Registration');
@@ -331,33 +364,22 @@ describe('SSR rendering of all 4 core pages', () => {
 
     const elevatedHtml = renderToStaticMarkup(
       <SettingsAiPage
-        overview={overview}
-        mcpConfig={mcpConfig}
-        baselines={baselines}
-        backgroundSettings={{
-          ...bg,
-          windows_app_identity_registered: true,
-          is_elevated: true,
-          always_run_as_admin: true,
-        }}
-        bgBusy={false}
-        onToggleStartupTask={noop}
-        onTogglePostBootNotify={noop}
-        onSendTestNotification={noop}
-        onRepairIdentity={noop}
-        onToggleAlwaysRunAsAdmin={noop}
-        onRelaunchAsAdmin={noop}
-        onOpenWindowsSettings={noop}
-        lang="zh-CN"
-        onLangChange={noop}
-        theme="dark"
-        onThemeChange={noop}
-        aclBusy={false}
-        onGrantAcl={noop}
-        onRestoreAcl={noop}
-        onExportJson={noop}
-        onCopyText={async () => {}}
-        onJumpToBaselineCompare={noop}
+        {...makeSettingsProps({
+          overview,
+          mcpConfig,
+          baselines,
+          backgroundSettings: {
+            ...bg,
+            windows_app_identity_registered: true,
+            is_elevated: true,
+            always_run_as_admin: true,
+          },
+          background: {
+            onToggleAlwaysRunAsAdmin: noop,
+            onRelaunchAsAdmin: noop,
+          },
+          appearance: { lang: 'zh-CN', theme: 'dark' },
+        })}
       />,
     );
     expect(elevatedHtml).toContain('启动时始终以管理员身份运行');
@@ -552,28 +574,13 @@ describe('SSR rendering of all 4 core pages', () => {
 
     const html = renderToStaticMarkup(
       <SettingsAiPage
-        overview={overview}
-        mcpConfig={mcpConfig}
-        baselines={baselines}
-        backgroundSettings={bg}
-        bgBusy={false}
-        onToggleStartupTask={noop}
-        onTogglePostBootNotify={noop}
-        onSendTestNotification={noop}
-        onRepairIdentity={noop}
-        onOpenWindowsSettings={noop}
-        updateSettings={updateSettings}
-        onToggleAutoCheckUpdates={noop}
-        lang="en-US"
-        onLangChange={noop}
-        theme="system"
-        onThemeChange={noop}
-        aclBusy={false}
-        onGrantAcl={noop}
-        onRestoreAcl={noop}
-        onExportJson={noop}
-        onCopyText={async () => {}}
-        onJumpToBaselineCompare={noop}
+        {...makeSettingsProps({
+          overview,
+          mcpConfig,
+          baselines,
+          backgroundSettings: bg,
+          updates: { settings: updateSettings, onToggleAutoCheck: noop },
+        })}
       />,
     );
     expect(html).toContain('Check for updates on launch');
@@ -640,30 +647,20 @@ describe('SSR rendering of all 4 core pages', () => {
 
     const win11En = renderToStaticMarkup(
       <SettingsAiPage
-        overview={overview}
-        mcpConfig={mcpConfig}
-        baselines={baselines}
-        backgroundSettings={bg}
-        bgBusy={false}
-        onToggleStartupTask={noop}
-        onTogglePostBootNotify={noop}
-        onSendTestNotification={noop}
-        onRepairIdentity={noop}
-        onOpenWindowsSettings={noop}
-        updateSettings={updateSettings}
-        lang="en-US"
-        onLangChange={noop}
-        theme="light"
-        onThemeChange={noop}
-        accent="system"
-        onAccentChange={noop}
-        systemAppearance={win11Appearance}
-        aclBusy={false}
-        onGrantAcl={noop}
-        onRestoreAcl={noop}
-        onExportJson={noop}
-        onCopyText={async () => {}}
-        onJumpToBaselineCompare={noop}
+        {...makeSettingsProps({
+          overview,
+          mcpConfig,
+          baselines,
+          backgroundSettings: bg,
+          updates: { settings: updateSettings },
+          appearance: {
+            lang: 'en-US',
+            theme: 'light',
+            accent: 'system',
+            onAccentChange: noop,
+            systemAppearance: win11Appearance,
+          },
+        })}
       />,
     );
     for (const label of ['Red', 'Orange', 'Yellow', 'Green', 'Cyan', 'Blue', 'Purple', 'Magenta']) {
@@ -675,30 +672,20 @@ describe('SSR rendering of all 4 core pages', () => {
 
     const win11Zh = renderToStaticMarkup(
       <SettingsAiPage
-        overview={overview}
-        mcpConfig={mcpConfig}
-        baselines={baselines}
-        backgroundSettings={bg}
-        bgBusy={false}
-        onToggleStartupTask={noop}
-        onTogglePostBootNotify={noop}
-        onSendTestNotification={noop}
-        onRepairIdentity={noop}
-        onOpenWindowsSettings={noop}
-        updateSettings={updateSettings}
-        lang="zh-CN"
-        onLangChange={noop}
-        theme="dark"
-        onThemeChange={noop}
-        accent="blue"
-        onAccentChange={noop}
-        systemAppearance={win11Appearance}
-        aclBusy={false}
-        onGrantAcl={noop}
-        onRestoreAcl={noop}
-        onExportJson={noop}
-        onCopyText={async () => {}}
-        onJumpToBaselineCompare={noop}
+        {...makeSettingsProps({
+          overview,
+          mcpConfig,
+          baselines,
+          backgroundSettings: bg,
+          updates: { settings: updateSettings },
+          appearance: {
+            lang: 'zh-CN',
+            theme: 'dark',
+            accent: 'blue',
+            onAccentChange: noop,
+            systemAppearance: win11Appearance,
+          },
+        })}
       />,
     );
     for (const label of ['红', '橙', '黄', '绿', '青', '蓝', '紫', '品红']) {
@@ -710,36 +697,26 @@ describe('SSR rendering of all 4 core pages', () => {
     // Windows 10 MUST hide the system color sync option completely.
     const win10En = renderToStaticMarkup(
       <SettingsAiPage
-        overview={overview}
-        mcpConfig={mcpConfig}
-        baselines={baselines}
-        backgroundSettings={bg}
-        bgBusy={false}
-        onToggleStartupTask={noop}
-        onTogglePostBootNotify={noop}
-        onSendTestNotification={noop}
-        onRepairIdentity={noop}
-        onOpenWindowsSettings={noop}
-        updateSettings={updateSettings}
-        lang="en-US"
-        onLangChange={noop}
-        theme="light"
-        onThemeChange={noop}
-        accent="blue"
-        onAccentChange={noop}
-        systemAppearance={{
-          supports_system_accent: false,
-          windows_build: 19045,
-          accent_hex: null,
-          accent_light_hex: null,
-          accent_dark_hex: null,
-        }}
-        aclBusy={false}
-        onGrantAcl={noop}
-        onRestoreAcl={noop}
-        onExportJson={noop}
-        onCopyText={async () => {}}
-        onJumpToBaselineCompare={noop}
+        {...makeSettingsProps({
+          overview,
+          mcpConfig,
+          baselines,
+          backgroundSettings: bg,
+          updates: { settings: updateSettings },
+          appearance: {
+            lang: 'en-US',
+            theme: 'light',
+            accent: 'blue',
+            onAccentChange: noop,
+            systemAppearance: {
+              supports_system_accent: false,
+              windows_build: 19045,
+              accent_hex: null,
+              accent_light_hex: null,
+              accent_dark_hex: null,
+            },
+          },
+        })}
       />,
     );
     expect(win10En).not.toContain('Sync with Windows 11');
@@ -807,31 +784,18 @@ describe('SSR rendering of all 4 core pages', () => {
 
     const grantedNoBackup = renderToStaticMarkup(
       <SettingsAiPage
-        overview={{
-          ...baseOverview,
-          acl: { state: 'granted', backup_exists: false, message: null },
-        }}
-        mcpConfig={mcpConfig}
-        baselines={baselines}
-        backgroundSettings={bg}
-        bgBusy={false}
-        onToggleStartupTask={noop}
-        onTogglePostBootNotify={noop}
-        onSendTestNotification={noop}
-        onRepairIdentity={noop}
-        onOpenWindowsSettings={noop}
-        updateSettings={updateSettings}
-        lang="en-US"
-        onLangChange={noop}
-        theme="light"
-        onThemeChange={noop}
-        aclBusy={false}
-        aclAction={null}
-        onGrantAcl={noop}
-        onRestoreAcl={noop}
-        onExportJson={noop}
-        onCopyText={async () => {}}
-        onJumpToBaselineCompare={noop}
+        {...makeSettingsProps({
+          overview: {
+            ...baseOverview,
+            acl: { state: 'granted', backup_exists: false, message: null },
+          },
+          mcpConfig,
+          baselines,
+          backgroundSettings: bg,
+          updates: { settings: updateSettings },
+          appearance: { lang: 'en-US', theme: 'light' },
+          acl: { busy: false, action: null },
+        })}
       />,
     );
     expect(grantedNoBackup).toContain('Revoke Read-Only Access');
@@ -845,31 +809,18 @@ describe('SSR rendering of all 4 core pages', () => {
 
     const notGrantedNoBackup = renderToStaticMarkup(
       <SettingsAiPage
-        overview={{
-          ...baseOverview,
-          acl: { state: 'not_granted', backup_exists: false, message: null },
-        }}
-        mcpConfig={mcpConfig}
-        baselines={baselines}
-        backgroundSettings={bg}
-        bgBusy={false}
-        onToggleStartupTask={noop}
-        onTogglePostBootNotify={noop}
-        onSendTestNotification={noop}
-        onRepairIdentity={noop}
-        onOpenWindowsSettings={noop}
-        updateSettings={updateSettings}
-        lang="zh-CN"
-        onLangChange={noop}
-        theme="light"
-        onThemeChange={noop}
-        aclBusy={false}
-        aclAction={null}
-        onGrantAcl={noop}
-        onRestoreAcl={noop}
-        onExportJson={noop}
-        onCopyText={async () => {}}
-        onJumpToBaselineCompare={noop}
+        {...makeSettingsProps({
+          overview: {
+            ...baseOverview,
+            acl: { state: 'not_granted', backup_exists: false, message: null },
+          },
+          mcpConfig,
+          baselines,
+          backgroundSettings: bg,
+          updates: { settings: updateSettings },
+          appearance: { lang: 'zh-CN', theme: 'light' },
+          acl: { busy: false, action: null },
+        })}
       />,
     );
     expect(notGrantedNoBackup).toContain('撤回只读访问权限');
@@ -893,30 +844,19 @@ describe('SSR rendering of all 4 core pages', () => {
 
     const exportingHtml = renderToStaticMarkup(
       <SettingsAiPage
-        overview={overview}
-        mcpConfig={mcpConfig}
-        baselines={baselines}
-        backgroundSettings={bg}
-        bgBusy={false}
-        onToggleStartupTask={noop}
-        onTogglePostBootNotify={noop}
-        onSendTestNotification={noop}
-        onRepairIdentity={noop}
-        onOpenWindowsSettings={noop}
-        updateSettings={updateSettings}
-        lang="zh-CN"
-        onLangChange={noop}
-        theme="light"
-        onThemeChange={noop}
-        aclBusy={false}
-        onGrantAcl={noop}
-        onRestoreAcl={noop}
-        exportingHistory={true}
-        exportingLogs={true}
-        onExportJson={noop}
-        onExportLogs={noop}
-        onCopyText={async () => {}}
-        onJumpToBaselineCompare={noop}
+        {...makeSettingsProps({
+          overview,
+          mcpConfig,
+          baselines,
+          backgroundSettings: bg,
+          updates: { settings: updateSettings },
+          appearance: { lang: 'zh-CN', theme: 'light' },
+          storage: {
+            exportingHistory: true,
+            exportingLogs: true,
+            onExportLogs: noop,
+          },
+        })}
       />,
     );
     expect(exportingHtml).toContain('正在导出…');
@@ -925,36 +865,25 @@ describe('SSR rendering of all 4 core pages', () => {
 
     const exportedHtml = renderToStaticMarkup(
       <SettingsAiPage
-        overview={overview}
-        mcpConfig={mcpConfig}
-        baselines={baselines}
-        backgroundSettings={bg}
-        bgBusy={false}
-        onToggleStartupTask={noop}
-        onTogglePostBootNotify={noop}
-        onSendTestNotification={noop}
-        onRepairIdentity={noop}
-        onOpenWindowsSettings={noop}
-        updateSettings={updateSettings}
-        lang="en-US"
-        onLangChange={noop}
-        theme="light"
-        onThemeChange={noop}
-        aclBusy={false}
-        onGrantAcl={noop}
-        onRestoreAcl={noop}
-        exportingHistory={false}
-        exportingLogs={false}
-        lastExport={{
-          path: 'C:\\Users\\Alice\\Downloads\\boottime-history-20261230-123000.json',
-          file_name: 'boottime-history-20261230-123000.json',
-          bytes: 4096,
-        }}
-        onRevealExportedFile={noop}
-        onExportJson={noop}
-        onExportLogs={noop}
-        onCopyText={async () => {}}
-        onJumpToBaselineCompare={noop}
+        {...makeSettingsProps({
+          overview,
+          mcpConfig,
+          baselines,
+          backgroundSettings: bg,
+          updates: { settings: updateSettings },
+          appearance: { lang: 'en-US', theme: 'light' },
+          storage: {
+            exportingHistory: false,
+            exportingLogs: false,
+            lastExport: {
+              path: 'C:\\Users\\Alice\\Downloads\\boottime-history-20261230-123000.json',
+              file_name: 'boottime-history-20261230-123000.json',
+              bytes: 4096,
+            },
+            onRevealExportedFile: noop,
+            onExportLogs: noop,
+          },
+        })}
       />,
     );
     expect(exportedHtml).toContain('Export Logs');
@@ -1118,34 +1047,21 @@ describe('SSR rendering of all 4 core pages', () => {
 
     const activeHtml = renderToStaticMarkup(
       <SettingsAiPage
-        overview={overview}
-        mcpConfig={mcpConfig}
-        baselines={baselines}
-        backgroundSettings={{
-          ...bg,
-          startup_task_enabled: true,
-          hibernate_notify_enabled: true,
-          hibernate_task_registration: 'enabled',
-          hibernate_task_command: '"C:\\Program Files\\BootTime\\BootTime.exe" --post-resume',
-          effective_hibernate_notify: true,
-        }}
-        bgBusy={false}
-        onToggleStartupTask={noop}
-        onTogglePostBootNotify={noop}
-        onToggleHibernateNotify={noop}
-        onSendTestNotification={noop}
-        onRepairIdentity={noop}
-        onOpenWindowsSettings={noop}
-        lang="zh-CN"
-        onLangChange={noop}
-        theme="light"
-        onThemeChange={noop}
-        aclBusy={false}
-        onGrantAcl={noop}
-        onRestoreAcl={noop}
-        onExportJson={noop}
-        onCopyText={async () => {}}
-        onJumpToBaselineCompare={noop}
+        {...makeSettingsProps({
+          overview,
+          mcpConfig,
+          baselines,
+          backgroundSettings: {
+            ...bg,
+            startup_task_enabled: true,
+            hibernate_notify_enabled: true,
+            hibernate_task_registration: 'enabled',
+            hibernate_task_command: '"C:\\Program Files\\BootTime\\BootTime.exe" --post-resume',
+            effective_hibernate_notify: true,
+          },
+          background: { onToggleHibernateNotify: noop },
+          appearance: { lang: 'zh-CN', theme: 'light' },
+        })}
       />,
     );
     expect(activeHtml).toContain('休眠恢复通知');
@@ -1156,35 +1072,22 @@ describe('SSR rendering of all 4 core pages', () => {
 
     const pausedHtml = renderToStaticMarkup(
       <SettingsAiPage
-        overview={overview}
-        mcpConfig={mcpConfig}
-        baselines={baselines}
-        backgroundSettings={{
-          ...bg,
-          startup_task_enabled: false,
-          startup_registration: 'disabled',
-          hibernate_notify_enabled: true,
-          hibernate_task_registration: 'not_registered',
-          hibernate_task_command: null,
-          effective_hibernate_notify: false,
-        }}
-        bgBusy={false}
-        onToggleStartupTask={noop}
-        onTogglePostBootNotify={noop}
-        onToggleHibernateNotify={noop}
-        onSendTestNotification={noop}
-        onRepairIdentity={noop}
-        onOpenWindowsSettings={noop}
-        lang="en-US"
-        onLangChange={noop}
-        theme="light"
-        onThemeChange={noop}
-        aclBusy={false}
-        onGrantAcl={noop}
-        onRestoreAcl={noop}
-        onExportJson={noop}
-        onCopyText={async () => {}}
-        onJumpToBaselineCompare={noop}
+        {...makeSettingsProps({
+          overview,
+          mcpConfig,
+          baselines,
+          backgroundSettings: {
+            ...bg,
+            startup_task_enabled: false,
+            startup_registration: 'disabled',
+            hibernate_notify_enabled: true,
+            hibernate_task_registration: 'not_registered',
+            hibernate_task_command: null,
+            effective_hibernate_notify: false,
+          },
+          background: { onToggleHibernateNotify: noop },
+          appearance: { lang: 'en-US', theme: 'light' },
+        })}
       />,
     );
     expect(pausedHtml).not.toContain('data-bg-child-settings');
@@ -1323,25 +1226,13 @@ describe('SSR rendering of all 4 core pages', () => {
 
     const degradedZhHtml = renderToStaticMarkup(
       <WaterfallComparePage
-        mode="single"
-        onModeChange={noop}
-        boots={boots}
-        selectedBootId={degradedBoot.boot_id}
-        onSelectBootId={noop}
-        bootDetail={degradedDetail}
-        baselines={baselines}
-        compareSubMode="baseline"
-        onCompareSubModeChange={noop}
-        beforeBootId={boots[boots.length - 1].boot_id}
-        afterBootId={boots[0].boot_id}
-        onBeforeBootChange={noop}
-        onAfterBootChange={noop}
-        selectedBaselineId={baselines[0].id}
-        onSelectBaselineId={noop}
-        compareWindow={undefined}
-        onCompareWindowChange={noop}
-        comparison={null}
-        lang="zh-CN"
+        {...makeWaterfallProps({
+          mode: 'single',
+          boots,
+          baselines,
+          lang: 'zh-CN',
+          single: { selectedBootId: degradedBoot.boot_id, bootDetail: degradedDetail },
+        })}
       />,
     );
     expect(degradedZhHtml).toContain('data-degradation-banner="true"');
@@ -1351,29 +1242,20 @@ describe('SSR rendering of all 4 core pages', () => {
     // Legacy degraded record (without degradation struct) still renders the rolling-baseline InfoBar
     const legacyEnHtml = renderToStaticMarkup(
       <WaterfallComparePage
-        mode="single"
-        onModeChange={noop}
-        boots={boots}
-        selectedBootId={degradedBoot.boot_id}
-        onSelectBootId={noop}
-        bootDetail={{
-          ...degradedDetail,
-          boot: { ...degradedDetail.boot, degradation: null },
-          slowdowns: [],
-        }}
-        baselines={baselines}
-        compareSubMode="baseline"
-        onCompareSubModeChange={noop}
-        beforeBootId={boots[boots.length - 1].boot_id}
-        afterBootId={boots[0].boot_id}
-        onBeforeBootChange={noop}
-        onAfterBootChange={noop}
-        selectedBaselineId={baselines[0].id}
-        onSelectBaselineId={noop}
-        compareWindow={undefined}
-        onCompareWindowChange={noop}
-        comparison={null}
-        lang="en-US"
+        {...makeWaterfallProps({
+          mode: 'single',
+          boots,
+          baselines,
+          lang: 'en-US',
+          single: {
+            selectedBootId: degradedBoot.boot_id,
+            bootDetail: {
+              ...degradedDetail,
+              boot: { ...degradedDetail.boot, degradation: null },
+              slowdowns: [],
+            },
+          },
+        })}
       />,
     );
     expect(legacyEnHtml).toContain('data-degradation-banner="true"');
@@ -1383,25 +1265,13 @@ describe('SSR rendering of all 4 core pages', () => {
     // Healthy boot must NOT render the degradation InfoBar
     const healthyHtml = renderToStaticMarkup(
       <WaterfallComparePage
-        mode="single"
-        onModeChange={noop}
-        boots={boots}
-        selectedBootId={healthyBoot.boot_id}
-        onSelectBootId={noop}
-        bootDetail={healthyDetail}
-        baselines={baselines}
-        compareSubMode="baseline"
-        onCompareSubModeChange={noop}
-        beforeBootId={boots[boots.length - 1].boot_id}
-        afterBootId={boots[0].boot_id}
-        onBeforeBootChange={noop}
-        onAfterBootChange={noop}
-        selectedBaselineId={baselines[0].id}
-        onSelectBaselineId={noop}
-        compareWindow={undefined}
-        onCompareWindowChange={noop}
-        comparison={null}
-        lang="en-US"
+        {...makeWaterfallProps({
+          mode: 'single',
+          boots,
+          baselines,
+          lang: 'en-US',
+          single: { selectedBootId: healthyBoot.boot_id, bootDetail: healthyDetail },
+        })}
       />,
     );
     expect(healthyHtml).not.toContain('data-degradation-banner');

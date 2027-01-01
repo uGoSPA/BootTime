@@ -37,25 +37,33 @@ import { describeBootDegradation } from '../utils/degradation';
 export type WaterfallMode = 'single' | 'compare';
 export type CompareSubMode = 'boots' | 'baseline';
 
-interface WaterfallComparePageProps {
-  mode: WaterfallMode;
-  onModeChange: (mode: WaterfallMode) => void;
-  boots: BootRecord[];
+export interface WaterfallSingleSection {
   selectedBootId: string;
   onSelectBootId: (bootId: string) => void;
   bootDetail: BootDetailDto | null;
-  baselines: ChangeBaseline[];
-  compareSubMode: CompareSubMode;
-  onCompareSubModeChange: (sub: CompareSubMode) => void;
+}
+
+export interface WaterfallCompareSection {
+  subMode: CompareSubMode;
+  onSubModeChange: (sub: CompareSubMode) => void;
   beforeBootId: string;
   afterBootId: string;
   onBeforeBootChange: (id: string) => void;
   onAfterBootChange: (id: string) => void;
   selectedBaselineId: string;
   onSelectBaselineId: (id: string) => void;
-  compareWindow: number | undefined;
-  onCompareWindowChange: (w: number | undefined) => void;
+  window: number | undefined;
+  onWindowChange: (w: number | undefined) => void;
   comparison: BootComparison | null;
+}
+
+export interface WaterfallComparePageProps {
+  mode: WaterfallMode;
+  onModeChange: (mode: WaterfallMode) => void;
+  boots: BootRecord[];
+  baselines: ChangeBaseline[];
+  single: WaterfallSingleSection;
+  compare: WaterfallCompareSection;
   lang: Lang;
 }
 
@@ -63,23 +71,25 @@ export function WaterfallComparePage({
   mode,
   onModeChange,
   boots,
-  selectedBootId,
-  onSelectBootId,
-  bootDetail,
   baselines,
-  compareSubMode,
-  onCompareSubModeChange,
-  beforeBootId,
-  afterBootId,
-  onBeforeBootChange,
-  onAfterBootChange,
-  selectedBaselineId,
-  onSelectBaselineId,
-  compareWindow,
-  onCompareWindowChange,
-  comparison,
+  single,
+  compare,
   lang,
 }: WaterfallComparePageProps) {
+  const { selectedBootId, onSelectBootId, bootDetail } = single;
+  const {
+    subMode: compareSubMode,
+    onSubModeChange: onCompareSubModeChange,
+    beforeBootId,
+    afterBootId,
+    onBeforeBootChange,
+    onAfterBootChange,
+    selectedBaselineId,
+    onSelectBaselineId,
+    window: compareWindow,
+    onWindowChange: onCompareWindowChange,
+    comparison,
+  } = compare;
   const [diffTab, setDiffTab] = useState<'disabled' | 'enabled' | 'added' | 'removed'>('disabled');
 
   const beforeBootObj = boots.find((b) => b.boot_id === beforeBootId);

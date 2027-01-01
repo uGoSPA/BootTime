@@ -1,5 +1,3 @@
-import { useEffect, useRef } from 'react';
-import { createPortal } from 'react-dom';
 import {
   ArrowRight,
   BellOff,
@@ -19,6 +17,7 @@ import {
 import { t, type Lang, type TranslationKeys } from '../i18n';
 import type { InstallEdition, ReleaseInfo, UpdateProgress } from '../types/boottime';
 import { formatBytes, formatDateTime } from '../utils/format';
+import { DialogSurface } from './ui/DialogSurface';
 
 interface UpdateModalProps {
   open: boolean;
@@ -142,89 +141,6 @@ export function UpdateModal({
   onSkipVersion,
   onOpenSettings,
 }: UpdateModalProps) {
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !applying) {
-        onRemindLater();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, applying, onRemindLater]);
-
-  const backdropRef = useRef<HTMLDivElement | null>(null);
-
-  // Lock background page scroll cleanly while the modal is open and prevent wheel/touch bleed.
-  useEffect(() => {
-    if (!open || typeof document === 'undefined' || typeof window === 'undefined') return;
-    const docEl = document.documentElement;
-    const body = document.body;
-    const prevDocOverflow = docEl.style.overflow;
-    const prevBodyOverflow = body.style.overflow;
-    const prevBodyPaddingRight = body.style.paddingRight;
-
-    const scrollbarWidth = window.innerWidth - docEl.clientWidth;
-    docEl.style.overflow = 'hidden';
-    body.style.overflow = 'hidden';
-    if (scrollbarWidth > 0) {
-      body.style.paddingRight = `${scrollbarWidth}px`;
-    }
-
-    const backdrop = backdropRef.current;
-    const onWheel = (event: WheelEvent) => {
-      if (!backdrop) return;
-      let node = event.target instanceof HTMLElement ? event.target : null;
-      while (node && node !== backdrop) {
-        const style = window.getComputedStyle(node);
-        const canScrollY =
-          (style.overflowY === 'auto' || style.overflowY === 'scroll') &&
-          node.scrollHeight > node.clientHeight + 1;
-        if (canScrollY) {
-          const atTop = node.scrollTop <= 0;
-          const atBottom = node.scrollTop + node.clientHeight >= node.scrollHeight - 1;
-          if ((event.deltaY < 0 && atTop) || (event.deltaY > 0 && atBottom)) {
-            event.preventDefault();
-          }
-          return;
-        }
-        node = node.parentElement;
-      }
-      event.preventDefault();
-    };
-
-    const onTouchMove = (event: TouchEvent) => {
-      if (!backdrop) return;
-      let node = event.target instanceof HTMLElement ? event.target : null;
-      while (node && node !== backdrop) {
-        const style = window.getComputedStyle(node);
-        const canScrollY =
-          (style.overflowY === 'auto' || style.overflowY === 'scroll') &&
-          node.scrollHeight > node.clientHeight + 1;
-        if (canScrollY) return;
-        node = node.parentElement;
-      }
-      event.preventDefault();
-    };
-
-    if (backdrop) {
-      backdrop.addEventListener('wheel', onWheel, { passive: false });
-      backdrop.addEventListener('touchmove', onTouchMove, { passive: false });
-    }
-
-    return () => {
-      if (backdrop) {
-        backdrop.removeEventListener('wheel', onWheel);
-        backdrop.removeEventListener('touchmove', onTouchMove);
-      }
-      docEl.style.overflow = prevDocOverflow;
-      body.style.overflow = prevBodyOverflow;
-      body.style.paddingRight = prevBodyPaddingRight;
-    };
-  }, [open]);
-
-  if (!open) return null;
-
   const showProgress = Boolean(applying || progress);
   const progressPercent =
     progress?.percent !== null && progress?.percent !== undefined
@@ -242,21 +158,13 @@ export function UpdateModal({
         : formatBytes(progress.downloaded_bytes)
       : null;
 
-  const modalNode = (
-    <div
-      ref={backdropRef}
-      className="fixed inset-0 z-50 flex items-center justify-center overscroll-contain bg-black/40 p-4 backdrop-blur-[2px]"
-      onClick={() => {
-        if (!applying) onRemindLater();
-      }}
+  return (
+    <DialogSurface
+      open={open}
+      onClose={onRemindLater}
+      dismissible={!applying}
+      labelledBy="update-modal-title"
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="update-modal-title"
-        className="flex max-h-[85vh] w-full max-w-[640px] flex-col overflow-hidden rounded-xl border border-[var(--win-stroke-strong)] bg-[var(--win-card)] shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
         {/* Header */}
         <div className="flex items-start justify-between gap-3 border-b border-[var(--win-stroke)] px-5 py-4">
           <div className="flex items-center gap-3">
@@ -410,12 +318,6 @@ export function UpdateModal({
             </button>
           </div>
         </div>
-      </div>
-    </div>
+    </DialogSurface>
   );
-
-  if (typeof document !== 'undefined' && document.body) {
-    return createPortal(modalNode, document.body);
-  }
-  return modalNode;
 }
