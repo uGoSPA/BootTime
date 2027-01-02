@@ -36,6 +36,7 @@ export const enUS = {
   aclGrantBtn: 'Grant Read-Only Access',
   aclGranting: 'Granting…',
   aclRestoreBtn: 'Revoke Read-Only Access',
+  aclRestoreBackupBtn: 'Restore ACL Backup',
   aclRestoring: 'Revoking…',
   aclRevokeHint:
     'You can revoke Event Log read-only access here anytime without uninstalling BootTime (restores from backup if present, or removes your ACE directly).',

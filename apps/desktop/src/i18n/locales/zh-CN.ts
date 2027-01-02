@@ -38,6 +38,7 @@ export const zhCN: Record<TranslationKeys, string> = {
   aclGrantBtn: '一键授予只读权限',
   aclGranting: '正在授权…',
   aclRestoreBtn: '撤回只读访问权限',
+  aclRestoreBackupBtn: '恢复原始 ACL 备份',
   aclRestoring: '正在撤回…',
   aclRevokeHint:
     '无需卸载 BootTime，随时可在此主动撤回事件日志只读权限（有备份时按备份恢复，无备份时直接移除当前用户 ACE）。',

@@ -1,4 +1,4 @@
-import { useRef, useState, type ChangeEvent } from 'react';
+import { useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -11,6 +11,7 @@ import {
   ExternalLink,
   FileText,
   FolderOpen,
+  Info,
   Loader2,
   Lock,
   Shield,
@@ -454,66 +455,19 @@ export function SettingsAiPage({
         </div>
       </section>
 
-      {/* Event Log ACL Card (full-width balanced horizontal layout, #21) */}
+      {/* Event Log ACL Card (single state-aware button + unified header, #21, #28) */}
       <section className="win-card p-5" data-settings-card="acl">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="flex min-w-0 flex-1 items-start gap-2.5">
-            <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[var(--win-accent)]" />
-            <div className="min-w-0">
-              <h2 className="text-[15px] font-semibold text-[var(--win-ink)]">
-                {t(lang, 'aclCardTitle')}
-              </h2>
-              <p className="mt-1 max-w-3xl text-[12px] leading-relaxed text-[var(--win-ink-2)]">
-                {t(lang, 'aclCardDesc')}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex shrink-0 flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={onGrantAcl}
-              disabled={aclBusy || overview.acl.state === 'granted'}
-              className="win-btn-accent px-3.5 py-1.5 text-[12px] font-medium disabled:cursor-not-allowed disabled:opacity-45"
-            >
-              {aclAction === 'grant' || (aclBusy && aclAction === null && overview.acl.state !== 'granted')
-                ? t(lang, 'aclGranting')
-                : t(lang, 'aclGrantBtn')}
-            </button>
-            <button
-              type="button"
-              onClick={onRestoreAcl}
-              disabled={
-                aclBusy ||
-                (overview.acl.state !== 'granted' && !overview.acl.backup_exists)
-              }
-              className={`inline-flex items-center gap-1.5 rounded-[5px] border px-3.5 py-1.5 text-[12px] font-medium transition disabled:cursor-not-allowed disabled:opacity-45 ${
-                overview.acl.state === 'granted' || overview.acl.backup_exists
-                  ? 'border-[var(--win-danger-stroke)] bg-[var(--win-danger-bg)] text-[var(--win-danger)] hover:brightness-95'
-                  : 'border-[var(--win-stroke-strong)] bg-[var(--win-card)] text-[var(--win-ink-2)]'
-              }`}
-            >
-              <ShieldOff className="h-3.5 w-3.5 shrink-0" />
-              <span>
-                {aclAction === 'revoke' ||
-                (aclBusy && aclAction === null && overview.acl.state === 'granted')
-                  ? t(lang, 'aclRestoring')
-                  : t(lang, 'aclRestoreBtn')}
-              </span>
-            </button>
-          </div>
-        </div>
-
-        <div className="mt-4 flex flex-wrap items-center gap-2.5 text-[12px]">
-          <div className="win-card-subtle px-3 py-2">
-            <div className="text-[10.5px] text-[var(--win-ink-2)]">
-              {t(lang, 'aclStatusLabel')}
-            </div>
-            <div
-              className={`mt-0.5 font-semibold ${
+        <SettingsCardHeader
+          icon={<ShieldCheck className="h-4 w-4 text-[var(--win-accent)]" />}
+          title={t(lang, 'aclCardTitle')}
+          badge={
+            <span
+              className={`rounded-[4px] border px-2 py-0.5 text-[11px] font-medium ${
                 overview.acl.state === 'granted'
-                  ? 'text-[var(--win-success)]'
-                  : 'text-[var(--win-warning)]'
+                  ? 'border-[var(--win-success-stroke)] bg-[var(--win-success-bg)] text-[var(--win-success)]'
+                  : overview.acl.state === 'not_granted'
+                    ? 'border-[var(--win-warning-stroke)] bg-[var(--win-warning-bg)] text-[var(--win-warning)]'
+                    : 'border-[var(--win-stroke-strong)] bg-[var(--win-layer-subtle)] text-[var(--win-ink-2)]'
               }`}
             >
               {overview.acl.state === 'granted'
@@ -521,20 +475,77 @@ export function SettingsAiPage({
                 : overview.acl.state === 'not_granted'
                   ? t(lang, 'aclNotGranted')
                   : t(lang, 'aclUnknown')}
-            </div>
-          </div>
+            </span>
+          }
+          description={t(lang, 'aclCardDesc')}
+          actions={
+            overview.acl.state === 'granted' ? (
+              <button
+                type="button"
+                data-acl-action="revoke"
+                onClick={onRestoreAcl}
+                disabled={aclBusy}
+                className="inline-flex w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-[5px] border border-[var(--win-danger-stroke)] bg-[var(--win-danger-bg)] px-3.5 py-1.5 text-[12px] font-medium text-[var(--win-danger)] transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                <ShieldOff className="h-3.5 w-3.5 shrink-0" />
+                <span>
+                  {aclAction === 'revoke' || (aclBusy && aclAction === null)
+                    ? t(lang, 'aclRestoring')
+                    : t(lang, 'aclRestoreBtn')}
+                </span>
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  data-acl-action="grant"
+                  onClick={onGrantAcl}
+                  disabled={aclBusy}
+                  className="win-btn-accent inline-flex w-full items-center justify-center gap-1.5 whitespace-nowrap px-3.5 py-1.5 text-[12px] font-medium disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+                  <span>
+                    {aclAction === 'grant' || (aclBusy && aclAction === null)
+                      ? t(lang, 'aclGranting')
+                      : t(lang, 'aclGrantBtn')}
+                  </span>
+                </button>
+                {overview.acl.backup_exists && (
+                  <button
+                    type="button"
+                    data-acl-action="restore-backup"
+                    onClick={onRestoreAcl}
+                    disabled={aclBusy}
+                    className="win-control inline-flex w-full items-center justify-center gap-1.5 whitespace-nowrap px-3 py-1.5 text-[12px] font-medium disabled:cursor-not-allowed disabled:opacity-45"
+                  >
+                    <ShieldOff className="h-3.5 w-3.5 shrink-0" />
+                    <span>
+                      {aclAction === 'revoke' ? t(lang, 'aclRestoring') : t(lang, 'aclRestoreBackupBtn')}
+                    </span>
+                  </button>
+                )}
+              </>
+            )
+          }
+        />
 
-          <div className="win-card-subtle px-3 py-2">
-            <div className="text-[10.5px] text-[var(--win-ink-2)]">
-              {t(lang, 'aclBackupLabel')}
-            </div>
-            <div className="mt-0.5 font-medium text-[var(--win-ink)]">
-              {overview.acl.backup_exists ? t(lang, 'aclBackupYes') : t(lang, 'aclBackupNo')}
-            </div>
+        <div className="win-card-subtle mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-3.5 py-2.5 text-[12px]">
+          <div className="flex items-center gap-2">
+            {overview.acl.backup_exists ? (
+              <Check className="h-3.5 w-3.5 shrink-0 text-[var(--win-success)]" />
+            ) : (
+              <Info className="h-3.5 w-3.5 shrink-0 text-[var(--win-ink-3)]" />
+            )}
+            <span className="text-[var(--win-ink-2)]">
+              {t(lang, 'aclBackupLabel')}:{' '}
+              <span className="font-medium text-[var(--win-ink)]">
+                {overview.acl.backup_exists ? t(lang, 'aclBackupYes') : t(lang, 'aclBackupNo')}
+              </span>
+            </span>
           </div>
 
           {overview.acl.state === 'granted' && (
-            <p className="min-w-[240px] flex-1 text-[11.5px] leading-relaxed text-[var(--win-ink-2)]">
+            <p className="text-[11.5px] leading-relaxed text-[var(--win-ink-2)]">
               {t(lang, 'aclRevokeHint')}
             </p>
           )}
@@ -885,67 +896,63 @@ export function SettingsAiPage({
         </section>
       )}
 
-      {/* History Database Card (separated from Diagnostic Logs, #20) */}
+      {/* History Database Card (separated from Diagnostic Logs, #20, unified header #28) */}
       <section className="win-card p-5" data-settings-card="history-db">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="flex min-w-0 flex-1 items-start gap-2.5">
-            <Database className="mt-0.5 h-4 w-4 shrink-0 text-[var(--win-accent)]" />
-            <div className="min-w-0">
-              <h2 className="text-[15px] font-semibold text-[var(--win-ink)]">
-                {t(lang, 'dbCardTitle')}
-              </h2>
-              <p className="mt-0.5 text-[12px] text-[var(--win-ink-2)]">{t(lang, 'dbCardDesc')}</p>
-            </div>
-          </div>
-          <div className="flex shrink-0 flex-wrap gap-2">
-            {(onPickHistoryImport || onImportHistoryFile) && (
-              <>
-                {!onPickHistoryImport && (
-                  <input
-                    ref={importFileInputRef}
-                    type="file"
-                    accept=".json,application/json"
-                    onChange={(e) => void handleImportInputChange(e)}
-                    className="hidden"
-                    aria-label={t(lang, 'dbImportBtn')}
-                  />
-                )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (onPickHistoryImport) {
-                      onPickHistoryImport();
-                    } else {
-                      importFileInputRef.current?.click();
-                    }
-                  }}
-                  disabled={importingHistory}
-                  className="win-control inline-flex items-center gap-1.5 whitespace-nowrap px-3 py-1.5 text-[12px] font-medium disabled:cursor-not-allowed disabled:opacity-55"
-                >
-                  {importingHistory ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--win-accent)]" />
-                  ) : (
-                    <Upload data-icon-motion="upload" className="h-3.5 w-3.5" />
+        <SettingsCardHeader
+          icon={<Database className="h-4 w-4 text-[var(--win-accent)]" />}
+          title={t(lang, 'dbCardTitle')}
+          description={t(lang, 'dbCardDesc')}
+          actions={
+            <>
+              {(onPickHistoryImport || onImportHistoryFile) && (
+                <>
+                  {!onPickHistoryImport && (
+                    <input
+                      ref={importFileInputRef}
+                      type="file"
+                      accept=".json,application/json"
+                      onChange={(e) => void handleImportInputChange(e)}
+                      className="hidden"
+                      aria-label={t(lang, 'dbImportBtn')}
+                    />
                   )}
-                  {importingHistory ? t(lang, 'dbImporting') : t(lang, 'dbImportBtn')}
-                </button>
-              </>
-            )}
-            <button
-              type="button"
-              onClick={onExportJson}
-              disabled={exportingHistory}
-              className="win-control inline-flex items-center gap-1.5 whitespace-nowrap px-3 py-1.5 text-[12px] font-medium disabled:cursor-not-allowed disabled:opacity-55"
-            >
-              {exportingHistory ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--win-accent)]" />
-              ) : (
-                <Download data-icon-motion="download" className="h-3.5 w-3.5" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (onPickHistoryImport) {
+                        onPickHistoryImport();
+                      } else {
+                        importFileInputRef.current?.click();
+                      }
+                    }}
+                    disabled={importingHistory}
+                    className="win-control inline-flex w-full items-center justify-center gap-1.5 whitespace-nowrap px-3 py-1.5 text-[12px] font-medium disabled:cursor-not-allowed disabled:opacity-55"
+                  >
+                    {importingHistory ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--win-accent)]" />
+                    ) : (
+                      <Upload data-icon-motion="upload" className="h-3.5 w-3.5" />
+                    )}
+                    {importingHistory ? t(lang, 'dbImporting') : t(lang, 'dbImportBtn')}
+                  </button>
+                </>
               )}
-              {exportingHistory ? t(lang, 'dbExporting') : t(lang, 'dbExportBtn')}
-            </button>
-          </div>
-        </div>
+              <button
+                type="button"
+                onClick={onExportJson}
+                disabled={exportingHistory}
+                className="win-control inline-flex w-full items-center justify-center gap-1.5 whitespace-nowrap px-3 py-1.5 text-[12px] font-medium disabled:cursor-not-allowed disabled:opacity-55"
+              >
+                {exportingHistory ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--win-accent)]" />
+                ) : (
+                  <Download data-icon-motion="download" className="h-3.5 w-3.5" />
+                )}
+                {exportingHistory ? t(lang, 'dbExporting') : t(lang, 'dbExportBtn')}
+              </button>
+            </>
+          }
+        />
 
         <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
           <StatBox label={t(lang, 'dbBootsLabel')} value={String(overview.stats.boot_count)} />
@@ -1027,35 +1034,29 @@ export function SettingsAiPage({
         </div>
       </section>
 
-      {/* Diagnostic Logs Card (separated from History Database, #20) */}
+      {/* Diagnostic Logs Card (separated from History Database, #20, unified header #28) */}
       {onExportLogs && (
         <section className="win-card p-5" data-settings-card="diagnostic-logs">
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div className="flex min-w-0 flex-1 items-start gap-2.5">
-              <FileText className="mt-0.5 h-4 w-4 shrink-0 text-[var(--win-accent)]" />
-              <div className="min-w-0">
-                <h2 className="text-[15px] font-semibold text-[var(--win-ink)]">
-                  {t(lang, 'logsCardTitle')}
-                </h2>
-                <p className="mt-0.5 text-[12px] text-[var(--win-ink-2)]">
-                  {t(lang, 'logsCardDesc')}
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={onExportLogs}
-              disabled={exportingLogs}
-              className="win-control inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap px-3 py-1.5 text-[12px] font-medium disabled:cursor-not-allowed disabled:opacity-55"
-            >
-              {exportingLogs ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--win-accent)]" />
-              ) : (
-                <FileText className="h-3.5 w-3.5" />
-              )}
-              {exportingLogs ? t(lang, 'dbExportingLogs') : t(lang, 'dbExportLogsBtn')}
-            </button>
-          </div>
+          <SettingsCardHeader
+            icon={<FileText className="h-4 w-4 text-[var(--win-accent)]" />}
+            title={t(lang, 'logsCardTitle')}
+            description={t(lang, 'logsCardDesc')}
+            actions={
+              <button
+                type="button"
+                onClick={onExportLogs}
+                disabled={exportingLogs}
+                className="win-control inline-flex w-full items-center justify-center gap-1.5 whitespace-nowrap px-3 py-1.5 text-[12px] font-medium disabled:cursor-not-allowed disabled:opacity-55"
+              >
+                {exportingLogs ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--win-accent)]" />
+                ) : (
+                  <FileText className="h-3.5 w-3.5" />
+                )}
+                {exportingLogs ? t(lang, 'dbExportingLogs') : t(lang, 'dbExportLogsBtn')}
+              </button>
+            }
+          />
 
           <PathInfoRow
             label={t(lang, 'logsPathLabel')}
@@ -1076,55 +1077,48 @@ export function SettingsAiPage({
         </section>
       )}
 
-      {/* Argus-style AI Access (MCP) Settings Card (neutral Fluent surface, no purple gradient) */}
-      <section className="win-card p-5">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="flex items-start gap-2.5">
-            <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-[var(--win-accent)]" />
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-[15px] font-semibold text-[var(--win-ink)]">
-                  {t(lang, 'aiCardTitle')}
-                </h2>
-                <span className="rounded-[4px] border border-[var(--win-success-stroke)] bg-[var(--win-success-bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--win-success)]">
-                  {t(lang, 'aiCardBadge')}
-                </span>
-              </div>
-              <p className="mt-1 max-w-2xl text-[12px] leading-relaxed text-[var(--win-ink-2)]">
-                {t(lang, 'aiCardDesc')}
-              </p>
-            </div>
-          </div>
-
-          {mcpConfig && (
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() => handleCopy('prompt', mcpConfig.ai_prompt)}
-                className="win-btn-accent inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium"
-              >
-                {copiedField === 'prompt' ? (
-                  <Check className="h-3.5 w-3.5" />
-                ) : (
-                  <Copy className="h-3.5 w-3.5" />
-                )}
-                {t(lang, 'aiCopyPromptBtn')}
-              </button>
-              <button
-                type="button"
-                onClick={() => handleCopy('json', mcpConfig.json_config)}
-                className="win-control inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium"
-              >
-                {copiedField === 'json' ? (
-                  <Check className="h-3.5 w-3.5" />
-                ) : (
-                  <Copy className="h-3.5 w-3.5" />
-                )}
-                {t(lang, 'aiCopyJsonBtn')}
-              </button>
-            </div>
-          )}
-        </div>
+      {/* Argus-style AI Access (MCP) Settings Card (unified header #28) */}
+      <section className="win-card p-5" data-settings-card="ai-mcp">
+        <SettingsCardHeader
+          icon={<Sparkles className="h-4 w-4 text-[var(--win-accent)]" />}
+          title={t(lang, 'aiCardTitle')}
+          badge={
+            <span className="rounded-[4px] border border-[var(--win-success-stroke)] bg-[var(--win-success-bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--win-success)]">
+              {t(lang, 'aiCardBadge')}
+            </span>
+          }
+          description={t(lang, 'aiCardDesc')}
+          actions={
+            mcpConfig ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => handleCopy('prompt', mcpConfig.ai_prompt)}
+                  className="win-btn-accent inline-flex w-full items-center justify-center gap-1.5 whitespace-nowrap px-3 py-1.5 text-[12px] font-medium"
+                >
+                  {copiedField === 'prompt' ? (
+                    <Check className="h-3.5 w-3.5" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" />
+                  )}
+                  {t(lang, 'aiCopyPromptBtn')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleCopy('json', mcpConfig.json_config)}
+                  className="win-control inline-flex w-full items-center justify-center gap-1.5 whitespace-nowrap px-3 py-1.5 text-[12px] font-medium"
+                >
+                  {copiedField === 'json' ? (
+                    <Check className="h-3.5 w-3.5" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" />
+                  )}
+                  {t(lang, 'aiCopyJsonBtn')}
+                </button>
+              </>
+            ) : undefined
+          }
+        />
 
         {/* Exact 7 Read-Only Tool Chips */}
         {mcpConfig && (
@@ -1243,6 +1237,45 @@ export function SettingsAiPage({
           </div>
         )}
       </section>
+    </div>
+  );
+}
+
+function SettingsCardHeader({
+  icon,
+  title,
+  badge,
+  description,
+  actions,
+}: {
+  icon: ReactNode;
+  title: string;
+  badge?: ReactNode;
+  description: string;
+  actions?: ReactNode;
+}) {
+  return (
+    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-5">
+      <div className="flex min-w-0 flex-1 items-start gap-2.5">
+        <div className="mt-0.5 shrink-0">{icon}</div>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-[15px] font-semibold text-[var(--win-ink)]">{title}</h2>
+            {badge}
+          </div>
+          <p className="mt-1 text-[12px] leading-relaxed text-[var(--win-ink-2)]">
+            {description}
+          </p>
+        </div>
+      </div>
+      {actions && (
+        <div
+          data-card-actions="vertical"
+          className="flex shrink-0 flex-col items-stretch gap-2 sm:min-w-[184px]"
+        >
+          {actions}
+        </div>
+      )}
     </div>
   );
 }

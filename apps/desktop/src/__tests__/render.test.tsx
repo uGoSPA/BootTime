@@ -774,7 +774,7 @@ describe('SSR rendering of all 4 core pages', () => {
     expect(zhHtml).toContain('正在刷新开机项…');
   });
 
-  it('enables Revoke Read-Only Access when ACL is granted even without a backup file', async () => {
+  it('merges ACL action into one smart button and unifies Settings card headers (#28)', async () => {
     const client = createMockClient();
     const [baseOverview, mcpConfig, baselines, bg, updateSettings] = await Promise.all([
       client.getBootOverview(),
@@ -797,17 +797,19 @@ describe('SSR rendering of all 4 core pages', () => {
           updates: { settings: updateSettings },
           appearance: { lang: 'en-US', theme: 'light' },
           acl: { busy: false, action: null },
+          storage: { onExportLogs: noop, onPickHistoryImport: noop },
         })}
       />,
     );
+    expect(grantedNoBackup).toContain('data-acl-action="revoke"');
     expect(grantedNoBackup).toContain('Revoke Read-Only Access');
     expect(grantedNoBackup).toContain('without uninstalling BootTime');
-    expect(grantedNoBackup).toMatch(/<button[^>]*>[^]*?Revoke Read-Only Access<\/span><\/button>/);
-    const grantedRevokeBtn = grantedNoBackup.match(
-      /<button[^>]*>[^<]*<svg[\s\S]*?Revoke Read-Only Access<\/span><\/button>/,
-    );
-    expect(grantedRevokeBtn).not.toBeNull();
-    expect(grantedRevokeBtn![0]).not.toContain('disabled=""');
+    expect(grantedNoBackup).not.toContain('data-acl-action="grant"');
+    expect(grantedNoBackup).toContain('data-settings-card="ai-mcp"');
+    expect(grantedNoBackup).toContain('data-settings-card="history-db"');
+    expect(grantedNoBackup).toContain('data-settings-card="diagnostic-logs"');
+    expect(grantedNoBackup).toContain('data-settings-card="acl"');
+    expect((grantedNoBackup.match(/data-card-actions="vertical"/g) ?? []).length).toBe(4);
 
     const notGrantedNoBackup = renderToStaticMarkup(
       <SettingsAiPage
@@ -825,13 +827,31 @@ describe('SSR rendering of all 4 core pages', () => {
         })}
       />,
     );
-    expect(notGrantedNoBackup).toContain('撤回只读访问权限');
+    expect(notGrantedNoBackup).toContain('data-acl-action="grant"');
+    expect(notGrantedNoBackup).toContain('一键授予只读权限');
+    expect(notGrantedNoBackup).not.toContain('data-acl-action="revoke"');
+    expect(notGrantedNoBackup).not.toContain('data-acl-action="restore-backup"');
     expect(notGrantedNoBackup).not.toContain('无需卸载 BootTime');
-    const disabledRevokeBtn = notGrantedNoBackup.match(
-      /<button[^>]*>[^<]*<svg[\s\S]*?撤回只读访问权限<\/span><\/button>/,
+
+    const notGrantedWithBackup = renderToStaticMarkup(
+      <SettingsAiPage
+        {...makeSettingsProps({
+          overview: {
+            ...baseOverview,
+            acl: { state: 'not_granted', backup_exists: true, message: null },
+          },
+          mcpConfig,
+          baselines,
+          backgroundSettings: bg,
+          updates: { settings: updateSettings },
+          appearance: { lang: 'zh-CN', theme: 'light' },
+          acl: { busy: false, action: null },
+        })}
+      />,
     );
-    expect(disabledRevokeBtn).not.toBeNull();
-    expect(disabledRevokeBtn![0]).toContain('disabled=""');
+    expect(notGrantedWithBackup).toContain('data-acl-action="grant"');
+    expect(notGrantedWithBackup).toContain('data-acl-action="restore-backup"');
+    expect(notGrantedWithBackup).toContain('恢复原始 ACL 备份');
   });
 
   it('renders exporting spinner/lock and persistent saved-path banner for history export', async () => {
