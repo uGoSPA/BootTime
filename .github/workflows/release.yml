@@ -277,6 +277,7 @@ jobs:
         with:
           tag_name: ${{ steps.relmeta.outputs.tag }}
           name: ${{ steps.relmeta.outputs.name }}
+          prerelease: ${{ contains(steps.relmeta.outputs.tag, '-') }}
           body_path: release-notes.md
           files: |
             artifacts/*

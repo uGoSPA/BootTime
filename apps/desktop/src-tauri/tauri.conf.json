@@ -40,7 +40,9 @@
         "installMode": "currentUser",
         "installerIcon": "icons/icon.ico",
         "uninstallerIcon": "icons/icon.ico",
-        "installerHooks": "../../../packaging/nsis/installer-hooks.nsh"
+        "languages": ["English", "SimpChinese"],
+        "installerHooks": "../../../packaging/nsis/installer-hooks.nsh",
+        "template": "../../../packaging/nsis/installer-template.nsi"
       }
     }
   }

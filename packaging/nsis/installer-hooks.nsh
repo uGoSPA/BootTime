@@ -9,7 +9,11 @@
 ;     are preserved verbatim and NSIS string-length limits can never truncate PATH.
 ;   - $INSTDIR is passed via the BOOTTIME_INSTDIR environment variable to avoid
 ;     quoting or escaping issues with spaces or special characters.
-;   - Interactive uninstall prompts are skipped when running silently (/S).
+;   - Interactive uninstall choices come from the custom Fluent uninstall confirm page
+;     ($DeleteAppDataCheckboxState / $RestoreAclCheckboxState) or /DELETEAPPDATA /RESTOREACL
+;     flags; silent uninstalls (/S) are strictly non-interactive.
+
+!define BOOTTIME_NSIS_DIR "${__FILEDIR__}"
 
 !macro _BOOTTIME_STOP_PROCESSES
   nsExec::ExecToLog "powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -Command $\"$$names = @('BootTime', 'boottime'); $$procs = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $$names -contains $$_.ProcessName }); foreach ($$p in $$procs) { try { if ($$p.MainWindowHandle -ne [IntPtr]::Zero) { [void]$$p.CloseMainWindow() } } catch {} }; if ($$procs.Count -gt 0) { Start-Sleep -Milliseconds 500 }; foreach ($$p in $$procs) { try { if (-not $$p.HasExited) { Stop-Process -Id $$p.Id -Force -ErrorAction Stop } } catch {} }$\""
@@ -58,7 +62,7 @@
   ; Gracefully stop any running BootTime / boottime processes before uninstall.
   !insertmacro _BOOTTIME_STOP_PROCESSES
 
-  ; Skip unregistering app identity/startup/notifications and prompts during in-place updates.
+  ; Skip unregistering app identity/startup/notifications and ACL restore during in-place updates.
   ${If} $UpdateMode = 1
     Goto boottime_preuninst_done
   ${EndIf}
@@ -68,29 +72,13 @@
   IfFileExists "$INSTDIR\BootTime.exe" 0 +2
     nsExec::ExecToLog '"$INSTDIR\BootTime.exe" --unregister-app'
 
-  ; Skip interactive prompts during silent uninstalls so automated runs never hang.
-  IfSilent boottime_preuninst_done
-
-  InitPluginsDir
-
-  ; Prompt 1: Record whether to remove user settings, logs, and SQLite history.
-  ; Actual deletion happens in NSIS_HOOK_POSTUNINSTALL so ACL restoration always
-  ; executes first and Tauri finishes removing $INSTDIR cleanly.
-  MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 \
-    "Remove BootTime user settings, logs, and SQLite boot history?$\r$\n$\r$\n(%APPDATA%\BootTime and %LOCALAPPDATA%\BootTime)$\r$\n$\r$\nNote: Previously disabled Windows startup items will NOT be re-enabled." \
-    /SD IDNO IDNO boottime_preuninst_skip_data_flag
-  FileOpen $R0 "$PLUGINSDIR\boottime-purge-data.flag" w
-  FileClose $R0
-boottime_preuninst_skip_data_flag:
-
-  ; Prompt 2: Restore original Diagnostics-Performance/Operational event-log ACL
-  ; BEFORE user data directories are deleted.
-  ; Invoke bin\boottime.exe explicitly so NTFS case-insensitivity can never match BootTime.exe.
-  MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 \
-    "Restore the original Diagnostics-Performance/Operational event-log ACL if BootTime previously granted read-only access?" \
-    /SD IDNO IDNO boottime_preuninst_done
-  IfFileExists "$INSTDIR\bin\boottime.exe" 0 boottime_preuninst_done
-  nsExec::ExecToLog '"$INSTDIR\bin\boottime.exe" setup-acl --restore'
+  ; Restore original Diagnostics-Performance/Operational event-log ACL BEFORE user data
+  ; directories and bin\boottime.exe are removed, when opted in on the custom uninstall page
+  ; or via /RESTOREACL.
+  ${If} $RestoreAclCheckboxState = 1
+    IfFileExists "$INSTDIR\bin\boottime.exe" 0 boottime_preuninst_done
+      nsExec::ExecToLog '"$INSTDIR\bin\boottime.exe" setup-acl --restore'
+  ${EndIf}
 
 boottime_preuninst_done:
 !macroend
@@ -107,17 +95,17 @@ boottime_preuninst_done:
   ; Fallback cleanup of BootTime's own 5 HKCU entries in case BootTime.exe was already missing.
   !insertmacro _BOOTTIME_CLEANUP_OWN_REGISTRY
 
-  ; Delete user data directories only if the user opted in during NSIS_HOOK_PREUNINSTALL.
+  ; Delete user data directories only if opted in on the custom uninstall page or /DELETEAPPDATA.
   ; Use ReadEnvStr so per-machine uninstalls never touch %ProgramData%.
   ; Never re-enable Windows startup items that the user previously disabled.
-  IfFileExists "$PLUGINSDIR\boottime-purge-data.flag" 0 boottime_postuninst_done
-  Delete "$PLUGINSDIR\boottime-purge-data.flag"
-  ReadEnvStr $R0 "APPDATA"
-  StrCmp $R0 "" +2
-    RMDir /r "$R0\BootTime"
-  ReadEnvStr $R1 "LOCALAPPDATA"
-  StrCmp $R1 "" +2
-    RMDir /r "$R1\BootTime"
+  ${If} $DeleteAppDataCheckboxState = 1
+    ReadEnvStr $R0 "APPDATA"
+    StrCmp $R0 "" +2
+      RMDir /r "$R0\BootTime"
+    ReadEnvStr $R1 "LOCALAPPDATA"
+    StrCmp $R1 "" +2
+      RMDir /r "$R1\BootTime"
+  ${EndIf}
 
 boottime_postuninst_done:
 !macroend
