@@ -1,6 +1,6 @@
 {
   "name": "boottime-desktop",
-  "version": "4.0.0-beta2",
+  "version": "4.0.0-beta3",
   "private": true,
   "type": "module",
   "scripts": {

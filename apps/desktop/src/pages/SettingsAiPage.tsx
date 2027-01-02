@@ -433,7 +433,9 @@ export function SettingsAiPage({
               <p className="mt-1.5 text-[11px] leading-relaxed text-[var(--win-ink-3)]">
                 {t(lang, 'prefTransparencyHint')}
               </p>
-              {transparency !== 'off' && systemAppearance?.transparency_enabled === false && (
+              <CollapsibleSection
+                open={transparency === 'on' && systemAppearance?.transparency_enabled === false}
+              >
                 <div
                   role="note"
                   data-transparency-system-off="true"
@@ -451,7 +453,7 @@ export function SettingsAiPage({
                     </button>
                   </span>
                 </div>
-              )}
+              </CollapsibleSection>
             </div>
 
             <div>

@@ -4,6 +4,24 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 4.0.0-beta3 - 2027-01-02
+
+### Changed
+
+- **Startup Manager filter & advanced autoruns transitions (#31)**: Replaced the native checkbox
+  with a WinUI 3 `win-switch`, added `.win-chip-enter`, `.win-list-transition`, and `.win-row-enter`
+  animations (capped to the first 12 rows, respecting reduced motion), animated the scanning status
+  pill, and dimmed the table smoothly while refreshing.
+
+### Fixed
+
+- **Transparency system-off hint only in On mode (#32)**: Restricted the Windows-transparency-off
+  notice to `transparency === 'on' && systemAppearance?.transparency_enabled === false` wrapped in
+  `CollapsibleSection` so **System** and **Off** modes stay quiet.
+- **Hover icon micro-motion on custom buttons (#30)**: Added `shield-off` swing micro-motion and
+  `data-icon-host="true"` to **Revoke Read-Only Access**, the active slowdown filter button, and
+  modal action links.
+
 ## 4.0.0-beta2 - 2027-01-02
 
 ### Added

@@ -17,9 +17,25 @@ export function getReleaseHighlights(release: WhatsNewRelease, lang: Lang): stri
   return release.highlights['en-US'];
 }
 
-export const APP_VERSION = '4.0.0-beta2';
+export const APP_VERSION = '4.0.0-beta3';
 
 export const WHATS_NEW_RELEASES: WhatsNewRelease[] = [
+  {
+    version: '4.0.0-beta3',
+    date: '2027-01-02',
+    highlights: {
+      'en-US': [
+        '**Startup Manager Filter & Advanced Toggle Animations (#31)**: Upgraded **Show system & advanced autoruns** to a WinUI 3 elastic switch (`win-switch`), added soft entrances for source coverage and filter chips, smooth capped (first 12 rows) staggered table/empty-state filter transitions, an animated scanning pill, and subtle opacity feedback while refreshing (honoring reduced motion).',
+        '**Hover Icon Micro-Motion on Custom Buttons (#30)**: Added a `shield-off` hover swing micro-motion and `data-icon-host` wiring to **Revoke Read-Only Access**, the active slowdown filter button, and modal action links.',
+        '**Transparency System-Off Hint Only in On Mode (#32)**: Restricted the Windows transparency-off notice so it smoothly expands via `CollapsibleSection` only when BootTime is explicitly set to **On** while Windows Transparency is off, staying quiet in **System** and **Off** modes.',
+      ],
+      'zh-CN': [
+        '**优化开机项管理页筛选与切换系统启动项动画（#31）**：将「显示系统与高级自启项」升级为 WinUI 3 弹性开关（`win-switch`），为来源覆盖卡片与筛选芯片加入柔和入场，筛选切换时对表格与空状态应用轻度淡入上浮（限制首屏前 12 行保证 200+ 项流畅），扫描徽章平滑出现且列表支持扫描期透明度过渡（完整尊重减弱动画设置）。',
+        '**补齐自定义按钮悬停图标微动效（#30）**：新增 `shield-off` 悬停摆动微动效，并为 **Revoke Read-Only Access** 按钮、「存在观测拖慢」激活态按钮及弹窗动作链接补充 `data-icon-host`。',
+        '**仅在手动开启透明时显示系统透明关闭提示（#32）**：收紧提示条条件，改为仅在 BootTime 设为「开启（On）」且 Windows 系统透明关闭时通过 `CollapsibleSection` 平滑展开提示；「跟随系统（System）」与「关闭（Off）」模式下不再打扰。',
+      ],
+    },
+  },
   {
     version: '4.0.0-beta2',
     date: '2027-01-02',

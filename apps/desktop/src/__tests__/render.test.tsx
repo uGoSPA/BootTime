@@ -405,7 +405,7 @@ describe('SSR rendering of all 4 core pages', () => {
         onClearSkippedVersion={noop}
       />,
     );
-    expect(enHtml).toContain('4.0.0-beta2');
+    expect(enHtml).toContain('4.0.0-beta3');
     expect(enHtml).toContain('Software Updates');
     expect(enHtml).toContain('What&#x27;s New');
     expect(enHtml).toContain('Check for Updates');
@@ -437,7 +437,7 @@ describe('SSR rendering of all 4 core pages', () => {
     expect(zhHtml).toContain('开机对比预设');
     expect(zhHtml).not.toContain('Boot Comparison Presets');
     expect(zhHtml).not.toContain('## Assets');
-    expect(zhHtml).toContain('4.0.0-beta2');
+    expect(zhHtml).toContain('4.0.0-beta3');
     expect(zhHtml).toContain('MITNC-1.0');
     expect(zhHtml).toContain('data-about-card="architecture"');
     expect(zhHtml).toContain('data-about-card="shortcuts"');
@@ -632,7 +632,7 @@ describe('SSR rendering of all 4 core pages', () => {
     expect(idleHtml).toContain('text-[var(--win-ink-3)]');
     expect(idleHtml).toContain('opacity-85');
     expect(idleHtml).not.toContain('animate-spin');
-    expect(idleHtml).toContain('v4.0.0-beta2');
+    expect(idleHtml).toContain('v4.0.0-beta3');
     expect(idleHtml).not.toContain('>v3<');
   });
 
@@ -1529,7 +1529,7 @@ describe('SSR rendering of all 4 core pages', () => {
         })}
       />,
     );
-    expect(sysOffSystem).toContain('data-transparency-system-off="true"');
+    expect(sysOffSystem).not.toContain('data-transparency-system-off="true"');
 
     const sysOffPrefOff = renderToStaticMarkup(
       <SettingsAiPage
@@ -1589,7 +1589,7 @@ describe('SSR rendering of all 4 core pages', () => {
     const modalBeta = renderToStaticMarkup(
       <UpdateModal
         open={true}
-        currentVersion="4.0.0-beta2"
+        currentVersion="4.0.0-beta3"
         edition={betaCheck.edition}
         assetName={betaCheck.asset_name}
         release={betaCheck.latest!}
