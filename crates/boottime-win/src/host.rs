@@ -427,3 +427,18 @@ pub fn set_current_process_aumid(aumid: &str) {
         let _ = aumid;
     }
 }
+
+/// Applies or clears standard Windows 11 22H2+ Mica (`DWMSBT_MAINWINDOW`) on the given HWND.
+///
+/// Must be called on the UI thread that owns the window. Returns `true` when Mica is active.
+pub fn apply_window_mica(hwnd_raw: isize, enable: bool, dark_mode: bool) -> bool {
+    #[cfg(windows)]
+    {
+        crate::win32_shell::apply_window_mica(hwnd_raw, enable, dark_mode)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (hwnd_raw, enable, dark_mode);
+        false
+    }
+}

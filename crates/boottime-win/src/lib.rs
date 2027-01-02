@@ -34,4 +34,4 @@ mod win32_shell;
 #[cfg(windows)]
 mod windows_impl;
 
-pub use host::{set_current_process_aumid, WindowsHost};
+pub use host::{apply_window_mica, set_current_process_aumid, WindowsHost};

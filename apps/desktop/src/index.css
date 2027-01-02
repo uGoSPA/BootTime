@@ -26,8 +26,8 @@
   --win-stroke: rgba(0, 0, 0, 0.075);
   --win-stroke-strong: rgba(0, 0, 0, 0.14);
   --win-flyout: rgba(252, 252, 253, 0.94);
-  --win-surface-mica: rgba(249, 249, 249, 0.76);
-  --win-card-mica: rgba(255, 255, 255, 0.78);
+  --win-surface-mica: rgba(255, 255, 255, 0.50);
+  --win-card-mica: rgba(255, 255, 255, 0.68);
   --win-input-bg: #ffffff;
   --win-code-bg: #1c1d21;
   --win-code-ink: #e8eaed;
@@ -98,8 +98,8 @@
   --win-stroke: rgba(255, 255, 255, 0.075);
   --win-stroke-strong: rgba(255, 255, 255, 0.13);
   --win-flyout: rgba(44, 44, 48, 0.92);
-  --win-surface-mica: rgba(39, 39, 39, 0.76);
-  --win-card-mica: rgba(255, 255, 255, 0.055);
+  --win-surface-mica: rgba(58, 58, 58, 0.30);
+  --win-card-mica: rgba(255, 255, 255, 0.05);
   --win-input-bg: rgba(255, 255, 255, 0.05);
   --win-code-bg: #1c1c1c;
   --win-code-ink: #e8eaed;
@@ -144,7 +144,8 @@
   html,
   body,
   #root {
-    min-height: 100%;
+    height: 100%;
+    overflow: hidden;
     user-select: none;
     -webkit-user-select: none;
   }
@@ -495,6 +496,96 @@ aside[data-nav-ready='true'] .win-nav-indicator-fallback {
   background-color: var(--win-card-mica);
 }
 
+:root[data-transparency='on'][data-mica='true'] .win-release-card {
+  background-color: var(--win-card-mica);
+}
+
+/* Argus-style What's New feature cards: hover/focus accent border, subtle tint & top bar (#25) */
+.win-release-card {
+  border-color: var(--win-stroke);
+  background-color: var(--win-card);
+  transition:
+    border-color var(--motion-fast) linear,
+    background-color var(--motion-fast) linear;
+}
+
+.win-release-card-title {
+  color: var(--win-ink);
+  transition: color var(--motion-fast) linear;
+}
+
+.win-release-card-bar {
+  position: absolute;
+  top: -1px;
+  inset-inline-start: 14px;
+  width: 44px;
+  height: 2px;
+  border-radius: 9999px;
+  background-color: var(--release-tone-bar, var(--win-accent));
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--motion-fast) var(--ease-fluent-decelerate);
+}
+
+.win-release-card[data-release-tone='feature'] {
+  --release-tone-border: rgba(15, 123, 15, 0.45);
+  --release-tone-bg: rgba(15, 123, 15, 0.055);
+  --release-tone-ink: var(--win-success);
+  --release-tone-bar: var(--win-success);
+}
+
+.dark .win-release-card[data-release-tone='feature'] {
+  --release-tone-border: rgba(79, 209, 139, 0.52);
+  --release-tone-bg: rgba(79, 209, 139, 0.085);
+}
+
+.win-release-card[data-release-tone='improvement'] {
+  --release-tone-border: var(--win-accent);
+  --release-tone-bg: var(--win-accent-subtle);
+  --release-tone-ink: var(--win-accent);
+  --release-tone-bar: var(--win-accent);
+}
+
+.dark .win-release-card[data-release-tone='improvement'] {
+  --release-tone-border: var(--win-accent-stroke);
+  --release-tone-bg: var(--win-accent-subtle);
+}
+
+.win-release-card[data-release-tone='fix'] {
+  --release-tone-border: rgba(157, 93, 0, 0.45);
+  --release-tone-bg: rgba(157, 93, 0, 0.06);
+  --release-tone-ink: var(--win-warning);
+  --release-tone-bar: var(--win-warning);
+}
+
+.dark .win-release-card[data-release-tone='fix'] {
+  --release-tone-border: rgba(244, 180, 70, 0.5);
+  --release-tone-bg: rgba(244, 180, 70, 0.09);
+}
+
+.win-release-card[data-release-tone='other'] {
+  --release-tone-border: var(--win-stroke-strong);
+  --release-tone-bg: var(--win-hover);
+  --release-tone-ink: var(--win-ink);
+  --release-tone-bar: var(--win-ink-3);
+}
+
+.win-release-card:hover,
+.win-release-card:focus-within {
+  border-color: var(--release-tone-border);
+  background-color: var(--release-tone-bg);
+}
+
+.win-release-card:hover .win-release-card-title,
+.win-release-card:focus-within .win-release-card-title {
+  color: var(--release-tone-ink);
+}
+
+.win-release-card:hover .win-release-card-bar,
+.win-release-card:focus-within .win-release-card-bar {
+  opacity: 1;
+}
+
 :root[data-transparency='on'] .win-motion-tooltip,
 :root[data-transparency='on'] .win-motion-dialog,
 :root[data-transparency='on'] .win-motion-toast,
@@ -568,17 +659,68 @@ aside[data-nav-ready='true'] .win-nav-indicator-fallback {
   background-color: rgba(215, 215, 215, 0.62);
 }
 
+:root[data-scrollbars='auto'] ::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+:root[data-scrollbars='auto'] ::-webkit-scrollbar-track {
+  background: transparent;
+}
+
 :root[data-scrollbars='auto'] ::-webkit-scrollbar-thumb {
   background-color: transparent;
+  border: 3px solid transparent;
+  background-clip: content-box;
+  border-radius: 9999px;
 }
 
-:root[data-scrollbars='auto'] :hover::-webkit-scrollbar-thumb,
-:root[data-scrollbars='auto'][data-scrolling='true'] ::-webkit-scrollbar-thumb {
-  background-color: rgba(128, 128, 128, 0.34);
+:root[data-scrollbars='auto'] [data-scrolling='true']::-webkit-scrollbar-thumb {
+  background-color: rgba(128, 128, 128, 0.38);
+  border: 3px solid transparent;
+  background-clip: content-box;
 }
 
-:root[data-scrollbars='auto'] ::-webkit-scrollbar-thumb:hover {
-  background-color: rgba(128, 128, 128, 0.54);
+.dark[data-scrollbars='auto'] [data-scrolling='true']::-webkit-scrollbar-thumb {
+  background-color: rgba(196, 196, 196, 0.36);
+}
+
+:root[data-scrollbars='auto'] [data-scrollbar-hot='true']::-webkit-scrollbar-track {
+  background: var(--win-layer-subtle);
+}
+
+:root[data-scrollbars='auto'] [data-scrollbar-hot='true']::-webkit-scrollbar-thumb {
+  background-color: rgba(96, 96, 96, 0.48);
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+.dark[data-scrollbars='auto'] [data-scrollbar-hot='true']::-webkit-scrollbar-thumb {
+  background-color: rgba(204, 204, 204, 0.44);
+}
+
+:root[data-scrollbars='auto'] ::-webkit-scrollbar-thumb:hover,
+:root[data-scrollbars='auto'] [data-scrollbar-hot='true']::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(96, 96, 96, 0.68);
+  border: 1.5px solid transparent;
+  background-clip: content-box;
+}
+
+.dark[data-scrollbars='auto'] ::-webkit-scrollbar-thumb:hover,
+.dark[data-scrollbars='auto'] [data-scrollbar-hot='true']::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(220, 220, 220, 0.64);
+}
+
+:root[data-scrollbars='auto'] ::-webkit-scrollbar-thumb:active,
+:root[data-scrollbars='auto'] [data-scrollbar-hot='true']::-webkit-scrollbar-thumb:active {
+  background-color: rgba(96, 96, 96, 0.82);
+  border: 1.5px solid transparent;
+  background-clip: content-box;
+}
+
+.dark[data-scrollbars='auto'] ::-webkit-scrollbar-thumb:active,
+.dark[data-scrollbars='auto'] [data-scrollbar-hot='true']::-webkit-scrollbar-thumb:active {
+  background-color: rgba(235, 235, 235, 0.78);
 }
 
 /* Shared Fluent / Argus motion primitives (#10) */
@@ -786,6 +928,9 @@ aside[data-nav-ready='true'] .win-nav-indicator-fallback {
     animation: none !important;
   }
 
+  :root:not([data-motion='active']) .win-release-card,
+  :root:not([data-motion='active']) .win-release-card-bar,
+  :root:not([data-motion='active']) .win-release-card-title,
   :root:not([data-motion='active']) .win-control,
   :root:not([data-motion='active']) .win-btn-accent,
   :root:not([data-motion='active']) .win-input,

@@ -604,6 +604,8 @@ describe('SSR rendering of all 4 core pages', () => {
     );
 
     expect(html).toContain('Refresh');
+    expect(html).toContain('data-scroll-container="main"');
+    expect(html).toContain('h-screen');
     expect(html).toContain('Refreshing…');
     expect(html).toContain('animate-spin');
     expect(html).toContain('Settings &amp; AI');
@@ -1381,8 +1383,28 @@ describe('SSR rendering of all 4 core pages', () => {
     expect(html).toContain('data-version-tab="3.0.0"');
     expect(html).toContain('Current · v3.0.0');
     expect(html).toContain('data-release-card="true"');
+    expect(html).toContain('win-release-card');
+    expect(html).toContain('data-release-tone="feature"');
+    expect(html).toContain('data-release-card-bar="true"');
     expect(html).toContain('win-motion-card-rise');
     expect(html).toContain('animation-delay:0ms');
+
+    // Verify titled built-in release cards (no incoming update selected) highlight only on hover (#25)
+    const builtInHtml = renderToStaticMarkup(
+      <AboutPage
+        lang="en-US"
+        updateSettings={updateSettings}
+        updateCheck={null}
+        onCheckForUpdates={noop}
+      />,
+    );
+    expect(builtInHtml).toContain('win-release-card-title');
+    const firstCardMatch = /<article[^>]*data-release-card="true"[^>]*>[\s\S]*?<\/article>/.exec(
+      builtInHtml,
+    );
+    expect(firstCardMatch).not.toBeNull();
+    expect(firstCardMatch![0]).not.toContain('border-[var(--win-success-stroke)]');
+    expect(firstCardMatch![0]).not.toContain('text-[var(--win-success)]');
   });
 
   it('renders Boot Time Trend multi-select boot type filter bar and empty-state reset action (#24)', async () => {

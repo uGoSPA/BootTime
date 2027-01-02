@@ -11,16 +11,25 @@ use std::path::{Path, PathBuf};
 use boottime_core::CoreError;
 use windows::core::{w, HRESULT, HSTRING, PCWSTR};
 use windows::Win32::Foundation::HWND;
+use windows::Win32::Graphics::Dwm::{
+    DwmEnableBlurBehindWindow, DwmExtendFrameIntoClientArea, DwmSetWindowAttribute,
+    DWMSBT_MAINWINDOW, DWMSBT_NONE, DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_USE_IMMERSIVE_DARK_MODE,
+    DWM_BB_ENABLE, DWM_BLURBEHIND, DWM_SYSTEMBACKDROP_TYPE,
+};
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_INPROC_SERVER,
     COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, COINIT_MULTITHREADED,
 };
+use windows::Win32::UI::Controls::MARGINS;
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::{
     FileOpenDialog, IFileOpenDialog, ShellExecuteW, FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM,
     FOS_NOCHANGEDIR, SIGDN_FILESYSPATH,
 };
-use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+use windows::Win32::UI::WindowsAndMessaging::{
+    SetWindowPos, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+    SW_SHOWNORMAL,
+};
 
 /// `HRESULT_FROM_WIN32(ERROR_CANCELLED)` returned by `IFileOpenDialog::Show` when dismissed.
 const HRESULT_ERROR_CANCELLED: HRESULT = HRESULT(0x8007_04C7_u32 as i32);
@@ -198,4 +207,89 @@ pub(crate) fn pick_open_json_file(
         CoTaskMemFree(Some(display_name.0 as *const core::ffi::c_void));
         Ok(Some(PathBuf::from(path_str?)))
     })?
+}
+
+/// Applies or clears standard Windows 11 22H2+ Mica (`DWMSBT_MAINWINDOW`) on the given HWND.
+///
+/// Must be called on the thread that owns the window (`run_on_main_thread`).
+/// Disables legacy `DwmEnableBlurBehindWindow` (which `tao` enables for `"transparent": true`)
+/// and extends the DWM frame into the entire client area so Mica renders behind the title bar,
+/// sidebar, and translucent content surface just like Windows 11 Settings.
+pub(crate) fn apply_window_mica(hwnd_raw: isize, enable: bool, dark_mode: bool) -> bool {
+    if hwnd_raw == 0 {
+        return false;
+    }
+    let hwnd = HWND(hwnd_raw as *mut core::ffi::c_void);
+    let dark_val: i32 = if dark_mode { 1 } else { 0 };
+    let disable_bb = DWM_BLURBEHIND {
+        dwFlags: DWM_BB_ENABLE,
+        fEnable: false.into(),
+        hRgnBlur: Default::default(),
+        fTransitionOnMaximized: false.into(),
+    };
+
+    unsafe {
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_USE_IMMERSIVE_DARK_MODE,
+            (&raw const dark_val).cast(),
+            std::mem::size_of::<i32>() as u32,
+        );
+        let _ = DwmEnableBlurBehindWindow(hwnd, &disable_bb);
+
+        if enable {
+            let margins = MARGINS {
+                cxLeftWidth: -1,
+                cxRightWidth: -1,
+                cyTopHeight: -1,
+                cyBottomHeight: -1,
+            };
+            if DwmExtendFrameIntoClientArea(hwnd, &margins).is_err() {
+                return false;
+            }
+            let backdrop: DWM_SYSTEMBACKDROP_TYPE = DWMSBT_MAINWINDOW;
+            if DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_SYSTEMBACKDROP_TYPE,
+                (&raw const backdrop).cast(),
+                std::mem::size_of::<DWM_SYSTEMBACKDROP_TYPE>() as u32,
+            )
+            .is_err()
+            {
+                let zero = MARGINS::default();
+                let _ = DwmExtendFrameIntoClientArea(hwnd, &zero);
+                return false;
+            }
+            let _ = SetWindowPos(
+                hwnd,
+                None,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            );
+            true
+        } else {
+            let backdrop: DWM_SYSTEMBACKDROP_TYPE = DWMSBT_NONE;
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_SYSTEMBACKDROP_TYPE,
+                (&raw const backdrop).cast(),
+                std::mem::size_of::<DWM_SYSTEMBACKDROP_TYPE>() as u32,
+            );
+            let zero = MARGINS::default();
+            let _ = DwmExtendFrameIntoClientArea(hwnd, &zero);
+            let _ = SetWindowPos(
+                hwnd,
+                None,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            );
+            false
+        }
+    }
 }

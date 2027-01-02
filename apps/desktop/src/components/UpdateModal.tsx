@@ -85,37 +85,26 @@ export function FormattedInlineText({ text }: { text: string }) {
   );
 }
 
-const GROUP_PILL_STYLES: Record<
-  ReleaseNoteGroupKind,
-  { badge: string; dot: string; cardAccent: string; titleAccent: string }
-> = {
+const GROUP_PILL_STYLES: Record<ReleaseNoteGroupKind, { badge: string; dot: string }> = {
   feature: {
     badge:
       'border-[var(--win-success-stroke)] bg-[var(--win-success-bg)] text-[var(--win-success)]',
     dot: 'bg-[var(--win-success)]',
-    cardAccent: 'border-[var(--win-success-stroke)] hover:border-[var(--win-success)]',
-    titleAccent: 'text-[var(--win-success)]',
   },
   improvement: {
     badge:
       'border-[var(--win-accent-stroke)] bg-[var(--win-accent-subtle)] text-[var(--win-accent)]',
     dot: 'bg-[var(--win-accent)]',
-    cardAccent: 'border-[var(--win-accent-stroke)] hover:border-[var(--win-accent)]',
-    titleAccent: 'text-[var(--win-accent)]',
   },
   fix: {
     badge:
       'border-[var(--win-warning-stroke)] bg-[var(--win-warning-bg)] text-[var(--win-warning)]',
     dot: 'bg-[var(--win-warning)]',
-    cardAccent: 'border-[var(--win-warning-stroke)] hover:border-[var(--win-warning)]',
-    titleAccent: 'text-[var(--win-warning)]',
   },
   other: {
     badge:
       'border-[var(--win-stroke-strong)] bg-[var(--win-layer-subtle)] text-[var(--win-ink-2)]',
     dot: 'bg-[var(--win-ink-3)]',
-    cardAccent: 'border-[var(--win-stroke-strong)] hover:border-[var(--win-accent-stroke)]',
-    titleAccent: 'text-[var(--win-ink)]',
   },
 };
 
@@ -168,24 +157,21 @@ export function ReleaseNotesView({
             >
               {group.items.map((item, itemIdx) => {
                 const staggerIdx = cardIndex++;
-                const isLeadCard = groupIdx === 0 && itemIdx === 0;
                 return (
                   <article
                     key={itemIdx}
                     data-release-card="true"
+                    data-release-tone={group.kind}
                     style={{ animationDelay: `${Math.min(staggerIdx * 55, 330)}ms` }}
-                    className={`win-motion-card-rise rounded-lg border px-3.5 py-3 transition ${
-                      isLeadCard
-                        ? `${tone.cardAccent} bg-[var(--win-card)]`
-                        : 'border-[var(--win-stroke)] bg-[var(--win-card)] hover:border-[var(--win-stroke-strong)]'
-                    }`}
+                    className="win-release-card win-motion-card-rise relative rounded-lg border px-3.5 py-3"
                   >
+                    <span
+                      aria-hidden="true"
+                      data-release-card-bar="true"
+                      className="win-release-card-bar"
+                    />
                     {item.title && (
-                      <h4
-                        className={`mb-1 text-[13px] font-semibold tracking-tight ${
-                          isLeadCard ? tone.titleAccent : 'text-[var(--win-ink)]'
-                        }`}
-                      >
+                      <h4 className="win-release-card-title mb-1 text-[13px] font-semibold tracking-tight">
                         <FormattedInlineText text={item.title} />
                       </h4>
                     )}

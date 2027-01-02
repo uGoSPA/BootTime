@@ -810,6 +810,12 @@ fn windows_11_system_accent_helpers_and_colors_uri() {
 }
 
 #[test]
+fn apply_window_mica_rejects_null_hwnd() {
+    assert!(!boottime_win::apply_window_mica(0, true, true));
+    assert!(!boottime_win::apply_window_mica(0, false, false));
+}
+
+#[test]
 fn update_progress_line_and_percent_helpers() {
     use boottime_win::helpers::{compute_download_stage_percent, parse_update_progress_line};
 

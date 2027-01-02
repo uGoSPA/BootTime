@@ -18,7 +18,7 @@ use boottime_core::{
 use boottime_storage::{
     append_log, default_db_path, ConflictPolicy, HistoryStore, ImportPlan, ImportReport,
 };
-use boottime_win::{set_current_process_aumid, WindowsHost};
+use boottime_win::{apply_window_mica, set_current_process_aumid, WindowsHost};
 use tauri::State;
 
 use crate::dto::{
@@ -573,7 +573,7 @@ async fn get_system_appearance(
 }
 
 #[tauri::command]
-fn set_window_visual_effects(
+async fn set_window_visual_effects(
     window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
     transparency: bool,
@@ -588,25 +588,38 @@ fn set_window_visual_effects(
 
     #[cfg(target_os = "windows")]
     {
-        if transparency && state.supports_mica {
-            let effects = tauri::window::EffectsBuilder::new()
-                .effect(tauri::window::Effect::Mica)
-                .build();
-            if window.set_effects(effects).is_ok() {
-                let _ = window.set_background_color(None);
-                return Ok(WindowVisualEffectsDto { mica_applied: true });
+        let want_mica = transparency && state.supports_mica;
+        let win_for_ui = window.clone();
+        let mica_applied = tauri::async_runtime::spawn_blocking(move || {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let win_inner = win_for_ui.clone();
+            if win_for_ui
+                .run_on_main_thread(move || {
+                    let applied = win_inner.hwnd().ok().is_some_and(|hwnd| {
+                        apply_window_mica(hwnd.0 as isize, want_mica, dark_mode)
+                    });
+                    let _ = tx.send(applied);
+                })
+                .is_err()
+            {
+                return false;
             }
-        }
-        let _ = window.set_effects(None);
-        let bg = if dark_mode {
-            tauri::window::Color(32, 32, 32, 255)
-        } else {
-            tauri::window::Color(243, 243, 243, 255)
-        };
-        let _ = window.set_background_color(Some(bg));
-        Ok(WindowVisualEffectsDto {
-            mica_applied: false,
+            rx.recv().unwrap_or(false)
         })
+        .await
+        .unwrap_or(false);
+
+        if mica_applied {
+            let _ = window.set_background_color(Some(tauri::window::Color(0, 0, 0, 0)));
+        } else {
+            let bg = if dark_mode {
+                tauri::window::Color(32, 32, 32, 255)
+            } else {
+                tauri::window::Color(243, 243, 243, 255)
+            };
+            let _ = window.set_background_color(Some(bg));
+        }
+        Ok(WindowVisualEffectsDto { mica_applied })
     }
     #[cfg(not(target_os = "windows"))]
     {

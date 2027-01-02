@@ -23,6 +23,7 @@ import {
   applyTransparency,
   getInitialScrollbars,
   getInitialTransparency,
+  isPointerNearScrollbarEdge,
   resolveTransparencyEnabled,
   type VisualEffectPreference,
 } from '../utils/visualEffects';
@@ -58,6 +59,7 @@ export function useAppShell(
   );
   const [accent, setAccent] = useState<AccentPreference>(() => getInitialAccent());
   const [systemAppearance, setSystemAppearance] = useState<SystemAppearance | null>(null);
+  const [systemDarkNonce, setSystemDarkNonce] = useState(0);
   const micaAppliedRef = useRef(false);
 
   const [highlightedItemId, setHighlightedItemId] = useState<string | null>(null);
@@ -176,6 +178,7 @@ export function useAppShell(
     const handler = () => {
       applyTheme('system');
       applyAccent(accent, resolveDarkMode('system'), systemAppearance, false);
+      setSystemDarkNonce((n) => n + 1);
     };
     media.addEventListener?.('change', handler);
     return () => media.removeEventListener?.('change', handler);
@@ -214,29 +217,136 @@ export function useAppShell(
     return () => {
       cancelled = true;
     };
-  }, [client, theme, transparency, systemAppearance]);
+  }, [client, theme, transparency, systemAppearance, systemDarkNonce]);
 
-  // Scrollbar visibility mode aligned with Windows Accessibility > Visual effects (#21)
+  // Scrollbar visibility mode aligned with Windows Accessibility > Visual effects (#21, #26)
   useEffect(() => {
     const always = applyScrollbars(scrollbars, systemAppearance);
     if (always || typeof window === 'undefined' || typeof document === 'undefined') {
       document.documentElement?.removeAttribute('data-scrolling');
+      document.documentElement?.removeAttribute('data-scrollbar-hot');
       return;
     }
-    let timer: number | null = null;
-    const onScroll = () => {
-      document.documentElement.setAttribute('data-scrolling', 'true');
-      if (timer !== null) window.clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        document.documentElement.removeAttribute('data-scrolling');
-        timer = null;
-      }, 750);
+
+    const scrollTimers = new Map<HTMLElement, number>();
+    const trackedEls = new Set<HTMLElement>();
+    let hotEl: HTMLElement | null = null;
+    let draggingScrollbar = false;
+
+    const isVerticallyScrollable = (el: HTMLElement): boolean => {
+      if (el.scrollHeight <= el.clientHeight + 1) return false;
+      const overflowY = window.getComputedStyle(el).overflowY;
+      return overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'overlay';
     };
+
+    const findHotScrollContainer = (
+      target: EventTarget | null,
+      clientX: number,
+      clientY: number,
+    ): HTMLElement | null => {
+      const isRtl = document.documentElement.dir === 'rtl';
+      let cursor = target instanceof HTMLElement ? target : null;
+      while (cursor && cursor !== document.body && cursor !== document.documentElement) {
+        if (
+          isVerticallyScrollable(cursor) &&
+          isPointerNearScrollbarEdge(clientX, clientY, cursor.getBoundingClientRect(), isRtl)
+        ) {
+          return cursor;
+        }
+        cursor = cursor.parentElement;
+      }
+      const main = document.querySelector<HTMLElement>('[data-scroll-container="main"]');
+      if (
+        main &&
+        isVerticallyScrollable(main) &&
+        isPointerNearScrollbarEdge(clientX, clientY, main.getBoundingClientRect(), isRtl)
+      ) {
+        return main;
+      }
+      return null;
+    };
+
+    const setHotEl = (next: HTMLElement | null) => {
+      if (hotEl === next) return;
+      if (hotEl) {
+        hotEl.removeAttribute('data-scrollbar-hot');
+      }
+      hotEl = next;
+      if (hotEl) {
+        hotEl.setAttribute('data-scrollbar-hot', 'true');
+        trackedEls.add(hotEl);
+      }
+    };
+
+    const onScroll = (event: Event) => {
+      const target =
+        event.target instanceof HTMLElement
+          ? event.target
+          : document.querySelector<HTMLElement>('[data-scroll-container="main"]');
+      if (!target) return;
+      target.setAttribute('data-scrolling', 'true');
+      trackedEls.add(target);
+      const prevTimer = scrollTimers.get(target);
+      if (prevTimer !== undefined) {
+        window.clearTimeout(prevTimer);
+      }
+      const nextTimer = window.setTimeout(() => {
+        target.removeAttribute('data-scrolling');
+        scrollTimers.delete(target);
+      }, 900);
+      scrollTimers.set(target, nextTimer);
+    };
+
+    const onPointerMove = (event: PointerEvent) => {
+      if (draggingScrollbar) return;
+      setHotEl(findHotScrollContainer(event.target, event.clientX, event.clientY));
+    };
+
+    const onPointerDown = () => {
+      if (hotEl !== null) {
+        draggingScrollbar = true;
+      }
+    };
+
+    const onPointerUp = (event: PointerEvent) => {
+      if (!draggingScrollbar) return;
+      draggingScrollbar = false;
+      setHotEl(findHotScrollContainer(event.target, event.clientX, event.clientY));
+    };
+
+    const onPointerCancel = () => {
+      draggingScrollbar = false;
+      setHotEl(null);
+    };
+
+    const onPointerLeave = () => {
+      if (!draggingScrollbar) setHotEl(null);
+    };
+
     window.addEventListener('scroll', onScroll, { capture: true, passive: true });
+    window.addEventListener('pointermove', onPointerMove, { passive: true });
+    window.addEventListener('pointerdown', onPointerDown, { passive: true });
+    window.addEventListener('pointerup', onPointerUp, { passive: true });
+    window.addEventListener('pointercancel', onPointerCancel, { passive: true });
+    window.addEventListener('blur', onPointerLeave);
+    document.documentElement.addEventListener('pointerleave', onPointerLeave);
     return () => {
       window.removeEventListener('scroll', onScroll, { capture: true });
-      if (timer !== null) window.clearTimeout(timer);
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerCancel);
+      window.removeEventListener('blur', onPointerLeave);
+      document.documentElement.removeEventListener('pointerleave', onPointerLeave);
+      for (const timer of scrollTimers.values()) {
+        window.clearTimeout(timer);
+      }
+      for (const el of trackedEls) {
+        el.removeAttribute('data-scrolling');
+        el.removeAttribute('data-scrollbar-hot');
+      }
       document.documentElement.removeAttribute('data-scrolling');
+      document.documentElement.removeAttribute('data-scrollbar-hot');
     };
   }, [scrollbars, systemAppearance]);
 

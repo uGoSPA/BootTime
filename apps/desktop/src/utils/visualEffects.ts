@@ -73,6 +73,22 @@ export function applyTransparency(
   return enabled;
 }
 
+export const SCROLLBAR_EDGE_HOT_ZONE_PX = 18;
+
+export function isPointerNearScrollbarEdge(
+  clientX: number,
+  clientY: number,
+  rect: { left: number; right: number; top: number; bottom: number },
+  isRtl = false,
+  hotZonePx = SCROLLBAR_EDGE_HOT_ZONE_PX,
+): boolean {
+  if (clientY < rect.top || clientY > rect.bottom) return false;
+  if (isRtl) {
+    return clientX >= rect.left - 2 && clientX <= rect.left + hotZonePx;
+  }
+  return clientX >= rect.right - hotZonePx && clientX <= rect.right + 2;
+}
+
 export function applyScrollbars(
   pref: VisualEffectPreference,
   systemAppearance: SystemAppearance | null,
