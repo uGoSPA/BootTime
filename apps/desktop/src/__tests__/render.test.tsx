@@ -405,7 +405,7 @@ describe('SSR rendering of all 4 core pages', () => {
         onClearSkippedVersion={noop}
       />,
     );
-    expect(enHtml).toContain('4.0.0-beta1');
+    expect(enHtml).toContain('4.0.0-beta2');
     expect(enHtml).toContain('Software Updates');
     expect(enHtml).toContain('What&#x27;s New');
     expect(enHtml).toContain('Check for Updates');
@@ -437,7 +437,7 @@ describe('SSR rendering of all 4 core pages', () => {
     expect(zhHtml).toContain('开机对比预设');
     expect(zhHtml).not.toContain('Boot Comparison Presets');
     expect(zhHtml).not.toContain('## Assets');
-    expect(zhHtml).toContain('4.0.0-beta1');
+    expect(zhHtml).toContain('4.0.0-beta2');
     expect(zhHtml).toContain('MITNC-1.0');
     expect(zhHtml).toContain('data-about-card="architecture"');
     expect(zhHtml).toContain('data-about-card="shortcuts"');
@@ -632,7 +632,7 @@ describe('SSR rendering of all 4 core pages', () => {
     expect(idleHtml).toContain('text-[var(--win-ink-3)]');
     expect(idleHtml).toContain('opacity-85');
     expect(idleHtml).not.toContain('animate-spin');
-    expect(idleHtml).toContain('v4.0.0-beta1');
+    expect(idleHtml).toContain('v4.0.0-beta2');
     expect(idleHtml).not.toContain('>v3<');
   });
 
@@ -1471,5 +1471,136 @@ describe('SSR rendering of all 4 core pages', () => {
     );
     expect(emptyFilteredHtml).toContain('当前筛选的开机类型暂无记录。');
     expect(emptyFilteredHtml).toContain('显示全部类型');
+  });
+
+  it('shows system-off notice under Transparency Effects and renders beta update toggle and badges (#29)', async () => {
+    const client = createMockClient();
+    const [overview, mcpConfig, baselines, bg, updateSettings, sys] = await Promise.all([
+      client.getBootOverview(),
+      client.getMcpConfig(),
+      client.listChangeHistory(),
+      client.getBackgroundSettings(),
+      client.getUpdateSettings(),
+      client.getSystemAppearance(),
+    ]);
+
+    const sysOffOn = renderToStaticMarkup(
+      <SettingsAiPage
+        {...makeSettingsProps({
+          overview,
+          mcpConfig,
+          baselines,
+          backgroundSettings: bg,
+          updates: {
+            settings: { ...updateSettings, include_prereleases: true },
+            onToggleAutoCheck: noop,
+            onToggleIncludePrereleases: noop,
+          },
+          appearance: {
+            lang: 'zh-CN',
+            theme: 'dark',
+            transparency: 'on',
+            systemAppearance: { ...sys, transparency_enabled: false },
+          },
+        })}
+      />,
+    );
+    expect(sysOffOn).toContain('data-transparency-system-off="true"');
+    expect(sysOffOn).toContain('Windows 系统的「透明效果」当前已关闭');
+    expect(sysOffOn).toContain('data-settings-row="include-prereleases"');
+    expect(sysOffOn).toContain('接收测试版（Beta / Pre-release）更新');
+
+    const sysOffSystem = renderToStaticMarkup(
+      <SettingsAiPage
+        {...makeSettingsProps({
+          overview,
+          mcpConfig,
+          baselines,
+          backgroundSettings: bg,
+          updates: { settings: updateSettings },
+          appearance: {
+            lang: 'en-US',
+            theme: 'dark',
+            transparency: 'system',
+            systemAppearance: { ...sys, transparency_enabled: false },
+          },
+        })}
+      />,
+    );
+    expect(sysOffSystem).toContain('data-transparency-system-off="true"');
+
+    const sysOffPrefOff = renderToStaticMarkup(
+      <SettingsAiPage
+        {...makeSettingsProps({
+          overview,
+          mcpConfig,
+          baselines,
+          backgroundSettings: bg,
+          updates: { settings: updateSettings },
+          appearance: {
+            lang: 'en-US',
+            theme: 'dark',
+            transparency: 'off',
+            systemAppearance: { ...sys, transparency_enabled: false },
+          },
+        })}
+      />,
+    );
+    expect(sysOffPrefOff).not.toContain('data-transparency-system-off="true"');
+
+    const sysOn = renderToStaticMarkup(
+      <SettingsAiPage
+        {...makeSettingsProps({
+          overview,
+          mcpConfig,
+          baselines,
+          backgroundSettings: bg,
+          updates: { settings: updateSettings },
+          appearance: {
+            lang: 'en-US',
+            theme: 'dark',
+            transparency: 'on',
+            systemAppearance: { ...sys, transparency_enabled: true },
+          },
+        })}
+      />,
+    );
+    expect(sysOn).not.toContain('data-transparency-system-off="true"');
+
+    await client.setIncludePrereleases(true);
+    const [betaSettings, betaCheck] = await Promise.all([
+      client.getUpdateSettings(),
+      client.checkForUpdates(),
+    ]);
+    const aboutBeta = renderToStaticMarkup(
+      <AboutPage
+        lang="zh-CN"
+        updateSettings={betaSettings}
+        updateCheck={betaCheck}
+        onCheckForUpdates={noop}
+      />,
+    );
+    expect(aboutBeta).toContain('data-update-channel-badge="beta"');
+    expect(aboutBeta).toContain('测试版通道');
+    expect(aboutBeta).toContain('data-release-prerelease-badge="true"');
+
+    const modalBeta = renderToStaticMarkup(
+      <UpdateModal
+        open={true}
+        currentVersion="4.0.0-beta2"
+        edition={betaCheck.edition}
+        assetName={betaCheck.asset_name}
+        release={betaCheck.latest!}
+        applying={false}
+        lang="en-US"
+        onUpdateNow={noop}
+        onOpenGitHub={noop}
+        onRemindLater={noop}
+        onSkipVersion={noop}
+        onOpenSettings={noop}
+      />,
+    );
+    expect(modalBeta).toContain('data-release-prerelease-badge="true"');
+    expect(modalBeta).toContain('Beta / Pre-release');
   });
 });

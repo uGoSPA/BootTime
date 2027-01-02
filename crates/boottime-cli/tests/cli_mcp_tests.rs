@@ -868,6 +868,62 @@ fn cli_update_subcommand_checks_and_applies_by_edition() {
 }
 
 #[test]
+fn cli_update_prerelease_flag_selects_beta_release() {
+    use boottime_core::{ReleaseAsset, ReleaseInfo};
+    use std::collections::BTreeMap;
+
+    let stable = ReleaseInfo {
+        tag_name: "v3.10.1".to_string(),
+        version: "3.10.1".to_string(),
+        name: "BootTime 3.10.1".to_string(),
+        body: "## Highlights\n- Stable release".to_string(),
+        localized_notes: BTreeMap::new(),
+        html_url: "https://github.com/uGoSPA/BootTime/releases/tag/v3.10.1".to_string(),
+        published_at: Some("2027-01-01T12:00:00Z".to_string()),
+        prerelease: false,
+        assets: vec![ReleaseAsset {
+            name: "BootTime_3.10.1_x64-setup.exe".to_string(),
+            download_url: "https://github.com/uGoSPA/BootTime/releases/download/v3.10.1/BootTime_3.10.1_x64-setup.exe".to_string(),
+            size: 100,
+        }],
+    };
+    let beta = ReleaseInfo {
+        tag_name: "v4.0.0-beta2".to_string(),
+        version: "4.0.0-beta2".to_string(),
+        name: "BootTime 4.0.0-beta2".to_string(),
+        body: "## Highlights\n- Beta release".to_string(),
+        localized_notes: BTreeMap::new(),
+        html_url: "https://github.com/uGoSPA/BootTime/releases/tag/v4.0.0-beta2".to_string(),
+        published_at: Some("2027-01-02T12:00:00Z".to_string()),
+        prerelease: true,
+        assets: vec![ReleaseAsset {
+            name: "BootTime_4.0.0-beta2_x64-setup.exe".to_string(),
+            download_url: "https://github.com/uGoSPA/BootTime/releases/download/v4.0.0-beta2/BootTime_4.0.0-beta2_x64-setup.exe".to_string(),
+            size: 120,
+        }],
+    };
+
+    let host = InMemoryHost::new()
+        .with_latest_release(stable)
+        .with_prerelease_release(beta);
+    let app = BootTimeApp::in_memory(host).expect("in-memory app");
+    let ctx = make_ctx(&app);
+
+    let default_json = run_args(&["boottime", "update", "--check", "--json"], &ctx);
+    let default_parsed: Value = serde_json::from_str(&default_json).expect("valid json");
+    assert_eq!(default_parsed["latest"]["version"], "3.10.1");
+    assert_eq!(default_parsed["latest"]["prerelease"], false);
+
+    let beta_json = run_args(
+        &["boottime", "update", "--check", "--prerelease", "--json"],
+        &ctx,
+    );
+    let beta_parsed: Value = serde_json::from_str(&beta_json).expect("valid json");
+    assert_eq!(beta_parsed["latest"]["version"], "4.0.0-beta2");
+    assert_eq!(beta_parsed["latest"]["prerelease"], true);
+}
+
+#[test]
 fn cli_phases_and_mcp_expose_supplementary_degradation_reason() {
     let mut boot = make_boot(
         "2026-12-24T00:47:32.000Z",

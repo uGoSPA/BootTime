@@ -49,6 +49,7 @@ impl<H: BootTimeHost> BootTimeApp<H> {
             detect_install_edition_from_paths(Path::new(&self.paths.exe_path), is_gui);
         let store = self.lock_store()?;
         let auto_check_updates = store.get_auto_check_updates()?;
+        let include_prereleases = store.get_include_prereleases()?;
         let skipped_version = store.get_skipped_update_version()?;
         let last_checked_utc = store.get_last_update_check_utc()?;
         Ok(UpdateSettings {
@@ -56,6 +57,7 @@ impl<H: BootTimeHost> BootTimeApp<H> {
             edition,
             arch: UpdateArch::current(),
             auto_check_updates,
+            include_prereleases,
             skipped_version,
             last_checked_utc,
         })
@@ -70,6 +72,20 @@ impl<H: BootTimeHost> BootTimeApp<H> {
         {
             let store = self.lock_store()?;
             store.set_auto_check_updates(enabled)?;
+        }
+        self.get_update_settings(is_gui)
+    }
+
+    /// Toggles whether update checks include GitHub pre-release / beta builds and returns
+    /// refreshed [`UpdateSettings`].
+    pub fn set_include_prereleases(
+        &self,
+        is_gui: bool,
+        enabled: bool,
+    ) -> Result<UpdateSettings, AppError> {
+        {
+            let store = self.lock_store()?;
+            store.set_include_prereleases(enabled)?;
         }
         self.get_update_settings(is_gui)
     }
@@ -95,7 +111,25 @@ impl<H: BootTimeHost> BootTimeApp<H> {
         tag: Option<&str>,
         edition_override: Option<InstallEdition>,
     ) -> Result<UpdateCheckResult, AppError> {
-        let latest = self.host.fetch_release(tag)?;
+        self.check_for_updates_with_options(is_gui, tag, edition_override, None)
+    }
+
+    /// Same as [`Self::check_for_updates`] with an optional explicit override for including
+    /// GitHub pre-release / beta builds.
+    pub fn check_for_updates_with_options(
+        &self,
+        is_gui: bool,
+        tag: Option<&str>,
+        edition_override: Option<InstallEdition>,
+        include_prereleases_override: Option<bool>,
+    ) -> Result<UpdateCheckResult, AppError> {
+        let include_prereleases = match include_prereleases_override {
+            Some(v) => v,
+            None => self.lock_store()?.get_include_prereleases()?,
+        };
+        let latest = self
+            .host
+            .fetch_release_with_options(tag, include_prereleases)?;
         let (edition, _) =
             resolve_update_target(Path::new(&self.paths.exe_path), is_gui, edition_override);
         let arch = UpdateArch::current();

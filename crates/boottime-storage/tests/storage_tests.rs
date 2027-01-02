@@ -631,6 +631,7 @@ fn app_preferences_default_and_round_trip_on_schema_v2() {
 
     // Update preferences defaults & round-trip.
     assert!(store.get_auto_check_updates().unwrap());
+    assert!(!store.get_include_prereleases().unwrap());
     assert_eq!(store.get_skipped_update_version().unwrap(), None);
     assert_eq!(store.get_last_update_check_utc().unwrap(), None);
 
@@ -638,6 +639,11 @@ fn app_preferences_default_and_round_trip_on_schema_v2() {
     assert!(!store.get_auto_check_updates().unwrap());
     store.set_auto_check_updates(true).unwrap();
     assert!(store.get_auto_check_updates().unwrap());
+
+    store.set_include_prereleases(true).unwrap();
+    assert!(store.get_include_prereleases().unwrap());
+    store.set_include_prereleases(false).unwrap();
+    assert!(!store.get_include_prereleases().unwrap());
 
     store.set_skipped_update_version(Some("v3.5.0")).unwrap();
     assert_eq!(

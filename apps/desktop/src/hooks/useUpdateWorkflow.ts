@@ -212,6 +212,26 @@ export function useUpdateWorkflow({
     [client, lang, pushToast],
   );
 
+  const handleToggleIncludePrereleases = useCallback(
+    async (enabled: boolean) => {
+      try {
+        setUpdateBusy(true);
+        const next = await client.setIncludePrereleases(enabled);
+        setUpdateSettings(next);
+        setUpdateCheck(null);
+        pushToast(
+          enabled ? 'success' : 'info',
+          t(lang, enabled ? 'updatePrereleaseEnabledToast' : 'updatePrereleaseDisabledToast'),
+        );
+      } catch (err) {
+        pushToast('error', err instanceof Error ? err.message : String(err));
+      } finally {
+        setUpdateBusy(false);
+      }
+    },
+    [client, lang, pushToast],
+  );
+
   return {
     updateSettings,
     updateCheck,
@@ -228,6 +248,7 @@ export function useUpdateWorkflow({
     handleSkipVersion,
     handleClearSkippedVersion,
     handleToggleAutoCheckUpdates,
+    handleToggleIncludePrereleases,
     handleOpenExternalUrl,
   };
 }

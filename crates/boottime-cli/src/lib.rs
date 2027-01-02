@@ -557,9 +557,12 @@ fn run_update_cmd<H: BootTimeHost, W: Write>(
         UpdateEditionArg::Cli => Some(InstallEdition::CliOnly),
     };
 
-    let check = ctx
-        .app
-        .check_for_updates(false, args.version.as_deref(), edition_override)?;
+    let check = ctx.app.check_for_updates_with_options(
+        false,
+        args.version.as_deref(),
+        edition_override,
+        args.prerelease.then_some(true),
+    )?;
     let release = check
         .latest
         .clone()

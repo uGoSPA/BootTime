@@ -195,12 +195,14 @@ describe('mockClient (all 13 IPC methods)', () => {
     const client = createMockClient();
     const initial = await client.getUpdateSettings();
     expect(initial.auto_check_updates).toBe(true);
+    expect(initial.include_prereleases).toBe(false);
     expect(initial.edition).toBe('full_installed');
 
     const check = await client.checkForUpdates();
     expect(check.update_available).toBe(true);
     expect(check.should_notify).toBe(true);
     expect(check.latest).not.toBeNull();
+    expect(check.latest!.prerelease).toBe(false);
 
     const skipped = await client.skipUpdateVersion(check.latest!.version);
     expect(skipped.skipped_version).toBe(check.latest!.version);
@@ -210,6 +212,18 @@ describe('mockClient (all 13 IPC methods)', () => {
 
     const restored = await client.skipUpdateVersion(null);
     expect(restored.skipped_version).toBeNull();
+
+    const betaOn = await client.setIncludePrereleases(true);
+    expect(betaOn.include_prereleases).toBe(true);
+    const betaCheck = await client.checkForUpdates();
+    expect(betaCheck.latest?.version).toBe('4.1.0-beta1');
+    expect(betaCheck.latest?.prerelease).toBe(true);
+
+    const betaOff = await client.setIncludePrereleases(false);
+    expect(betaOff.include_prereleases).toBe(false);
+    const stableCheck = await client.checkForUpdates();
+    expect(stableCheck.latest?.version).toBe('4.0.0');
+    expect(stableCheck.latest?.prerelease).toBe(false);
 
     const toggled = await client.setAutoCheckUpdates(false);
     expect(toggled.auto_check_updates).toBe(false);

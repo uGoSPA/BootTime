@@ -377,6 +377,7 @@ export interface UpdateSettings {
   edition: InstallEdition;
   arch: UpdateArch;
   auto_check_updates: boolean;
+  include_prereleases: boolean;
   skipped_version: string | null;
   last_checked_utc: string | null;
 }
@@ -580,6 +581,7 @@ export interface BootTimeClient {
   ): Promise<WindowVisualEffectsResult>;
   getUpdateSettings(): Promise<UpdateSettings>;
   setAutoCheckUpdates(enabled: boolean): Promise<UpdateSettings>;
+  setIncludePrereleases(enabled: boolean): Promise<UpdateSettings>;
   skipUpdateVersion(version: string | null): Promise<UpdateSettings>;
   checkForUpdates(): Promise<UpdateCheckResult>;
   applyUpdate(

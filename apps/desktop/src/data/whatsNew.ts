@@ -17,9 +17,23 @@ export function getReleaseHighlights(release: WhatsNewRelease, lang: Lang): stri
   return release.highlights['en-US'];
 }
 
-export const APP_VERSION = '4.0.0-beta1';
+export const APP_VERSION = '4.0.0-beta2';
 
 export const WHATS_NEW_RELEASES: WhatsNewRelease[] = [
+  {
+    version: '4.0.0-beta2',
+    date: '2027-01-02',
+    highlights: {
+      'en-US': [
+        '**Beta / Pre-release Update Channel (#29)**: Added an opt-in **Receive beta (pre-release) updates** toggle in **Settings & AI** (off by default, persisted in SQLite). When enabled, update checks query `/releases?per_page=20` and select the highest SemVer non-draft release including pre-releases; **About** and the update modal display clear **Beta channel** / **Beta / Pre-release** badges. CLI now also supports `boottime update --prerelease`.',
+        '**Windows Transparency System-Off Hint**: Added an inline notice under **Settings → Visual Effects → Transparency Effects** when Windows\'s system Transparency Effects toggle is off, explaining that native Mica depends on the OS switch and linking directly to Windows Visual Effects Settings.',
+      ],
+      'zh-CN': [
+        '**新增「接收测试版（Beta / Pre-release）更新」开关（#29）**：在 **设置与 AI 访问** 中新增默认关闭的测试版更新通道开关（持久化至本地 SQLite）。开启后检查更新改查 `/releases?per_page=20`，按 SemVer 自动选出包含预发行版在内的最高非草稿版本；**关于**页与更新弹窗会清晰展示「测试版通道」与「测试版」徽章。CLI 同步支持 `boottime update --prerelease`。',
+        '**透明效果系统总开关关闭提示**：当 Windows 系统的「透明效果」总开关处于关闭状态且 BootTime 未设为「关闭」时，在设置项下方显示说明提示，解释原生 Mica 依赖系统开关并提供跳转至 Windows 视觉效果设置的快捷链接。',
+      ],
+    },
+  },
   {
     version: '4.0.0-beta1',
     date: '2027-01-02',

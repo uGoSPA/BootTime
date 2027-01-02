@@ -815,10 +815,10 @@ export function createMockClient(options?: MockClientOptions): BootTimeClient {
     const sample = [
       'BootTime Diagnostic Logs (Demo Mode)',
       `Exported: ${now.toISOString()}`,
-      'Version: v4.0.0-beta1',
+      'Version: v4.0.0-beta2',
       '',
-      `${now.toISOString()} [INFO] [app] launch v4.0.0-beta1 elevated=false`,
-      `${now.toISOString()} [INFO] [update.check] current=4.0.0-beta1 latest=4.0.0 available=true`,
+      `${now.toISOString()} [INFO] [app] launch v4.0.0-beta2 elevated=false`,
+      `${now.toISOString()} [INFO] [update.check] current=4.0.0-beta2 latest=4.0.0 available=true`,
     ].join('\n');
     triggerBrowserDownload(fileName, sample, 'text/plain;charset=utf-8');
     const bytes = new TextEncoder().encode(sample).length;
@@ -1227,7 +1227,53 @@ export function createMockClient(options?: MockClientOptions): BootTimeClient {
   const getLaunchTarget = async (): Promise<LaunchTarget | null> => null;
 
   const AUTO_CHECK_KEY = 'boottime.demo.autoCheckUpdates';
+  const INCLUDE_PRERELEASES_KEY = 'boottime.demo.includePrereleases';
   const SKIPPED_VERSION_KEY = 'boottime.demo.skippedVersion';
+  const DEMO_PRERELEASE_RELEASE: ReleaseInfo = {
+    tag_name: 'v4.1.0-beta1',
+    version: '4.1.0-beta1',
+    name: 'BootTime 4.1.0-beta1',
+    body: [
+      '## Highlights',
+      '- Preview **Beta Channel** builds directly inside BootTime Settings.',
+      '- Includes early localization and installer polish ahead of stable release.',
+      '',
+      '## 更新说明（中文）',
+      '- 支持在设置页直接接收 **Beta 测试版** 预览更新。',
+      '- 提前体验多语言与安装器细节优化。',
+      '',
+      '## Assets',
+      '- `BootTime_4.1.0-beta1_x64-setup.exe`',
+      '- `SHA256SUMS.txt`',
+    ].join('\n'),
+    localized_notes: {
+      'en-US': [
+        '- Preview **Beta Channel** builds directly inside BootTime Settings.',
+        '- Includes early localization and installer polish ahead of stable release.',
+      ].join('\n'),
+      'zh-CN': [
+        '- 支持在设置页直接接收 **Beta 测试版** 预览更新。',
+        '- 提前体验多语言与安装器细节优化。',
+      ].join('\n'),
+    },
+    html_url: 'https://github.com/uGoSPA/BootTime/releases/tag/v4.1.0-beta1',
+    published_at: '2027-01-02T05:00:00.000Z',
+    prerelease: true,
+    assets: [
+      {
+        name: 'BootTime_4.1.0-beta1_x64-setup.exe',
+        download_url:
+          'https://github.com/uGoSPA/BootTime/releases/download/v4.1.0-beta1/BootTime_4.1.0-beta1_x64-setup.exe',
+        size: 9_620_000,
+      },
+      {
+        name: 'SHA256SUMS.txt',
+        download_url:
+          'https://github.com/uGoSPA/BootTime/releases/download/v4.1.0-beta1/SHA256SUMS.txt',
+        size: 512,
+      },
+    ],
+  };
   const DEMO_LATEST_RELEASE: ReleaseInfo = {
     tag_name: 'v4.0.0',
     version: '4.0.0',
@@ -1247,7 +1293,7 @@ export function createMockClient(options?: MockClientOptions): BootTimeClient {
       '- `BootTime_4.0.0_x64-setup.exe`',
       '- `SHA256SUMS.txt`',
       '',
-      '**Full Changelog**: https://github.com/uGoSPA/BootTime/compare/v4.0.0-beta1...v4.0.0',
+      '**Full Changelog**: https://github.com/uGoSPA/BootTime/compare/v4.0.0-beta2...v4.0.0',
     ].join('\n'),
     localized_notes: {
       'en-US': [
@@ -1313,10 +1359,11 @@ export function createMockClient(options?: MockClientOptions): BootTimeClient {
   };
 
   let updateState: UpdateSettings = {
-    current_version: '4.0.0-beta1',
+    current_version: '4.0.0-beta2',
     edition: 'full_installed',
     arch: 'x64',
     auto_check_updates: readStoredBool(AUTO_CHECK_KEY, true),
+    include_prereleases: readStoredBool(INCLUDE_PRERELEASES_KEY, false),
     skipped_version: readStoredStr(SKIPPED_VERSION_KEY),
     last_checked_utc: null,
   };
@@ -1331,6 +1378,12 @@ export function createMockClient(options?: MockClientOptions): BootTimeClient {
     return { ...updateState };
   };
 
+  const setIncludePrereleases = async (enabled: boolean): Promise<UpdateSettings> => {
+    writeStored(INCLUDE_PRERELEASES_KEY, enabled ? 'true' : 'false');
+    updateState = { ...updateState, include_prereleases: enabled };
+    return { ...updateState };
+  };
+
   const skipUpdateVersion = async (version: string | null): Promise<UpdateSettings> => {
     const norm = version ? version.trim().replace(/^v/i, '') : null;
     const cleaned = norm && norm.length > 0 ? norm : null;
@@ -1342,7 +1395,8 @@ export function createMockClient(options?: MockClientOptions): BootTimeClient {
   const checkForUpdates = async (): Promise<UpdateCheckResult> => {
     const checkedAt = new Date().toISOString();
     updateState = { ...updateState, last_checked_utc: checkedAt };
-    const isSkipped = updateState.skipped_version === DEMO_LATEST_RELEASE.version;
+    const target = updateState.include_prereleases ? DEMO_PRERELEASE_RELEASE : DEMO_LATEST_RELEASE;
+    const isSkipped = updateState.skipped_version === target.version;
     return {
       current_version: updateState.current_version,
       edition: updateState.edition,
@@ -1350,8 +1404,8 @@ export function createMockClient(options?: MockClientOptions): BootTimeClient {
       update_available: true,
       is_skipped: isSkipped,
       should_notify: !isSkipped,
-      latest: DEMO_LATEST_RELEASE,
-      asset_name: 'BootTime_4.0.0_x64-setup.exe',
+      latest: target,
+      asset_name: `BootTime_${target.version}_x64-setup.exe`,
       checked_at_utc: checkedAt,
     };
   };
@@ -1560,6 +1614,7 @@ export function createMockClient(options?: MockClientOptions): BootTimeClient {
     getSystemAppearance,
     getUpdateSettings,
     setAutoCheckUpdates,
+    setIncludePrereleases,
     skipUpdateVersion,
     checkForUpdates,
     applyUpdate,

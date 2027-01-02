@@ -233,6 +233,8 @@ export function App() {
                   busy: updates.updateBusy,
                   onToggleAutoCheck: (enabled) =>
                     void updates.handleToggleAutoCheckUpdates(enabled),
+                  onToggleIncludePrereleases: (enabled) =>
+                    void updates.handleToggleIncludePrereleases(enabled),
                   onClearSkippedVersion: () => void updates.handleClearSkippedVersion(),
                 }}
                 appearance={{

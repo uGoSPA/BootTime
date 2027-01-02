@@ -76,6 +76,14 @@ pub trait AppIntegrationHost {
 /// allowlisted external URLs.
 pub trait UpdateHost {
     fn fetch_release(&self, tag: Option<&str>) -> Result<ReleaseInfo, CoreError>;
+    fn fetch_release_with_options(
+        &self,
+        tag: Option<&str>,
+        include_prereleases: bool,
+    ) -> Result<ReleaseInfo, CoreError> {
+        let _ = include_prereleases;
+        self.fetch_release(tag)
+    }
     fn apply_update(&self, request: &UpdateApplyRequest) -> Result<UpdateApplyOutcome, CoreError>;
     fn apply_update_with_progress(
         &self,
@@ -107,8 +115,10 @@ struct InMemoryState {
     opened_settings_uris: Vec<String>,
     unregistered: bool,
     latest_release: Option<ReleaseInfo>,
+    prerelease_release: Option<ReleaseInfo>,
     apply_update_error: Option<String>,
     fetched_tags: Vec<Option<String>>,
+    fetched_include_prereleases: Vec<bool>,
     applied_updates: Vec<UpdateApplyRequest>,
     opened_external_urls: Vec<String>,
     system_appearance: crate::model::SystemAppearance,
@@ -157,8 +167,10 @@ impl InMemoryHost {
                 opened_settings_uris: Vec::new(),
                 unregistered: false,
                 latest_release: None,
+                prerelease_release: None,
                 apply_update_error: None,
                 fetched_tags: Vec::new(),
+                fetched_include_prereleases: Vec::new(),
                 applied_updates: Vec::new(),
                 opened_external_urls: Vec::new(),
                 system_appearance: crate::model::SystemAppearance::default(),
@@ -287,6 +299,11 @@ impl InMemoryHost {
         self
     }
 
+    pub fn with_prerelease_release(self, release: ReleaseInfo) -> Self {
+        self.state.lock().expect("lock poisoned").prerelease_release = Some(release);
+        self
+    }
+
     pub fn with_apply_update_error(self, message: impl Into<String>) -> Self {
         self.state.lock().expect("lock poisoned").apply_update_error = Some(message.into());
         self
@@ -297,6 +314,14 @@ impl InMemoryHost {
             .lock()
             .expect("lock poisoned")
             .fetched_tags
+            .clone()
+    }
+
+    pub fn fetched_include_prereleases(&self) -> Vec<bool> {
+        self.state
+            .lock()
+            .expect("lock poisoned")
+            .fetched_include_prereleases
             .clone()
     }
 
@@ -645,12 +670,37 @@ impl AppIntegrationHost for InMemoryHost {
 
 impl UpdateHost for InMemoryHost {
     fn fetch_release(&self, tag: Option<&str>) -> Result<ReleaseInfo, CoreError> {
+        self.fetch_release_with_options(tag, false)
+    }
+
+    fn fetch_release_with_options(
+        &self,
+        tag: Option<&str>,
+        include_prereleases: bool,
+    ) -> Result<ReleaseInfo, CoreError> {
         let mut state = self.state.lock().expect("lock poisoned");
         state.fetched_tags.push(tag.map(str::to_string));
-        state
-            .latest_release
-            .clone()
-            .ok_or_else(|| CoreError::NotFound("latest release not configured".to_string()))
+        state.fetched_include_prereleases.push(include_prereleases);
+        let selected = if include_prereleases && tag.is_none() {
+            match (
+                state.latest_release.as_ref(),
+                state.prerelease_release.as_ref(),
+            ) {
+                (Some(stable), Some(pre)) => {
+                    if crate::update::is_newer_version(&stable.version, &pre.version) {
+                        Some(pre.clone())
+                    } else {
+                        Some(stable.clone())
+                    }
+                }
+                (Some(stable), None) => Some(stable.clone()),
+                (None, Some(pre)) => Some(pre.clone()),
+                (None, None) => None,
+            }
+        } else {
+            state.latest_release.clone()
+        };
+        selected.ok_or_else(|| CoreError::NotFound("latest release not configured".to_string()))
     }
 
     fn apply_update(&self, request: &UpdateApplyRequest) -> Result<UpdateApplyOutcome, CoreError> {

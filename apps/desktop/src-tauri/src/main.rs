@@ -649,6 +649,17 @@ async fn set_auto_check_updates(
 }
 
 #[tauri::command]
+async fn set_include_prereleases(
+    state: State<'_, Arc<AppState>>,
+    enabled: bool,
+) -> Result<boottime_core::UpdateSettings, CommandError> {
+    run_blocking(&state, move |s| {
+        Ok(s.app.set_include_prereleases(true, enabled)?)
+    })
+    .await
+}
+
+#[tauri::command]
 async fn skip_update_version(
     state: State<'_, Arc<AppState>>,
     version: Option<String>,
@@ -670,9 +681,10 @@ async fn check_for_updates(
                     "info",
                     "update.check",
                     &format!(
-                        "current={} latest={:?} available={} should_notify={}",
+                        "current={} latest={:?} prerelease={:?} available={} should_notify={}",
                         res.current_version,
                         res.latest.as_ref().map(|r| r.version.as_str()),
+                        res.latest.as_ref().map(|r| r.prerelease),
                         res.update_available,
                         res.should_notify
                     ),
@@ -894,6 +906,7 @@ fn main() {
             set_window_visual_effects,
             get_update_settings,
             set_auto_check_updates,
+            set_include_prereleases,
             skip_update_version,
             check_for_updates,
             apply_update,

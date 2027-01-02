@@ -504,6 +504,7 @@ fn update_workflows_and_external_url_allowlist_work_offline() {
     let s_portable = app.get_update_settings(true).unwrap();
     assert_eq!(s_portable.edition, InstallEdition::FullPortable);
     assert!(s_portable.auto_check_updates);
+    assert!(!s_portable.include_prereleases);
 
     std::fs::write(tmp.join("uninstall.exe"), b"u").unwrap();
     let s_nsis = app.get_update_settings(true).unwrap();
@@ -528,6 +529,52 @@ fn update_workflows_and_external_url_allowlist_work_offline() {
 
     let off = app.set_auto_check_updates(true, false).unwrap();
     assert!(!off.auto_check_updates);
+
+    let beta_rel = ReleaseInfo {
+        tag_name: "v4.0.0-beta2".to_string(),
+        version: "4.0.0-beta2".to_string(),
+        name: "BootTime 4.0.0-beta2".to_string(),
+        prerelease: true,
+        ..release.clone()
+    };
+    let beta_app = BootTimeApp::new(
+        InMemoryHost::new()
+            .with_latest_release(release.clone())
+            .with_prerelease_release(beta_rel),
+        HistoryStore::open_in_memory().unwrap(),
+        AppPaths {
+            exe_path: gui_exe.to_string_lossy().into_owned(),
+            app_version: "3.4.0".to_string(),
+            ..AppPaths::default()
+        },
+    );
+    let default_check = beta_app.check_for_updates(true, None, None).unwrap();
+    assert_eq!(
+        default_check.latest.as_ref().map(|r| r.version.as_str()),
+        Some("3.5.0")
+    );
+    assert_eq!(beta_app.host().fetched_include_prereleases(), vec![false]);
+
+    let beta_on = beta_app.set_include_prereleases(true, true).unwrap();
+    assert!(beta_on.include_prereleases);
+    let beta_check = beta_app.check_for_updates(true, None, None).unwrap();
+    assert_eq!(
+        beta_check.latest.as_ref().map(|r| r.version.as_str()),
+        Some("4.0.0-beta2")
+    );
+    assert_eq!(beta_check.latest.as_ref().map(|r| r.prerelease), Some(true));
+    assert_eq!(
+        beta_app.host().fetched_include_prereleases(),
+        vec![false, true]
+    );
+
+    let beta_off = beta_app.set_include_prereleases(true, false).unwrap();
+    assert!(!beta_off.include_prereleases);
+    let back_to_stable = beta_app.check_for_updates(true, None, None).unwrap();
+    assert_eq!(
+        back_to_stable.latest.as_ref().map(|r| r.version.as_str()),
+        Some("3.5.0")
+    );
 
     let mut stages = Vec::new();
     let outcome = app

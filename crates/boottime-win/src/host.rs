@@ -355,13 +355,21 @@ impl boottime_core::AppIntegrationHost for WindowsHost {
 
 impl boottime_core::UpdateHost for WindowsHost {
     fn fetch_release(&self, tag: Option<&str>) -> Result<boottime_core::ReleaseInfo, CoreError> {
+        self.fetch_release_with_options(tag, false)
+    }
+
+    fn fetch_release_with_options(
+        &self,
+        tag: Option<&str>,
+        include_prereleases: bool,
+    ) -> Result<boottime_core::ReleaseInfo, CoreError> {
         #[cfg(windows)]
         {
-            crate::windows_impl::fetch_release(tag)
+            crate::windows_impl::fetch_release(tag, include_prereleases)
         }
         #[cfg(not(windows))]
         {
-            let _ = tag;
+            let _ = (tag, include_prereleases);
             Err(CoreError::Unsupported(UNSUPPORTED_MSG.to_string()))
         }
     }

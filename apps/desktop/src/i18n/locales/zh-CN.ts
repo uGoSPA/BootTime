@@ -326,6 +326,8 @@ export const zhCN: Record<TranslationKeys, string> = {
   prefTransparency: '透明效果',
   prefTransparencyHint:
     '在 Windows 11 22H2+ 启用原生 Mica 云母与半透明层次；关闭时全部切换为纯实色背景。',
+  prefTransparencySystemOffNote:
+    'Windows 系统的「透明效果」当前已关闭，原生 Mica 背景依赖系统总开关开启（强制开启仅保留应用内浮层模糊）。',
   prefScrollbars: '始终显示滚动条',
   prefScrollbarsHint: '始终保持清晰的滚动条可见，或在自动模式下平时隐藏并在悬停/滚动时浮现。',
   prefAccent: '主题色系',
@@ -580,6 +582,13 @@ export const zhCN: Record<TranslationKeys, string> = {
     '打开 BootTime 时向 GitHub Releases 发起一次只读 HTTPS 请求；软件关闭后不会在后台检查。',
   updateAutoCheckEnabledToast: '已开启启动时自动检测更新。',
   updateAutoCheckDisabledToast: '已关闭启动时自动检测更新。',
+  updatePrereleaseTitle: '接收测试版（Beta / Pre-release）更新',
+  updatePrereleaseDesc:
+    '检查更新时包含 GitHub 预发行版本（如 v4.0.0-beta2）。默认关闭，以保持接收稳定正式版。',
+  updatePrereleaseBadge: '测试版',
+  updateChannelBetaBadge: '测试版通道',
+  updatePrereleaseEnabledToast: '已开启接收测试版更新，点击「检查更新」即可获取最新测试版。',
+  updatePrereleaseDisabledToast: '已关闭测试版更新，恢复仅接收稳定正式版。',
   updateBadgeAvailable: '有更新',
   whatsNewTitle: '更新内容',
   whatsNewSubtitle: 'BootTime v3 近期版本迭代摘要。',

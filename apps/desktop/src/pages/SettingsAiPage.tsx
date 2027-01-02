@@ -66,6 +66,7 @@ export interface SettingsUpdatesSection {
   settings?: UpdateSettings | null;
   busy?: boolean;
   onToggleAutoCheck?: (enabled: boolean) => void;
+  onToggleIncludePrereleases?: (enabled: boolean) => void;
   onClearSkippedVersion?: () => void;
 }
 
@@ -166,6 +167,7 @@ export function SettingsAiPage({
     settings: updateSettings = null,
     busy: updateBusy = false,
     onToggleAutoCheck: onToggleAutoCheckUpdates,
+    onToggleIncludePrereleases,
     onClearSkippedVersion,
   } = updates ?? {};
   const {
@@ -431,6 +433,25 @@ export function SettingsAiPage({
               <p className="mt-1.5 text-[11px] leading-relaxed text-[var(--win-ink-3)]">
                 {t(lang, 'prefTransparencyHint')}
               </p>
+              {transparency !== 'off' && systemAppearance?.transparency_enabled === false && (
+                <div
+                  role="note"
+                  data-transparency-system-off="true"
+                  className="mt-2 flex items-start gap-2 rounded-md border border-[var(--win-warning-stroke)] bg-[var(--win-warning-bg)] px-2.5 py-2 text-[11px] leading-relaxed text-[var(--win-ink)]"
+                >
+                  <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--win-warning)]" />
+                  <span>
+                    {t(lang, 'prefTransparencySystemOffNote')}{' '}
+                    <button
+                      type="button"
+                      onClick={() => onOpenWindowsSettings('ms-settings:easeofaccess-visualeffects')}
+                      className="font-medium text-[var(--win-accent)] hover:underline"
+                    >
+                      {t(lang, 'prefOpenVisualEffects')}
+                    </button>
+                  </span>
+                </div>
+              )}
             </div>
 
             <div>
@@ -852,45 +873,73 @@ export function SettingsAiPage({
             </div>
           )}
 
-          {/* Transparent Auto-Check Updates Toggle */}
-          {updateSettings && onToggleAutoCheckUpdates && (
-            <div className="mt-4 border-t border-[var(--win-stroke)] pt-4">
-              <div className="win-card-subtle flex items-start justify-between gap-4 p-4">
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-[13px] font-semibold text-[var(--win-ink)]">
-                      {t(lang, 'updateAutoCheckTitle')}
-                    </span>
-                  </div>
-                  <p className="mt-1 text-[12px] leading-relaxed text-[var(--win-ink-2)]">
-                    {t(lang, 'updateAutoCheckDesc')}
-                  </p>
-                  {updateSettings.skipped_version && (
-                    <div className="mt-2 flex flex-wrap items-center gap-2 text-[11.5px] text-[var(--win-ink-2)]">
-                      <span>
-                        {t(lang, 'updateSkippedLabel', {
-                          version: updateSettings.skipped_version,
-                        })}
+          {/* Transparent Auto-Check & Beta Channel Toggles */}
+          {updateSettings && (onToggleAutoCheckUpdates || onToggleIncludePrereleases) && (
+            <div className="mt-4 space-y-3 border-t border-[var(--win-stroke)] pt-4">
+              {onToggleAutoCheckUpdates && (
+                <div className="win-card-subtle flex items-start justify-between gap-4 p-4">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[13px] font-semibold text-[var(--win-ink)]">
+                        {t(lang, 'updateAutoCheckTitle')}
                       </span>
-                      {onClearSkippedVersion && (
-                        <button
-                          type="button"
-                          onClick={onClearSkippedVersion}
-                          className="font-medium text-[var(--win-accent)] hover:underline"
-                        >
-                          {t(lang, 'updateRestoreReminderBtn')}
-                        </button>
-                      )}
                     </div>
-                  )}
+                    <p className="mt-1 text-[12px] leading-relaxed text-[var(--win-ink-2)]">
+                      {t(lang, 'updateAutoCheckDesc')}
+                    </p>
+                    {updateSettings.skipped_version && (
+                      <div className="mt-2 flex flex-wrap items-center gap-2 text-[11.5px] text-[var(--win-ink-2)]">
+                        <span>
+                          {t(lang, 'updateSkippedLabel', {
+                            version: updateSettings.skipped_version,
+                          })}
+                        </span>
+                        {onClearSkippedVersion && (
+                          <button
+                            type="button"
+                            onClick={onClearSkippedVersion}
+                            className="font-medium text-[var(--win-accent)] hover:underline"
+                          >
+                            {t(lang, 'updateRestoreReminderBtn')}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                  <FluentSwitch
+                    checked={updateSettings.auto_check_updates}
+                    disabled={updateBusy}
+                    label={t(lang, 'updateAutoCheckTitle')}
+                    onChange={onToggleAutoCheckUpdates}
+                  />
                 </div>
-                <FluentSwitch
-                  checked={updateSettings.auto_check_updates}
-                  disabled={updateBusy}
-                  label={t(lang, 'updateAutoCheckTitle')}
-                  onChange={onToggleAutoCheckUpdates}
-                />
-              </div>
+              )}
+              {onToggleIncludePrereleases && (
+                <div
+                  data-settings-row="include-prereleases"
+                  className="win-card-subtle flex items-start justify-between gap-4 p-4"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[13px] font-semibold text-[var(--win-ink)]">
+                        {t(lang, 'updatePrereleaseTitle')}
+                      </span>
+                      <span className="rounded-[4px] border border-[var(--win-warning-stroke)] bg-[var(--win-warning-bg)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--win-warning)]">
+                        {t(lang, 'updatePrereleaseBadge')}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-[12px] leading-relaxed text-[var(--win-ink-2)]">
+                      {t(lang, 'updatePrereleaseDesc')}
+                    </p>
+                  </div>
+                  <FluentSwitch
+                    checked={Boolean(updateSettings.include_prereleases)}
+                    disabled={updateBusy}
+                    label={t(lang, 'updatePrereleaseTitle')}
+                    onChange={onToggleIncludePrereleases}
+                  />
+                </div>
+              )}
             </div>
           )}
         </section>

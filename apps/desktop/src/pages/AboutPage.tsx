@@ -256,6 +256,14 @@ export function AboutPage({
                     : t(lang, 'updateAutoCheckOffBadge')}
                 </span>
               )}
+              {updateSettings?.include_prereleases && (
+                <span
+                  data-update-channel-badge="beta"
+                  className="rounded-[4px] border border-[var(--win-warning-stroke)] bg-[var(--win-warning-bg)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--win-warning)]"
+                >
+                  {t(lang, 'updateChannelBetaBadge')}
+                </span>
+              )}
             </div>
             <p className="mt-1 max-w-2xl text-[12px] leading-relaxed text-[var(--win-ink-2)]">
               {t(lang, 'updateCardSubtitle')}
@@ -263,12 +271,22 @@ export function AboutPage({
 
             <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[12px]">
               {incomingRelease ? (
-                <span className="inline-flex items-center gap-1.5 font-medium text-[var(--win-accent)]">
+                <span className="inline-flex flex-wrap items-center gap-1.5 font-medium text-[var(--win-accent)]">
                   <Sparkles className="h-3.5 w-3.5" />
-                  {t(lang, 'updateAvailableStatus', {
-                    current: APP_VERSION,
-                    latest: incomingRelease.version,
-                  })}
+                  <span>
+                    {t(lang, 'updateAvailableStatus', {
+                      current: APP_VERSION,
+                      latest: incomingRelease.version,
+                    })}
+                  </span>
+                  {incomingRelease.prerelease && (
+                    <span
+                      data-release-prerelease-badge="true"
+                      className="rounded-[4px] border border-[var(--win-warning-stroke)] bg-[var(--win-warning-bg)] px-1.5 py-0.5 text-[10.5px] font-medium text-[var(--win-warning)]"
+                    >
+                      {t(lang, 'updatePrereleaseBadge')}
+                    </span>
+                  )}
                 </span>
               ) : updateCheck ? (
                 <span className="inline-flex items-center gap-1.5 font-medium text-[var(--win-success)]">

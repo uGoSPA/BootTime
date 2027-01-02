@@ -284,6 +284,14 @@ export function UpdateModal({
                   v{currentVersion}
                   <ArrowRight className="h-3 w-3" />v{release.version}
                 </span>
+                {release.prerelease && (
+                  <span
+                    data-release-prerelease-badge="true"
+                    className="rounded-[4px] border border-[var(--win-warning-stroke)] bg-[var(--win-warning-bg)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--win-warning)]"
+                  >
+                    {t(lang, 'updatePrereleaseBadge')}
+                  </span>
+                )}
               </div>
               <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] text-[var(--win-ink-2)]">
                 <span>{editionLabel(lang, edition)}</span>

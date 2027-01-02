@@ -105,6 +105,10 @@ pub struct UpdateArgs {
     /// Override automatic install-edition detection (`auto`, `full`, `portable`, or `cli`).
     #[arg(long, value_enum, default_value_t = UpdateEditionArg::Auto)]
     pub edition: UpdateEditionArg,
+
+    /// Include GitHub pre-release / beta builds when checking for updates.
+    #[arg(long)]
+    pub prerelease: bool,
 }
 
 #[derive(Debug, Args)]

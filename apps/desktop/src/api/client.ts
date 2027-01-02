@@ -145,6 +145,8 @@ function createTauriClient(): BootTimeClient {
     getUpdateSettings: () => call<UpdateSettings>('get_update_settings'),
     setAutoCheckUpdates: (enabled: boolean) =>
       call<UpdateSettings>('set_auto_check_updates', { enabled }),
+    setIncludePrereleases: (enabled: boolean) =>
+      call<UpdateSettings>('set_include_prereleases', { enabled }),
     skipUpdateVersion: (version: string | null) =>
       call<UpdateSettings>('skip_update_version', { version }),
     checkForUpdates: () => call<UpdateCheckResult>('check_for_updates'),

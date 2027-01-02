@@ -1288,6 +1288,42 @@ fn update_semver_release_json_sha256_edition_and_url_allowlist() {
 }
 
 #[test]
+fn parse_github_releases_list_filters_drafts_and_prereleases_by_semver() {
+    use boottime_core::parse_github_releases_list_json;
+
+    let payload = r#"[
+        {"tag_name":"v5.0.0-alpha1","draft":true,"prerelease":true},
+        {"tag_name":"v4.0.0-beta1","draft":false,"prerelease":true},
+        {"tag_name":"v4.0.0-beta2","draft":false,"prerelease":true},
+        {"tag_name":"v3.10.1","draft":false,"prerelease":false},
+        {"tag_name":"not-a-semver","draft":false,"prerelease":false}
+    ]"#;
+
+    let stable = parse_github_releases_list_json(payload, false).unwrap();
+    assert_eq!(stable.version, "3.10.1");
+    assert!(!stable.prerelease);
+
+    let with_pre = parse_github_releases_list_json(payload, true).unwrap();
+    assert_eq!(with_pre.version, "4.0.0-beta2");
+    assert!(with_pre.prerelease);
+
+    let with_ga = r#"[
+        {"tag_name":"v4.0.0-beta2","draft":false,"prerelease":true},
+        {"tag_name":"v4.0.0","draft":false,"prerelease":false},
+        {"tag_name":"v3.10.1","draft":false,"prerelease":false}
+    ]"#;
+    let ga = parse_github_releases_list_json(with_ga, true).unwrap();
+    assert_eq!(ga.version, "4.0.0");
+    assert!(!ga.prerelease);
+
+    let draft_only = r#"[{"tag_name":"v4.0.0-beta9","draft":true,"prerelease":true}]"#;
+    assert!(matches!(
+        parse_github_releases_list_json(draft_only, true),
+        Err(boottime_core::CoreError::NotFound(_))
+    ));
+}
+
+#[test]
 fn sha256_nist_vectors_and_file_helper() {
     use boottime_core::{sha256_bytes, sha256_file};
 

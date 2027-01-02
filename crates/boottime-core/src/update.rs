@@ -23,6 +23,10 @@ pub const GITHUB_RELEASES_URL: &str = "https://github.com/uGoSPA/BootTime/releas
 pub const GITHUB_RELEASES_API_LATEST: &str =
     "https://api.github.com/repos/uGoSPA/BootTime/releases/latest";
 
+/// GitHub REST API endpoint for listing recent published releases (including pre-releases).
+pub const GITHUB_RELEASES_API_LIST: &str =
+    "https://api.github.com/repos/uGoSPA/BootTime/releases?per_page=20";
+
 /// Strict HTTPS prefix required for all release asset downloads.
 pub const GITHUB_DOWNLOAD_PREFIX: &str = "https://github.com/uGoSPA/BootTime/releases/download/";
 
@@ -125,6 +129,8 @@ pub struct UpdateSettings {
     pub edition: InstallEdition,
     pub arch: UpdateArch,
     pub auto_check_updates: bool,
+    #[serde(default)]
+    pub include_prereleases: bool,
     pub skipped_version: Option<String>,
     pub last_checked_utc: Option<DateTime<Utc>>,
 }
@@ -261,36 +267,34 @@ pub fn is_newer_version(current: &str, candidate: &str) -> bool {
     compare_prerelease(kpre.as_deref(), cpre.as_deref()) == std::cmp::Ordering::Greater
 }
 
-/// Parses a GitHub Releases REST API JSON payload into [`ReleaseInfo`].
-pub fn parse_github_release_json(raw_json: &str) -> Result<ReleaseInfo, CoreError> {
-    #[derive(Deserialize)]
-    struct GhAsset {
-        name: String,
-        browser_download_url: String,
-        #[serde(default)]
-        size: u64,
-    }
+#[derive(Deserialize)]
+struct GhAsset {
+    name: String,
+    browser_download_url: String,
+    #[serde(default)]
+    size: u64,
+}
 
-    #[derive(Deserialize)]
-    struct GhRelease {
-        tag_name: String,
-        #[serde(default)]
-        name: Option<String>,
-        #[serde(default)]
-        body: Option<String>,
-        #[serde(default)]
-        html_url: Option<String>,
-        #[serde(default)]
-        published_at: Option<String>,
-        #[serde(default)]
-        prerelease: bool,
-        #[serde(default)]
-        assets: Vec<GhAsset>,
-    }
+#[derive(Deserialize)]
+struct GhRelease {
+    tag_name: String,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    body: Option<String>,
+    #[serde(default)]
+    html_url: Option<String>,
+    #[serde(default)]
+    published_at: Option<String>,
+    #[serde(default)]
+    draft: bool,
+    #[serde(default)]
+    prerelease: bool,
+    #[serde(default)]
+    assets: Vec<GhAsset>,
+}
 
-    let parsed: GhRelease = serde_json::from_str(raw_json)
-        .map_err(|err| CoreError::Host(format!("failed to parse GitHub release JSON: {err}")))?;
-
+fn parse_gh_release_item(parsed: GhRelease) -> Result<ReleaseInfo, CoreError> {
     let tag_name = parsed.tag_name.trim().to_string();
     if tag_name.is_empty() {
         return Err(CoreError::MissingField("tag_name".to_string()));
@@ -336,6 +340,40 @@ pub fn parse_github_release_json(raw_json: &str) -> Result<ReleaseInfo, CoreErro
         prerelease: parsed.prerelease,
         assets,
     })
+}
+
+/// Parses a GitHub Releases REST API JSON payload into [`ReleaseInfo`].
+pub fn parse_github_release_json(raw_json: &str) -> Result<ReleaseInfo, CoreError> {
+    let parsed: GhRelease = serde_json::from_str(raw_json)
+        .map_err(|err| CoreError::Host(format!("failed to parse GitHub release JSON: {err}")))?;
+    parse_gh_release_item(parsed)
+}
+
+/// Parses a GitHub Releases list payload (`/releases?per_page=20`) and selects the highest
+/// SemVer non-draft release, optionally including pre-release / beta builds.
+pub fn parse_github_releases_list_json(
+    raw_json: &str,
+    include_prereleases: bool,
+) -> Result<ReleaseInfo, CoreError> {
+    let items: Vec<GhRelease> = serde_json::from_str(raw_json).map_err(|err| {
+        CoreError::Host(format!("failed to parse GitHub releases list JSON: {err}"))
+    })?;
+
+    let mut best: Option<ReleaseInfo> = None;
+    for item in items {
+        if item.draft || (!include_prereleases && item.prerelease) {
+            continue;
+        }
+        let Ok(candidate) = parse_gh_release_item(item) else {
+            continue;
+        };
+        match &best {
+            Some(current) if !is_newer_version(&current.version, &candidate.version) => {}
+            _ => best = Some(candidate),
+        }
+    }
+
+    best.ok_or_else(|| CoreError::NotFound("no matching GitHub release found".to_string()))
 }
 
 /// Returns the expected GitHub Release asset filename for `(version, edition, arch)`.

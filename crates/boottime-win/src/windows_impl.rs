@@ -1674,9 +1674,14 @@ pub(crate) fn query_system_appearance() -> boottime_core::SystemAppearance {
     )
 }
 
-pub(crate) fn fetch_release(tag: Option<&str>) -> Result<boottime_core::ReleaseInfo, CoreError> {
+pub(crate) fn fetch_release(
+    tag: Option<&str>,
+    include_prereleases: bool,
+) -> Result<boottime_core::ReleaseInfo, CoreError> {
+    let trimmed_tag = tag.map(str::trim).filter(|s| !s.is_empty());
+    let use_list_endpoint = trimmed_tag.is_none() && include_prereleases;
     let mut urls: Vec<String> = Vec::new();
-    match tag.map(str::trim).filter(|s| !s.is_empty()) {
+    match trimmed_tag {
         Some(raw) => {
             urls.push(format!(
                 "https://api.github.com/repos/{}/releases/tags/{raw}",
@@ -1690,7 +1695,11 @@ pub(crate) fn fetch_release(tag: Option<&str>) -> Result<boottime_core::ReleaseI
             }
         }
         None => {
-            urls.push(boottime_core::GITHUB_RELEASES_API_LATEST.to_string());
+            if include_prereleases {
+                urls.push(boottime_core::GITHUB_RELEASES_API_LIST.to_string());
+            } else {
+                urls.push(boottime_core::GITHUB_RELEASES_API_LATEST.to_string());
+            }
         }
     }
 
@@ -1726,6 +1735,9 @@ try {
     for url in &urls {
         match run_powershell(script, &[("BOOTTIME_RELEASE_URL", url.as_str())]) {
             Ok(body) => {
+                if use_list_endpoint {
+                    return boottime_core::parse_github_releases_list_json(&body, true);
+                }
                 return boottime_core::parse_github_release_json(&body);
             }
             Err(err) => {

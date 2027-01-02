@@ -44,11 +44,12 @@ pub use startup::{
 pub use update::{
     build_update_apply_request, detect_install_edition_from_paths, evaluate_update_check,
     extract_localized_release_notes, is_allowed_external_url, is_newer_version, normalize_version,
-    parse_github_release_json, parse_semver, parse_sha256_sums_for_asset,
-    resolve_gui_exe_from_cli_path, select_localized_release_notes, select_update_asset_name,
-    InstallEdition, ReleaseAsset, ReleaseInfo, UpdateApplyOutcome, UpdateApplyRequest, UpdateArch,
-    UpdateCheckResult, UpdateProgress, UpdateProgressStage, UpdateSettings, GITHUB_DOWNLOAD_PREFIX,
-    GITHUB_RELEASES_API_LATEST, GITHUB_RELEASES_URL, GITHUB_REPO, GITHUB_REPO_URL,
+    parse_github_release_json, parse_github_releases_list_json, parse_semver,
+    parse_sha256_sums_for_asset, resolve_gui_exe_from_cli_path, select_localized_release_notes,
+    select_update_asset_name, InstallEdition, ReleaseAsset, ReleaseInfo, UpdateApplyOutcome,
+    UpdateApplyRequest, UpdateArch, UpdateCheckResult, UpdateProgress, UpdateProgressStage,
+    UpdateSettings, GITHUB_DOWNLOAD_PREFIX, GITHUB_RELEASES_API_LATEST, GITHUB_RELEASES_API_LIST,
+    GITHUB_RELEASES_URL, GITHUB_REPO, GITHUB_REPO_URL,
 };
 pub use update_runner::{compute_download_stage_percent, UpdateRunner, UpdateTransport};
 pub use xml::{

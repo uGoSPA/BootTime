@@ -324,6 +324,8 @@ export const enUS = {
   prefTransparency: 'Transparency Effects',
   prefTransparencyHint:
     'Uses native Windows 11 Mica backdrop and translucent surfaces, or opaque solid fills when off.',
+  prefTransparencySystemOffNote:
+    'Windows "Transparency effects" is currently off. Native Mica requires the Windows system toggle to be enabled (forcing On only keeps in-app blur).',
   prefScrollbars: 'Always Show Scrollbars',
   prefScrollbarsHint:
     'Keep full scrollbars visible at all times, or auto-hide slim bars until hover or scroll.',
@@ -580,6 +582,15 @@ export const enUS = {
     'Sends one read-only HTTPS request to GitHub Releases when you open BootTime. Never checks in the background when closed.',
   updateAutoCheckEnabledToast: 'Automatic update check on launch enabled.',
   updateAutoCheckDisabledToast: 'Automatic update check on launch disabled.',
+  updatePrereleaseTitle: 'Receive beta (pre-release) updates',
+  updatePrereleaseDesc:
+    'Include GitHub pre-release builds (such as v4.0.0-beta2) when checking for updates. Off by default to stay on stable releases.',
+  updatePrereleaseBadge: 'Beta / Pre-release',
+  updateChannelBetaBadge: 'Beta channel',
+  updatePrereleaseEnabledToast:
+    'Beta (pre-release) updates enabled. Check for updates to see pre-releases.',
+  updatePrereleaseDisabledToast:
+    'Beta (pre-release) updates disabled. Returned to stable releases.',
   updateBadgeAvailable: 'Update',
   whatsNewTitle: "What's New",
   whatsNewSubtitle: 'Release highlights across recent BootTime v3 iterations.',

@@ -364,6 +364,22 @@ impl HistoryStore {
         )
     }
 
+    /// Whether update checks include GitHub pre-release / beta builds (defaults to `false`).
+    pub fn get_include_prereleases(&self) -> Result<bool, StorageError> {
+        Ok(match self.get_preference(PREF_INCLUDE_PRERELEASES)? {
+            Some(v) => matches!(v.trim().to_ascii_lowercase().as_str(), "true" | "1" | "yes"),
+            None => false,
+        })
+    }
+
+    /// Persists whether update checks include GitHub pre-release / beta builds.
+    pub fn set_include_prereleases(&self, enabled: bool) -> Result<(), StorageError> {
+        self.set_preference(
+            PREF_INCLUDE_PRERELEASES,
+            if enabled { "true" } else { "false" },
+        )
+    }
+
     /// Returns the version string muted by "Don't remind me for this version", if any.
     pub fn get_skipped_update_version(&self) -> Result<Option<String>, StorageError> {
         Ok(self
@@ -465,6 +481,7 @@ const PREF_PREFERRED_LANGUAGE: &str = "preferred_language";
 const PREF_LAST_NOTIFIED_BOOT_ID: &str = "last_notified_boot_id";
 const PREF_LAST_POST_BOOT_RUN_UTC: &str = "last_post_boot_run_utc";
 const PREF_AUTO_CHECK_UPDATES: &str = "auto_check_updates";
+const PREF_INCLUDE_PRERELEASES: &str = "include_prereleases";
 const PREF_SKIPPED_UPDATE_VERSION: &str = "skipped_update_version";
 const PREF_LAST_UPDATE_CHECK_UTC: &str = "last_update_check_utc";
 const PREF_ALWAYS_RUN_AS_ADMIN: &str = "always_run_as_admin";

@@ -4,6 +4,21 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 4.0.0-beta2 - 2027-01-02
+
+### Added
+
+- **Opt-in Beta / Pre-release update channel (#29)**: Added a persistent `include_prereleases`
+  preference (defaults to `false`) across `boottime-storage`, `boottime-core`, `boottime-win`,
+  `boottime-app`, `boottime-cli` (`boottime update --prerelease`), Tauri IPC
+  (`set_include_prereleases`), and Desktop Settings. Off keeps `/releases/latest`; on queries
+  `/releases?per_page=20` (excluding drafts) and picks the highest SemVer release including
+  pre-releases. **About** and **UpdateModal** show **Beta channel** / **Beta / Pre-release** badges.
+- **Windows Transparency system-off hint**: Added an inline notice under **Settings → Visual
+  Effects → Transparency Effects** when Windows's system Transparency Effects toggle is off
+  (`EnableTransparency = 0`) and BootTime is set to `System` or `On`, explaining that native Mica
+  requires the OS toggle and linking directly to Windows Visual Effects Settings.
+
 ## 4.0.0-beta1 - 2027-01-02
 
 ### Added
