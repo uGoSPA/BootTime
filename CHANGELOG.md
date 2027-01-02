@@ -4,6 +4,29 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 4.0.0-beta1 - 2027-01-02
+
+### Added
+
+- **Custom Argus-style Fluent NSIS installer, updater, and uninstaller UI (#11)**: Replaced the
+  stock MUI2 wizard with per-monitor DPI-aware custom Fluent pages (`packaging/nsis/installer-template.nsi`,
+  `installer-ui.nsh`, `installer-locales.nsh`) featuring automatic Windows light/dark theme detection,
+  Windows 11 DWM caption color matching, GDI+ rounded buttons, streamlined install/upgrade/progress/finish
+  pages, and a custom uninstall confirmation page with checkboxes for removing user data and restoring
+  the Event Log ACL (preserving silent `/S`, `/P /UPDATE /R`, `/DELETEAPPDATA`, and `/RESTOREACL` flags
+  as well as the guarantee never to re-enable disabled Windows startup items).
+- **Pre-release publishing support**: Updated `.github/workflows/release.yml` to mark tags containing
+  `-` (such as `v4.0.0-beta1`) as GitHub Pre-releases automatically.
+
+### Changed
+
+- **Unified Settings card headers & redesigned Event Log ACL card (#28)**: Extracted shared
+  `<SettingsCardHeader>` across **Local History Database**, **Diagnostic Logs**, **AI Access (MCP)**,
+  and **Event Log Read-Only Access** with vertically stacked right-hand action columns; merged the
+  mutually exclusive Grant/Revoke buttons into a single state-aware action button (plus an edge-case
+  **Restore ACL Backup** secondary button when a backup remains while not granted), moved the ACL
+  status pill next to the title, and consolidated backup/revoke info into a single bottom strip.
+
 ## 3.10.1 - 2027-01-01
 
 ### Fixed

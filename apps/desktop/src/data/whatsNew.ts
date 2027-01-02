@@ -17,9 +17,25 @@ export function getReleaseHighlights(release: WhatsNewRelease, lang: Lang): stri
   return release.highlights['en-US'];
 }
 
-export const APP_VERSION = '3.10.1';
+export const APP_VERSION = '4.0.0-beta1';
 
 export const WHATS_NEW_RELEASES: WhatsNewRelease[] = [
+  {
+    version: '4.0.0-beta1',
+    date: '2027-01-02',
+    highlights: {
+      'en-US': [
+        '**Custom Argus-Style Fluent Installer & Updater (#11)**: Replaced the default NSIS MUI2 wizard with a per-monitor DPI-aware Fluent installer, updater, and uninstaller supporting Windows light/dark mode, Windows 11 DWM title bar coloring, GDI+ rounded buttons, streamlined progress view during in-app updates, and custom uninstall checkboxes for removing user data and restoring Event Log ACLs (never re-enabling disabled startup items).',
+        '**Unified Settings Card Headers & Redesigned ACL Card (#28)**: Unified **Local History Database**, **Diagnostic Logs**, **AI Access (MCP)**, and **Event Log Read-Only Access** around vertically stacked right-aligned action buttons, merged the mutually exclusive Grant/Revoke buttons into a single state-aware button, moved the ACL status badge next to the title, and consolidated backup status into one clean bottom strip.',
+        '**GitHub Pre-Release Support**: Tags containing `-` (like `v4.0.0-beta1`) are now automatically published as GitHub Pre-releases.',
+      ],
+      'zh-CN': [
+        '**全新类 Argus 自定义 Fluent 安装/更新/卸载界面（#11）**：摆脱默认 NSIS MUI2 向导，升级为支持 Per-Monitor DPI 缩放、自动跟随 Windows 深浅色与标题栏配色、GDI+ 圆角主按钮的自定义界面；应用内更新保持简洁进度条，卸载确认页内嵌「删除用户数据」与「恢复事件日志 ACL」两个复选框（严格承诺绝不重新启用已禁用的启动项）。',
+        '**统一设置页卡片排版并重设计事件日志权限卡片（#28）**：将**本地历史数据库**、**诊断日志**、**AI 访问（MCP）**与**事件日志只读访问权限**统一为左侧图标/标题/描述、右侧纵向等宽操作按钮列；事件日志权限卡片将互斥的授予/撤回合并为随状态切换的单按钮，状态徽章移至标题旁，下方收敛为一条备份与撤回说明栏。',
+        '**支持 GitHub Pre-release 预发行版**：发布工作流自动将包含 `-` 的标签（如 `v4.0.0-beta1`）标记为 Pre-release。',
+      ],
+    },
+  },
   {
     version: '3.10.1',
     date: '2027-01-01',
