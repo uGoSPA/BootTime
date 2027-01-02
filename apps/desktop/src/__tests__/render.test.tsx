@@ -405,7 +405,7 @@ describe('SSR rendering of all 4 core pages', () => {
         onClearSkippedVersion={noop}
       />,
     );
-    expect(enHtml).toContain('3.10.0');
+    expect(enHtml).toContain('3.10.1');
     expect(enHtml).toContain('Software Updates');
     expect(enHtml).toContain('What&#x27;s New');
     expect(enHtml).toContain('Check for Updates');
@@ -437,7 +437,7 @@ describe('SSR rendering of all 4 core pages', () => {
     expect(zhHtml).toContain('开机对比预设');
     expect(zhHtml).not.toContain('Boot Comparison Presets');
     expect(zhHtml).not.toContain('## Assets');
-    expect(zhHtml).toContain('3.10.0');
+    expect(zhHtml).toContain('3.10.1');
     expect(zhHtml).toContain('MITNC-1.0');
     expect(zhHtml).toContain('data-about-card="architecture"');
     expect(zhHtml).toContain('data-about-card="shortcuts"');
@@ -632,7 +632,7 @@ describe('SSR rendering of all 4 core pages', () => {
     expect(idleHtml).toContain('text-[var(--win-ink-3)]');
     expect(idleHtml).toContain('opacity-85');
     expect(idleHtml).not.toContain('animate-spin');
-    expect(idleHtml).toContain('v3.10.0');
+    expect(idleHtml).toContain('v3.10.1');
     expect(idleHtml).not.toContain('>v3<');
   });
 

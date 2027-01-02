@@ -17,9 +17,25 @@ export function getReleaseHighlights(release: WhatsNewRelease, lang: Lang): stri
   return release.highlights['en-US'];
 }
 
-export const APP_VERSION = '3.10.0';
+export const APP_VERSION = '3.10.1';
 
 export const WHATS_NEW_RELEASES: WhatsNewRelease[] = [
+  {
+    version: '3.10.1',
+    date: '2027-01-01',
+    highlights: {
+      'en-US': [
+        '**Windows 11 Standard Mica Backdrop (#27)**: Fixed the black sidebar and subtle transparency by disabling `tao`\'s legacy blur-behind, extending the DWM frame into the full client area (`DwmExtendFrameIntoClientArea`), applying standard `DWMSBT_MAINWINDOW` Mica with synced `DWMWA_USE_IMMERSIVE_DARK_MODE` and explicit `Color(0, 0, 0, 0)` background, and tuning surface opacity to match Windows 11 Settings.',
+        '**Auto-Hide Scrollbar Hover Fix (#26)**: Moved primary scrolling from the root viewport to the `<main>` content pane, removed the inverted `body:hover` scrollbar rule, and added WinUI 3-style scroll-activity and scrollbar-edge proximity detection so auto-hidden scrollbars appear cleanly on scroll, hover, and drag (LTR & RTL).',
+        '**What\'s New Hover Highlight (#25)**: Removed the static highlight pinned to the first feature card; all cards now rest uniformly and reveal Argus-style grouped accent borders, subtle background tints, colored titles, and top-left accent bars only on hover or focus.',
+      ],
+      'zh-CN': [
+        '**修复 Windows 11 标准 Mica 透明效果与侧边栏变黑（#27）**：禁用与 Mica 冲突的旧版 `DwmEnableBlurBehindWindow`，通过 `DwmExtendFrameIntoClientArea(-1)` 将 DWM 帧扩展至整个客户区，应用与 Windows 11「设置」一致的标准 `DWMSBT_MAINWINDOW` Mica、同步深浅色与全透明背景 `Color(0, 0, 0, 0)`，并下调表面层不透明度使壁纸微透质感自然呈现。',
+        '**修复自动隐藏滚动条悬停反转（#26）**：将主滚动容器从文档视口迁移至 `<main>`，移除导致鼠标移到滚动条上反而消失的错误规则，改为贴近 WinUI 3 的滚动激活与右边缘（RTL 为左边缘）靠近感应，保证滚轮滚动、悬停与拖动时滚动条稳定显示。',
+        '**修复 What\'s New 特性卡片高亮时机（#25）**：移除第一张卡片的固定绿框高亮，所有卡片静默态保持一致，仅在鼠标悬停或聚焦时展示类 Argus 的分组色边框、淡色底纹、高亮标题与左上角顶部短色条。',
+      ],
+    },
+  },
   {
     version: '3.10.0',
     date: '2027-01-01',

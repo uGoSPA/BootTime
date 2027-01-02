@@ -815,10 +815,10 @@ export function createMockClient(options?: MockClientOptions): BootTimeClient {
     const sample = [
       'BootTime Diagnostic Logs (Demo Mode)',
       `Exported: ${now.toISOString()}`,
-      'Version: v3.10.0',
+      'Version: v3.10.1',
       '',
-      `${now.toISOString()} [INFO] [app] launch v3.10.0 elevated=false`,
-      `${now.toISOString()} [INFO] [update.check] current=3.10.0 latest=4.0.0 available=true`,
+      `${now.toISOString()} [INFO] [app] launch v3.10.1 elevated=false`,
+      `${now.toISOString()} [INFO] [update.check] current=3.10.1 latest=4.0.0 available=true`,
     ].join('\n');
     triggerBrowserDownload(fileName, sample, 'text/plain;charset=utf-8');
     const bytes = new TextEncoder().encode(sample).length;
@@ -1247,7 +1247,7 @@ export function createMockClient(options?: MockClientOptions): BootTimeClient {
       '- `BootTime_4.0.0_x64-setup.exe`',
       '- `SHA256SUMS.txt`',
       '',
-      '**Full Changelog**: https://github.com/uGoSPA/BootTime/compare/v3.10.0...v4.0.0',
+      '**Full Changelog**: https://github.com/uGoSPA/BootTime/compare/v3.10.1...v4.0.0',
     ].join('\n'),
     localized_notes: {
       'en-US': [
@@ -1313,7 +1313,7 @@ export function createMockClient(options?: MockClientOptions): BootTimeClient {
   };
 
   let updateState: UpdateSettings = {
-    current_version: '3.10.0',
+    current_version: '3.10.1',
     edition: 'full_installed',
     arch: 'x64',
     auto_check_updates: readStoredBool(AUTO_CHECK_KEY, true),

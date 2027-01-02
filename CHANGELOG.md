@@ -4,6 +4,25 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 3.10.1 - 2027-01-01
+
+### Fixed
+
+- **Windows 11 standard Mica backdrop & WinUI 3 surface opacity (#27)**: Applied native Windows 11
+  22H2+ standard Mica (`DWMSBT_MAINWINDOW`) directly on the UI thread via
+  `DwmExtendFrameIntoClientArea(-1)` after disabling `tao`'s legacy `DwmEnableBlurBehindWindow`,
+  syncing `DWMWA_USE_IMMERSIVE_DARK_MODE` (including live OS theme switches in `System` mode),
+  setting explicit transparent `Color(0, 0, 0, 0)` background on WebView2/window so the sidebar no
+  longer turns solid black, and tuning Mica surface/card opacity to match Windows 11 Settings.
+- **Auto-hide scrollbar hover inversion (#26)**: Moved primary scrolling from the document viewport
+  into `<main>` (`h-screen overflow-hidden` shell + `overflow-y-auto` content pane), removed the
+  broken `:hover::-webkit-scrollbar-thumb` descendant rule, and implemented WinUI 3-style
+  scroll-activity (`data-scrolling`) and edge-proximity (`data-scrollbar-hot`, LTR/RTL aware)
+  tracking so auto-hidden scrollbars stay visible when hovered or dragged.
+- **What's New feature card hover highlight (#25)**: Removed the static highlight on the first
+  release-note card so all cards share a uniform resting state, and added Argus-style hover/focus
+  accent borders, subtle tints, colored titles, and top-left accent bars.
+
 ## 3.10.0 - 2027-01-01
 
 ### Added
