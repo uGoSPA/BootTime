@@ -17,9 +17,29 @@ export function getReleaseHighlights(release: WhatsNewRelease, lang: Lang): stri
   return release.highlights['en-US'];
 }
 
-export const APP_VERSION = '3.9.0';
+export const APP_VERSION = '3.10.0';
 
 export const WHATS_NEW_RELEASES: WhatsNewRelease[] = [
+  {
+    version: '3.10.0',
+    date: '2027-01-01',
+    highlights: {
+      'en-US': [
+        '**Multi-Select Boot Type Filter (#24)**: Added an interactive boot-type filter bar (`All`, `Cold Boot`, `Fast Startup`, `Hibernate Resume` with live counts) above the Boot Time Trend chart in **Overview**. Filtering runs before the `Last 7` / `Last 12` / `All` window slice, with smart multi-select toggling and an empty-state reset button.',
+        '**Single-Row What\'s New Tabs & Argus-Style Cards (#23)**: Folded version history tabs into a single `ResizeObserver`-measured row with a `More (N)` Fluent popover while pinning the current app version on row 1, and upgraded release notes into grouped count pills and staggered animated feature cards.',
+        '**Live Update Progress in About Page (#22)**: Shared `<UpdateProgressBanner>` between the update modal and **About → Software Updates** so downloading, verifying, and launching progress remains visible inline even after closing the modal.',
+        '**Windows Visual Effects & Balanced Settings (#21)**: Added **Transparency & Mica** (`System / On / Off`) and **Scrollbar Display** (`System / Always Show / Auto-Hide`) controls backed by Windows registry detection (`EnableTransparency`, `DynamicScrollbars`) and native Windows 11 22H2+ Mica backdrop, plus balanced full-width Settings cards and a shortcut to Windows Visual Effects Settings.',
+        '**Elevated History JSON Import & Split Logs Card (#20)**: Replaced WebView2 `<input type="file">` with a native STA Win32 `IFileOpenDialog` and server-staged Tauri IPC commands so History JSON import works reliably in administrator mode, and split **Local History Database** and **Diagnostic Logs** into dedicated cards.',
+      ],
+      'zh-CN': [
+        '**开机趋势图多选启动类型筛选（#24）**：在**总览**开机耗时趋势图上方新增带实时计数的启动类型筛选栏（全部 / 冷启动 / 快速启动 / 休眠恢复），支持智能多选并在截取最近 7 / 12 次或全部窗口前先完成过滤，同时提供空状态一键重置。',
+        '**单行折叠更新日志标签与类 Argus 卡片（#23）**：通过 `ResizeObserver` 将版本历史标签自适应折叠为单行并收纳进 `More (N)` Fluent 弹出菜单（当前版本始终固定在第一行），同时将更新说明升级为分组计数徽章与错落浮入的特性卡片。',
+        '**关于页实时显示更新进度条（#22）**：在更新弹窗与**关于 → 软件更新**之间复用 `<UpdateProgressBanner>`，关闭弹窗后仍可在关于页内联查看下载、校验与启动安装器的实时进度。',
+        '**对齐 Windows 视觉效果与设置页布局优化（#21）**：新增**透明度与云母效果（Mica）**（跟随系统 / 开启 / 关闭）和**滚动条显示**（跟随系统 / 始终显示 / 自动隐藏），接入系统注册表检测与 Windows 11 22H2+ 原生 Mica 背景，并重排设置页为统一全宽卡片及补充系统视觉效果设置快捷入口。',
+        '**修复管理员模式下导入历史 JSON 与拆分日志卡片（#20）**：改用原生 STA Win32 `IFileOpenDialog` 与服务端暂存 Tauri IPC 命令替代 WebView2 文件选择器，彻底解决提权运行下导入静默失败问题，并将**本地历史数据库**与**诊断日志**拆分为独立卡片。',
+      ],
+    },
+  },
   {
     version: '3.9.0',
     date: '2027-01-01',

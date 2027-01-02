@@ -4,6 +4,48 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 3.10.0 - 2027-01-01
+
+### Added
+
+- **Multi-select boot type filter on Boot Time Trend chart (#24)**: Added an interactive boot-type
+  filter bar (`All`, `Cold Boot`, `Fast Startup`, `Hibernate Resume` with live counts) above the
+  Boot Time Trend chart in Overview. Filtering applies before the `Last 7` / `Last 12` / `All`
+  window slice, with smart multi-select toggling and an empty-state reset action.
+- **Windows visual effects alignment & Mica backdrop (#21)**: Added **Transparency & Mica**
+  (`System / On / Off`) and **Scrollbar Display** (`System / Always Show / Auto-Hide`) controls in
+  **Settings & AI**, backed by Windows registry detection (`EnableTransparency`,
+  `DynamicScrollbars`) and native Windows 11 22H2+ Mica backdrop (`set_window_visual_effects`),
+  plus a direct shortcut to Windows Visual Effects Settings
+  (`ms-settings:easeofaccess-visualeffects`).
+- **Live update progress bar in About page (#22)**: Shared `<UpdateProgressBanner>` between the
+  update modal and **About → Software Updates** so downloading, verifying, and launching progress
+  renders inline even after closing the modal.
+- **Single-row folded What's New tabs & Argus-style release cards (#23)**: Folded version history
+  tabs into a single `ResizeObserver`-measured row with a `More (N)` Fluent popover while pinning
+  the current app version on row 1, and upgraded release notes into grouped count pills and
+  staggered animated feature cards.
+
+### Changed
+
+- **Split Local History Database & Diagnostic Logs cards (#20)** and **balanced full-width Settings
+  cards (#21)**: Separated History import/export and Diagnostic Logs export/open-folder into
+  distinct cards in **Settings & AI**, and rebalanced Appearance / Visual Effects / ACL sections
+  into unified full-width layouts.
+- **Automated bilingual GitHub Release notes & README cleanup**: Added
+  `.github/scripts/generate-release-notes.mjs` wired into `.github/workflows/release.yml` (and
+  tested in CI) to extract `en-US` + `zh-CN` notes from `whatsNew.ts` with `CHANGELOG.md`
+  fallback; removed redundant README commands already covered by `Makefile`.
+
+### Fixed
+
+- **Elevated History JSON import (#20)**: Replaced WebView2 `<input type="file">` with a native STA
+  Win32 `IFileOpenDialog` (`pick_open_json_file`) and server-staged Tauri IPC commands
+  (`pick_and_plan_history_import`, `apply_staged_history_import`, `clear_staged_history_import`)
+  with bounded reads so History JSON import works reliably when running as administrator.
+- **Windows PowerShell `make clean` compatibility**: Fixed GNU Make shell detection so
+  `make clean` works natively in Windows PowerShell without requiring `sh.exe` on `PATH`.
+
 ## 3.9.0 - 2027-01-01
 
 ### Added
