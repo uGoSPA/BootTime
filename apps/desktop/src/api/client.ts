@@ -23,6 +23,7 @@ import type {
   ListStartupItemsArgs,
   LoadProgressDto,
   McpConfigDto,
+  PickedHistoryImportDto,
   RelaunchOutcome,
   ReleaseInfo,
   SlowdownRankingEntry,
@@ -109,6 +110,12 @@ function createTauriClient(): BootTimeClient {
     planHistoryImport: (rawJson: string) => call<ImportPlanDto>('plan_history_import', { rawJson }),
     applyHistoryImport: (rawJson: string, policy: ConflictPolicy) =>
       call<ImportReportDto>('apply_history_import', { rawJson, policy }),
+    pickAndPlanHistoryImport: (title: string, filterLabel: string) =>
+      call<PickedHistoryImportDto | null>('pick_and_plan_history_import', { title, filterLabel }),
+    applyStagedHistoryImport: (token: string, policy: ConflictPolicy) =>
+      call<ImportReportDto>('apply_staged_history_import', { token, policy }),
+    clearStagedHistoryImport: (token: string) =>
+      call<void>('clear_staged_history_import', { token }),
     getBackgroundSettings: () => call<BackgroundSettings>('get_background_settings'),
     setStartupTaskEnabled: (enabled: boolean) =>
       call<BackgroundSettings>('set_startup_task_enabled', { enabled }),

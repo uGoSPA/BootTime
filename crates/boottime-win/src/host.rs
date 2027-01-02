@@ -334,6 +334,23 @@ impl boottime_core::AppIntegrationHost for WindowsHost {
             Ok(())
         }
     }
+
+    fn pick_history_import_file(
+        &self,
+        owner_hwnd: Option<isize>,
+        title: &str,
+        filter_label: &str,
+    ) -> Result<Option<std::path::PathBuf>, CoreError> {
+        #[cfg(windows)]
+        {
+            crate::win32_shell::pick_open_json_file(owner_hwnd, title, filter_label)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (owner_hwnd, title, filter_label);
+            Ok(None)
+        }
+    }
 }
 
 impl boottime_core::UpdateHost for WindowsHost {

@@ -715,6 +715,15 @@ fn export_history_and_logs_write_valid_files_and_avoid_overwrite() {
         vec![first.path.clone(), exported_log.path.clone()]
     );
 
+    let picked = app
+        .host()
+        .pick_history_import_file(None, "Import", "JSON")
+        .unwrap();
+    assert!(picked.is_none());
+
+    let bounded = app.read_history_import_file_bounded(std::path::Path::new(&first.path));
+    assert!(bounded.is_ok());
+
     let _ = std::fs::remove_dir_all(&dir);
 }
 

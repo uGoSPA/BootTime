@@ -97,6 +97,7 @@ pub struct BootOverviewData {
     pub stats: HistoryStats,
     pub latest_boot: Option<BootRecord>,
     pub db_path: String,
+    pub log_path: String,
 }
 
 impl BootOverviewData {

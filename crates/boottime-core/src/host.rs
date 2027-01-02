@@ -61,6 +61,15 @@ pub trait AppIntegrationHost {
     fn is_process_elevated(&self) -> bool;
     fn relaunch_as_admin(&self, exe_path: &str, args: &[String]) -> Result<(), CoreError>;
     fn reveal_file_in_explorer(&self, path: &std::path::Path) -> Result<(), CoreError>;
+    fn pick_history_import_file(
+        &self,
+        owner_hwnd: Option<isize>,
+        title: &str,
+        filter_label: &str,
+    ) -> Result<Option<std::path::PathBuf>, CoreError> {
+        let _ = (owner_hwnd, title, filter_label);
+        Ok(None)
+    }
 }
 
 /// Host seam for fetching GitHub Releases metadata, applying verified updates, and opening
@@ -107,6 +116,7 @@ struct InMemoryState {
     relaunch_admin_error: Option<String>,
     relaunch_admin_calls: Vec<(String, Vec<String>)>,
     revealed_files: Vec<String>,
+    picked_import_file: Option<std::path::PathBuf>,
     wpn_prime_count: usize,
 }
 
@@ -156,6 +166,7 @@ impl InMemoryHost {
                 relaunch_admin_error: None,
                 relaunch_admin_calls: Vec::new(),
                 revealed_files: Vec::new(),
+                picked_import_file: None,
                 wpn_prime_count: 0,
             }),
         }
@@ -260,6 +271,11 @@ impl InMemoryHost {
             .expect("lock poisoned")
             .revealed_files
             .clone()
+    }
+
+    pub fn with_picked_import_file(self, path: Option<std::path::PathBuf>) -> Self {
+        self.state.lock().expect("lock poisoned").picked_import_file = path;
+        self
     }
 
     pub fn was_unregistered(&self) -> bool {
@@ -610,6 +626,20 @@ impl AppIntegrationHost for InMemoryHost {
             .revealed_files
             .push(path.to_string_lossy().into_owned());
         Ok(())
+    }
+
+    fn pick_history_import_file(
+        &self,
+        _owner_hwnd: Option<isize>,
+        _title: &str,
+        _filter_label: &str,
+    ) -> Result<Option<std::path::PathBuf>, CoreError> {
+        Ok(self
+            .state
+            .lock()
+            .expect("lock poisoned")
+            .picked_import_file
+            .clone())
     }
 }
 

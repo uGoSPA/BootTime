@@ -6,7 +6,7 @@ use boottime_core::{
     AclStatus, BootRecord, ChangeBaseline, CurrentBootInfo, PhaseWaterfallEntry, SlowdownItem,
     SlowdownRankingEntry, StartupAttribution, StartupInventory, ToggleOutcome,
 };
-use boottime_storage::HistoryStats;
+use boottime_storage::{HistoryStats, ImportPlan};
 use serde::{Deserialize, Serialize};
 
 /// Summary payload returned by the `get_boot_overview` IPC command.
@@ -19,6 +19,7 @@ pub struct BootOverviewDto {
     pub stats: HistoryStats,
     pub latest_boot: Option<BootRecord>,
     pub db_path: String,
+    pub log_path: String,
 }
 
 impl From<BootOverviewData> for BootOverviewDto {
@@ -32,6 +33,7 @@ impl From<BootOverviewData> for BootOverviewDto {
             stats: data.stats,
             latest_boot: data.latest_boot,
             db_path: data.db_path,
+            log_path: data.log_path,
         }
     }
 }
@@ -176,6 +178,14 @@ impl From<ExportLogResult> for ExportLogResultDto {
     }
 }
 
+/// Result returned by `pick_and_plan_history_import` after selecting a JSON file natively.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PickedHistoryImportDto {
+    pub token: String,
+    pub file_name: String,
+    pub plan: ImportPlan,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -200,6 +210,7 @@ mod tests {
             },
             latest_boot: None,
             db_path: "history.db".to_string(),
+            log_path: "logs/boottime.log".to_string(),
         };
 
         let dto = BootOverviewDto::from(data);
@@ -208,6 +219,7 @@ mod tests {
         assert!(dto.pending_current_boot);
         assert_eq!(dto.firmware_ms, Some(3_400));
         assert_eq!(dto.db_path, "history.db");
+        assert_eq!(dto.log_path, "logs/boottime.log");
     }
 
     #[test]

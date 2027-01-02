@@ -22,6 +22,7 @@ export const MCP_READ_ONLY_TOOLS: string[] = [
 ];
 
 export const DEMO_DB_PATH = 'C:\\Users\\demo\\AppData\\Local\\BootTime\\boottime.db';
+export const DEMO_LOG_PATH = 'C:\\Users\\demo\\AppData\\Local\\BootTime\\logs\\boottime.log';
 
 export const DEMO_CURRENT_BOOT: CurrentBootInfo = {
   last_boot_utc: '2026-12-29T18:10:00.000Z',

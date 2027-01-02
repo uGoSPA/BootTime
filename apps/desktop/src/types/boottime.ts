@@ -267,6 +267,7 @@ export interface BootOverviewDto {
   stats: HistoryStats;
   latest_boot: BootRecord | null;
   db_path: string;
+  log_path: string;
 }
 
 export interface BootDetailDto {
@@ -508,6 +509,12 @@ export interface ImportReportDto {
   snapshots_skipped: number;
 }
 
+export interface PickedHistoryImportDto {
+  token: string;
+  file_name: string;
+  plan: ImportPlanDto;
+}
+
 export interface ClientActionOutcome {
   simulated: boolean;
 }
@@ -542,6 +549,12 @@ export interface BootTimeClient {
   revealExportedFile(path: string): Promise<ClientActionOutcome>;
   planHistoryImport(rawJson: string): Promise<ImportPlanDto>;
   applyHistoryImport(rawJson: string, policy: ConflictPolicy): Promise<ImportReportDto>;
+  pickAndPlanHistoryImport?(
+    title: string,
+    filterLabel: string,
+  ): Promise<PickedHistoryImportDto | null>;
+  applyStagedHistoryImport?(token: string, policy: ConflictPolicy): Promise<ImportReportDto>;
+  clearStagedHistoryImport?(token: string): Promise<void>;
   getBackgroundSettings(): Promise<BackgroundSettings>;
   setStartupTaskEnabled(enabled: boolean): Promise<BackgroundSettings>;
   setPostBootNotifyEnabled(enabled: boolean): Promise<BackgroundSettings>;

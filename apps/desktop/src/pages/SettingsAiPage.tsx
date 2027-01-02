@@ -90,11 +90,13 @@ export interface SettingsStorageSection {
   exportingHistory?: boolean;
   exportingLogs?: boolean;
   importingHistory?: boolean;
-  lastExport?: Pick<ExportHistoryResultDto, 'path' | 'file_name' | 'bytes'> | null;
+  lastHistoryExport?: Pick<ExportHistoryResultDto, 'path' | 'file_name' | 'bytes'> | null;
+  lastLogExport?: Pick<ExportHistoryResultDto, 'path' | 'file_name' | 'bytes'> | null;
   lastImport?: LastImportRecord | null;
   onRevealExportedFile?: (path: string) => void;
   onExportJson: () => void;
   onExportLogs?: () => void;
+  onPickHistoryImport?: () => void;
   onImportHistoryFile?: (fileName: string, rawJson: string, byteSize?: number) => void;
 }
 
@@ -181,11 +183,13 @@ export function SettingsAiPage({
     exportingHistory = false,
     exportingLogs = false,
     importingHistory = false,
-    lastExport = null,
+    lastHistoryExport = null,
+    lastLogExport = null,
     lastImport = null,
     onRevealExportedFile,
     onExportJson,
     onExportLogs,
+    onPickHistoryImport,
     onImportHistoryFile,
   } = storage;
   const [copiedField, setCopiedField] = useState<'prompt' | 'json' | null>(null);
@@ -811,34 +815,42 @@ export function SettingsAiPage({
         </section>
       )}
 
-      {/* History Database Card */}
-      <section className="win-card p-5">
+      {/* History Database Card (separated from Diagnostic Logs, #20) */}
+      <section className="win-card p-5" data-settings-card="history-db">
         <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="flex items-start gap-2.5">
+          <div className="flex min-w-0 flex-1 items-start gap-2.5">
             <Database className="mt-0.5 h-4 w-4 shrink-0 text-[var(--win-accent)]" />
-            <div>
+            <div className="min-w-0">
               <h2 className="text-[15px] font-semibold text-[var(--win-ink)]">
                 {t(lang, 'dbCardTitle')}
               </h2>
               <p className="mt-0.5 text-[12px] text-[var(--win-ink-2)]">{t(lang, 'dbCardDesc')}</p>
             </div>
           </div>
-          <div className="flex flex-wrap gap-2">
-            {onImportHistoryFile && (
+          <div className="flex shrink-0 flex-wrap gap-2">
+            {(onPickHistoryImport || onImportHistoryFile) && (
               <>
-                <input
-                  ref={importFileInputRef}
-                  type="file"
-                  accept=".json,application/json"
-                  onChange={(e) => void handleImportInputChange(e)}
-                  className="hidden"
-                  aria-label={t(lang, 'dbImportBtn')}
-                />
+                {!onPickHistoryImport && (
+                  <input
+                    ref={importFileInputRef}
+                    type="file"
+                    accept=".json,application/json"
+                    onChange={(e) => void handleImportInputChange(e)}
+                    className="hidden"
+                    aria-label={t(lang, 'dbImportBtn')}
+                  />
+                )}
                 <button
                   type="button"
-                  onClick={() => importFileInputRef.current?.click()}
+                  onClick={() => {
+                    if (onPickHistoryImport) {
+                      onPickHistoryImport();
+                    } else {
+                      importFileInputRef.current?.click();
+                    }
+                  }}
                   disabled={importingHistory}
-                  className="win-control inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium disabled:cursor-not-allowed disabled:opacity-55"
+                  className="win-control inline-flex items-center gap-1.5 whitespace-nowrap px-3 py-1.5 text-[12px] font-medium disabled:cursor-not-allowed disabled:opacity-55"
                 >
                   {importingHistory ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--win-accent)]" />
@@ -849,26 +861,11 @@ export function SettingsAiPage({
                 </button>
               </>
             )}
-            {onExportLogs && (
-              <button
-                type="button"
-                onClick={onExportLogs}
-                disabled={exportingLogs}
-                className="win-control inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium disabled:cursor-not-allowed disabled:opacity-55"
-              >
-                {exportingLogs ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--win-accent)]" />
-                ) : (
-                  <FileText className="h-3.5 w-3.5" />
-                )}
-                {exportingLogs ? t(lang, 'dbExportingLogs') : t(lang, 'dbExportLogsBtn')}
-              </button>
-            )}
             <button
               type="button"
               onClick={onExportJson}
               disabled={exportingHistory}
-              className="win-control inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium disabled:cursor-not-allowed disabled:opacity-55"
+              className="win-control inline-flex items-center gap-1.5 whitespace-nowrap px-3 py-1.5 text-[12px] font-medium disabled:cursor-not-allowed disabled:opacity-55"
             >
               {exportingHistory ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--win-accent)]" />
@@ -900,50 +897,21 @@ export function SettingsAiPage({
           />
         </div>
 
-        <div className="win-card-subtle mt-3 px-3 py-2 text-[12px]">
-          <span className="text-[var(--win-ink-2)]">{t(lang, 'dbPathLabel')}: </span>
-          <code className="select-text break-all font-mono text-[11px] text-[var(--win-ink)]">
-            {overview.db_path}
-          </code>
-        </div>
+        <PathInfoRow
+          label={t(lang, 'dbPathLabel')}
+          path={overview.db_path}
+          lang={lang}
+          onReveal={onRevealExportedFile}
+          onCopy={(p) => void onCopyText(p)}
+        />
 
-        {lastExport && (
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5 rounded-md border border-[var(--win-success-stroke)] bg-[var(--win-success-bg)] px-3.5 py-2.5 text-[12px]">
-            <div className="flex min-w-0 flex-1 items-start gap-2">
-              <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--win-success)]" />
-              <div className="min-w-0 flex-1">
-                <span className="font-semibold text-[var(--win-ink)]">
-                  {t(lang, 'dbLastExportLabel')}:{' '}
-                </span>
-                <code className="select-text break-all font-mono text-[11px] text-[var(--win-ink)]">
-                  {lastExport.path}
-                </code>
-                <span className="ml-2 font-mono text-[10.5px] tabular-nums text-[var(--win-ink-2)]">
-                  ({formatBytes(lastExport.bytes)})
-                </span>
-              </div>
-            </div>
-            <div className="flex shrink-0 flex-wrap gap-1.5">
-              {onRevealExportedFile && (
-                <button
-                  type="button"
-                  onClick={() => onRevealExportedFile(lastExport.path)}
-                  className="win-control inline-flex items-center gap-1 px-2.5 py-1 text-[11.5px] font-medium"
-                >
-                  <FolderOpen className="h-3 w-3" />
-                  <span>{t(lang, 'dbOpenFolderBtn')}</span>
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => void onCopyText(lastExport.path)}
-                className="win-control inline-flex items-center gap-1 px-2.5 py-1 text-[11.5px] font-medium"
-              >
-                <Copy className="h-3 w-3" />
-                <span>{t(lang, 'dbCopyPathBtn')}</span>
-              </button>
-            </div>
-          </div>
+        {lastHistoryExport && (
+          <ExportResultBanner
+            record={lastHistoryExport}
+            lang={lang}
+            onReveal={onRevealExportedFile}
+            onCopy={(p) => void onCopyText(p)}
+          />
         )}
 
         {lastImport && (
@@ -988,6 +956,55 @@ export function SettingsAiPage({
           </div>
         </div>
       </section>
+
+      {/* Diagnostic Logs Card (separated from History Database, #20) */}
+      {onExportLogs && (
+        <section className="win-card p-5" data-settings-card="diagnostic-logs">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="flex min-w-0 flex-1 items-start gap-2.5">
+              <FileText className="mt-0.5 h-4 w-4 shrink-0 text-[var(--win-accent)]" />
+              <div className="min-w-0">
+                <h2 className="text-[15px] font-semibold text-[var(--win-ink)]">
+                  {t(lang, 'logsCardTitle')}
+                </h2>
+                <p className="mt-0.5 text-[12px] text-[var(--win-ink-2)]">
+                  {t(lang, 'logsCardDesc')}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onExportLogs}
+              disabled={exportingLogs}
+              className="win-control inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap px-3 py-1.5 text-[12px] font-medium disabled:cursor-not-allowed disabled:opacity-55"
+            >
+              {exportingLogs ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--win-accent)]" />
+              ) : (
+                <FileText className="h-3.5 w-3.5" />
+              )}
+              {exportingLogs ? t(lang, 'dbExportingLogs') : t(lang, 'dbExportLogsBtn')}
+            </button>
+          </div>
+
+          <PathInfoRow
+            label={t(lang, 'logsPathLabel')}
+            path={overview.log_path}
+            lang={lang}
+            onReveal={onRevealExportedFile}
+            onCopy={(p) => void onCopyText(p)}
+          />
+
+          {lastLogExport && (
+            <ExportResultBanner
+              record={lastLogExport}
+              lang={lang}
+              onReveal={onRevealExportedFile}
+              onCopy={(p) => void onCopyText(p)}
+            />
+          )}
+        </section>
+      )}
 
       {/* Argus-style AI Access (MCP) Settings Card (neutral Fluent surface, no purple gradient) */}
       <section className="win-card p-5">
@@ -1156,6 +1173,102 @@ export function SettingsAiPage({
           </div>
         )}
       </section>
+    </div>
+  );
+}
+
+function PathInfoRow({
+  label,
+  path,
+  lang,
+  onReveal,
+  onCopy,
+}: {
+  label: string;
+  path: string;
+  lang: Lang;
+  onReveal?: (path: string) => void;
+  onCopy: (path: string) => void;
+}) {
+  return (
+    <div className="win-card-subtle mt-3 flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-[12px]">
+      <div className="min-w-0 flex-1">
+        <span className="text-[var(--win-ink-2)]">{label}: </span>
+        <code className="select-text break-all font-mono text-[11px] text-[var(--win-ink)]">
+          {path}
+        </code>
+      </div>
+      <div className="flex shrink-0 flex-wrap gap-1.5">
+        {onReveal && (
+          <button
+            type="button"
+            onClick={() => onReveal(path)}
+            className="win-control inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium"
+          >
+            <FolderOpen className="h-3 w-3" />
+            <span>{t(lang, 'dbOpenFolderBtn')}</span>
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => onCopy(path)}
+          className="win-control inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium"
+        >
+          <Copy className="h-3 w-3" />
+          <span>{t(lang, 'dbCopyPathBtn')}</span>
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function ExportResultBanner({
+  record,
+  lang,
+  onReveal,
+  onCopy,
+}: {
+  record: Pick<ExportHistoryResultDto, 'path' | 'file_name' | 'bytes'>;
+  lang: Lang;
+  onReveal?: (path: string) => void;
+  onCopy: (path: string) => void;
+}) {
+  return (
+    <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5 rounded-md border border-[var(--win-success-stroke)] bg-[var(--win-success-bg)] px-3.5 py-2.5 text-[12px]">
+      <div className="flex min-w-0 flex-1 items-start gap-2">
+        <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--win-success)]" />
+        <div className="min-w-0 flex-1">
+          <span className="font-semibold text-[var(--win-ink)]">
+            {t(lang, 'dbLastExportLabel')}:{' '}
+          </span>
+          <code className="select-text break-all font-mono text-[11px] text-[var(--win-ink)]">
+            {record.path}
+          </code>
+          <span className="ml-2 font-mono text-[10.5px] tabular-nums text-[var(--win-ink-2)]">
+            ({formatBytes(record.bytes)})
+          </span>
+        </div>
+      </div>
+      <div className="flex shrink-0 flex-wrap gap-1.5">
+        {onReveal && (
+          <button
+            type="button"
+            onClick={() => onReveal(record.path)}
+            className="win-control inline-flex items-center gap-1 px-2.5 py-1 text-[11.5px] font-medium"
+          >
+            <FolderOpen className="h-3 w-3" />
+            <span>{t(lang, 'dbOpenFolderBtn')}</span>
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => onCopy(record.path)}
+          className="win-control inline-flex items-center gap-1 px-2.5 py-1 text-[11.5px] font-medium"
+        >
+          <Copy className="h-3 w-3" />
+          <span>{t(lang, 'dbCopyPathBtn')}</span>
+        </button>
+      </div>
     </div>
   );
 }

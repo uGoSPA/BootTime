@@ -13,11 +13,19 @@ import type { PushToastFn } from './useAppShell';
 
 export type LastExportRecord = Pick<ExportHistoryResultDto, 'path' | 'file_name' | 'bytes'>;
 
-export interface PendingHistoryImport {
-  fileName: string;
-  rawJson: string;
-  plan: ImportPlanDto;
-}
+export type PendingHistoryImport =
+  | {
+      source: 'staged';
+      token: string;
+      fileName: string;
+      plan: ImportPlanDto;
+    }
+  | {
+      source: 'raw';
+      fileName: string;
+      rawJson: string;
+      plan: ImportPlanDto;
+    };
 
 export interface LastImportRecord {
   fileName: string;
@@ -57,7 +65,8 @@ export function useBackgroundAndExport({
   const exportInFlightRef = useRef(false);
   const [exportingLogs, setExportingLogs] = useState(false);
   const exportLogsInFlightRef = useRef(false);
-  const [lastExport, setLastExport] = useState<LastExportRecord | null>(null);
+  const [lastHistoryExport, setLastHistoryExport] = useState<LastExportRecord | null>(null);
+  const [lastLogExport, setLastLogExport] = useState<LastExportRecord | null>(null);
 
   const [importingHistory, setImportingHistory] = useState(false);
   const importInFlightRef = useRef(false);
@@ -265,7 +274,7 @@ export function useBackgroundAndExport({
     setExportingHistory(true);
     try {
       const res = await client.exportHistoryToFile();
-      setLastExport(res);
+      setLastHistoryExport({ path: res.path, file_name: res.file_name, bytes: res.bytes });
       pushToast('success', t(lang, 'dbExportSuccessPath', { path: res.path }));
     } catch (err) {
       pushToast('error', err instanceof Error ? err.message : String(err));
@@ -281,7 +290,7 @@ export function useBackgroundAndExport({
     setExportingLogs(true);
     try {
       const res = await client.exportLogsToFile();
-      setLastExport({ path: res.path, file_name: res.file_name, bytes: res.bytes });
+      setLastLogExport({ path: res.path, file_name: res.file_name, bytes: res.bytes });
       pushToast('success', t(lang, 'dbExportSuccessPath', { path: res.path }));
     } catch (err) {
       pushToast('error', err instanceof Error ? err.message : String(err));
@@ -348,6 +357,54 @@ export function useBackgroundAndExport({
     [lang, onHistoryImported, pushToast],
   );
 
+  const hasNativeHistoryPicker = Boolean(client.pickAndPlanHistoryImport);
+
+  const handlePickHistoryImport = useCallback(async () => {
+    if (
+      !client.pickAndPlanHistoryImport ||
+      !client.applyStagedHistoryImport ||
+      importInFlightRef.current
+    ) {
+      return;
+    }
+    importInFlightRef.current = true;
+    setImportingHistory(true);
+    try {
+      const picked = await client.pickAndPlanHistoryImport(
+        t(lang, 'dbImportDialogTitle'),
+        t(lang, 'dbImportFilterLabel'),
+      );
+      if (!picked) {
+        return;
+      }
+      const { token, file_name: fileName, plan } = picked;
+      const totalConflicts =
+        plan.conflicting_boot_ids.length +
+        plan.conflicting_baseline_ids.length +
+        plan.conflicting_snapshots.length;
+      const totalNew = plan.new_boots + plan.new_baselines + plan.new_snapshots;
+
+      if (totalConflicts > 0) {
+        setPendingImport({ source: 'staged', token, fileName, plan });
+        return;
+      }
+      if (totalNew === 0) {
+        void client.clearStagedHistoryImport?.(token).catch(() => {});
+        pushToast('info', t(lang, 'dbImportUpToDateToast', { file: fileName }));
+        return;
+      }
+
+      const report = await client.applyStagedHistoryImport(token, 'keep_local');
+      await finishImportReport(fileName, report, false);
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err);
+      pushToast('error', t(lang, 'dbImportInvalidError', { reason }));
+    } finally {
+      importInFlightRef.current = false;
+      setImportingHistory(false);
+    }
+  }, [client, finishImportReport, lang, pushToast]);
+
   const handleImportHistoryFile = useCallback(
     async (fileName: string, rawJson: string, byteSize?: number) => {
       if (importInFlightRef.current) return;
@@ -366,7 +423,7 @@ export function useBackgroundAndExport({
         const totalNew = plan.new_boots + plan.new_baselines + plan.new_snapshots;
 
         if (totalConflicts > 0) {
-          setPendingImport({ fileName, rawJson, plan });
+          setPendingImport({ source: 'raw', fileName, rawJson, plan });
           return;
         }
         if (totalNew === 0) {
@@ -390,11 +447,19 @@ export function useBackgroundAndExport({
   const handleConfirmHistoryImport = useCallback(
     async (policy: ConflictPolicy) => {
       if (!pendingImport || importInFlightRef.current) return;
-      const { fileName, rawJson } = pendingImport;
       importInFlightRef.current = true;
       setImportingHistory(true);
       try {
-        const report = await client.applyHistoryImport(rawJson, policy);
+        const report =
+          pendingImport.source === 'staged' && client.applyStagedHistoryImport
+            ? await client.applyStagedHistoryImport(pendingImport.token, policy)
+            : pendingImport.source === 'raw'
+              ? await client.applyHistoryImport(pendingImport.rawJson, policy)
+              : null;
+        if (!report) {
+          throw new Error('History import handler is unavailable.');
+        }
+        const { fileName } = pendingImport;
         setPendingImport(null);
         await finishImportReport(fileName, report, true);
       } catch (err) {
@@ -410,8 +475,11 @@ export function useBackgroundAndExport({
 
   const handleCancelHistoryImport = useCallback(() => {
     if (importInFlightRef.current) return;
+    if (pendingImport?.source === 'staged' && client.clearStagedHistoryImport) {
+      void client.clearStagedHistoryImport(pendingImport.token).catch(() => {});
+    }
     setPendingImport(null);
-  }, []);
+  }, [client, pendingImport]);
 
   return {
     backgroundSettings,
@@ -427,13 +495,16 @@ export function useBackgroundAndExport({
     handleOpenWindowsSettings,
     exportingHistory,
     exportingLogs,
-    lastExport,
+    lastHistoryExport,
+    lastLogExport,
     handleExportJson,
     handleExportLogs,
     handleRevealExportedFile,
     importingHistory,
     pendingImport,
     lastImport,
+    hasNativeHistoryPicker,
+    handlePickHistoryImport,
     handleImportHistoryFile,
     handleConfirmHistoryImport,
     handleCancelHistoryImport,

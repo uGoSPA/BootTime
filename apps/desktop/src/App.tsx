@@ -255,11 +255,15 @@ export function App() {
                   exportingHistory: bgExport.exportingHistory,
                   exportingLogs: bgExport.exportingLogs,
                   importingHistory: bgExport.importingHistory,
-                  lastExport: bgExport.lastExport,
+                  lastHistoryExport: bgExport.lastHistoryExport,
+                  lastLogExport: bgExport.lastLogExport,
                   lastImport: bgExport.lastImport,
                   onRevealExportedFile: (p) => void bgExport.handleRevealExportedFile(p),
                   onExportJson: () => void bgExport.handleExportJson(),
                   onExportLogs: () => void bgExport.handleExportLogs(),
+                  onPickHistoryImport: bgExport.hasNativeHistoryPicker
+                    ? () => void bgExport.handlePickHistoryImport()
+                    : undefined,
                   onImportHistoryFile: (fileName, rawJson, byteSize) =>
                     void bgExport.handleImportHistoryFile(fileName, rawJson, byteSize),
                 }}

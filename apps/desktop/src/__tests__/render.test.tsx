@@ -875,20 +875,32 @@ describe('SSR rendering of all 4 core pages', () => {
           storage: {
             exportingHistory: false,
             exportingLogs: false,
-            lastExport: {
+            lastHistoryExport: {
               path: 'C:\\Users\\Alice\\Downloads\\boottime-history-20261230-123000.json',
               file_name: 'boottime-history-20261230-123000.json',
               bytes: 4096,
             },
+            lastLogExport: {
+              path: 'C:\\Users\\Alice\\Downloads\\boottime-logs-20261230-123000.log',
+              file_name: 'boottime-logs-20261230-123000.log',
+              bytes: 2048,
+            },
             onRevealExportedFile: noop,
             onExportLogs: noop,
+            onPickHistoryImport: noop,
           },
         })}
       />,
     );
+    expect(exportedHtml).toContain('data-settings-card="history-db"');
+    expect(exportedHtml).toContain('data-settings-card="diagnostic-logs"');
+    expect(exportedHtml).toContain('Diagnostic Logs');
+    expect(exportedHtml).toContain(overview.log_path);
     expect(exportedHtml).toContain('Export Logs');
     expect(exportedHtml).toContain('Exported to');
     expect(exportedHtml).toContain('boottime-history-20261230-123000.json');
+    expect(exportedHtml).toContain('boottime-logs-20261230-123000.log');
+    expect(exportedHtml).not.toContain('type="file"');
     expect(exportedHtml).toContain('Show in Folder');
     expect(exportedHtml).toContain('Copy Path');
   });

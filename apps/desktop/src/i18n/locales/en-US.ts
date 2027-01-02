@@ -355,6 +355,8 @@ export const enUS = {
   dbImportLastSummary: '+{inserted} new · ~{overwritten} overwritten · {skipped} skipped',
   dbImportPolicyKeep: 'Kept local',
   dbImportPolicyOverwrite: 'Overwrote local',
+  dbImportDialogTitle: 'Import BootTime History JSON',
+  dbImportFilterLabel: 'JSON Files (*.json)',
   importModalTitle: 'Resolve History Import Conflicts',
   importModalSubtitle:
     'Some records in "{file}" differ from your local history database. Choose how to handle conflicting entries before importing.',
@@ -378,6 +380,10 @@ export const enUS = {
   importModalCancelBtn: 'Cancel',
   dbExportLogsBtn: 'Export Logs',
   dbExportingLogs: 'Exporting Logs…',
+  logsCardTitle: 'Diagnostic Logs',
+  logsCardDesc:
+    'Lightweight local log (1 MiB rotating) recording launches, updates, ACL changes, and errors. Never uploaded automatically.',
+  logsPathLabel: 'Log Path',
   dbExportSuccess: 'History exported to boottime-history.json.',
   dbExportSuccessPath: 'Exported to {path}',
   dbLastExportLabel: 'Exported to',

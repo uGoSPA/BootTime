@@ -4,6 +4,7 @@ mod dto;
 mod error;
 
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use boottime_app::{
@@ -22,7 +23,7 @@ use tauri::State;
 
 use crate::dto::{
     BootDetailDto, BootOverviewDto, DashboardSnapshotDto, ExportHistoryResultDto,
-    ExportLogResultDto, LoadProgressDto, McpConfigDto, ToggleResultDto,
+    ExportLogResultDto, LoadProgressDto, McpConfigDto, PickedHistoryImportDto, ToggleResultDto,
 };
 use crate::error::CommandError;
 
@@ -49,9 +50,16 @@ fn build_gui_paths(db_path: String) -> AppPaths {
     }
 }
 
+struct StagedHistoryImport {
+    token: String,
+    raw_json: String,
+}
+
 struct AppState {
     app: BootTimeApp<WindowsHost>,
     launch_target: Mutex<Option<LaunchTarget>>,
+    staged_import: Mutex<Option<StagedHistoryImport>>,
+    staged_import_seq: AtomicU64,
 }
 
 impl AppState {
@@ -62,7 +70,53 @@ impl AppState {
         Ok(Self {
             app: BootTimeApp::new(WindowsHost::new(), store, paths),
             launch_target: Mutex::new(launch_target),
+            staged_import: Mutex::new(None),
+            staged_import_seq: AtomicU64::new(1),
         })
+    }
+
+    fn stage_import(&self, raw_json: String) -> Result<String, CommandError> {
+        let seq = self.staged_import_seq.fetch_add(1, Ordering::Relaxed);
+        let token = format!("import-{seq}");
+        let mut guard = self
+            .staged_import
+            .lock()
+            .map_err(|_| CommandError::Internal("staged import lock poisoned".to_string()))?;
+        *guard = Some(StagedHistoryImport {
+            token: token.clone(),
+            raw_json,
+        });
+        Ok(token)
+    }
+
+    fn take_staged_import(&self, token: &str) -> Result<String, CommandError> {
+        let mut guard = self
+            .staged_import
+            .lock()
+            .map_err(|_| CommandError::Internal("staged import lock poisoned".to_string()))?;
+        match guard.take() {
+            Some(staged) if staged.token == token => Ok(staged.raw_json),
+            Some(other) => {
+                *guard = Some(other);
+                Err(CommandError::Internal(
+                    "staged import token mismatch or expired".to_string(),
+                ))
+            }
+            None => Err(CommandError::Internal(
+                "no staged history import found".to_string(),
+            )),
+        }
+    }
+
+    fn clear_staged_import(&self, token: &str) -> Result<(), CommandError> {
+        let mut guard = self
+            .staged_import
+            .lock()
+            .map_err(|_| CommandError::Internal("staged import lock poisoned".to_string()))?;
+        if guard.as_ref().is_some_and(|s| s.token == token) {
+            *guard = None;
+        }
+        Ok(())
     }
 }
 
@@ -285,6 +339,26 @@ async fn plan_history_import(
     .await
 }
 
+fn log_import_report(report: &ImportReport) {
+    append_log(
+        "info",
+        "import.history",
+        &format!(
+            "policy={:?} boots=+{}/~{}/={} baselines=+{}/~{}/={} snapshots=+{}/~{}/={}",
+            report.policy,
+            report.boots_inserted,
+            report.boots_overwritten,
+            report.boots_skipped,
+            report.baselines_inserted,
+            report.baselines_overwritten,
+            report.baselines_skipped,
+            report.snapshots_inserted,
+            report.snapshots_overwritten,
+            report.snapshots_skipped,
+        ),
+    );
+}
+
 #[tauri::command]
 async fn apply_history_import(
     state: State<'_, Arc<AppState>>,
@@ -294,23 +368,7 @@ async fn apply_history_import(
     run_blocking(&state, move |s| {
         match s.app.apply_history_import_json(&raw_json, policy) {
             Ok(report) => {
-                append_log(
-                    "info",
-                    "import.history",
-                    &format!(
-                        "policy={:?} boots=+{}/~{}/={} baselines=+{}/~{}/={} snapshots=+{}/~{}/={}",
-                        report.policy,
-                        report.boots_inserted,
-                        report.boots_overwritten,
-                        report.boots_skipped,
-                        report.baselines_inserted,
-                        report.baselines_overwritten,
-                        report.baselines_skipped,
-                        report.snapshots_inserted,
-                        report.snapshots_overwritten,
-                        report.snapshots_skipped,
-                    ),
-                );
+                log_import_report(&report);
                 Ok(report)
             }
             Err(err) => {
@@ -320,6 +378,76 @@ async fn apply_history_import(
         }
     })
     .await
+}
+
+#[tauri::command]
+async fn pick_and_plan_history_import(
+    window: tauri::WebviewWindow,
+    state: State<'_, Arc<AppState>>,
+    title: String,
+    filter_label: String,
+) -> Result<Option<PickedHistoryImportDto>, CommandError> {
+    #[cfg(windows)]
+    let owner_hwnd = window.hwnd().ok().map(|h| h.0 as isize);
+    #[cfg(not(windows))]
+    let owner_hwnd: Option<isize> = {
+        let _ = window;
+        None
+    };
+
+    run_blocking(&state, move |s| {
+        let Some(path) = s
+            .app
+            .host()
+            .pick_history_import_file(owner_hwnd, &title, &filter_label)
+            .map_err(boottime_app::AppError::from)?
+        else {
+            return Ok(None);
+        };
+        let file_name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "boottime-history.json".to_string());
+        let raw_json = s.app.read_history_import_file_bounded(&path)?;
+        let plan = s.app.plan_history_import_json(&raw_json)?;
+        let token = s.stage_import(raw_json)?;
+        Ok(Some(PickedHistoryImportDto {
+            token,
+            file_name,
+            plan,
+        }))
+    })
+    .await
+}
+
+#[tauri::command]
+async fn apply_staged_history_import(
+    state: State<'_, Arc<AppState>>,
+    token: String,
+    policy: ConflictPolicy,
+) -> Result<ImportReport, CommandError> {
+    run_blocking(&state, move |s| {
+        let raw_json = s.take_staged_import(&token)?;
+        match s.app.apply_history_import_json(&raw_json, policy) {
+            Ok(report) => {
+                log_import_report(&report);
+                Ok(report)
+            }
+            Err(err) => {
+                append_log("error", "import.history", &format!("import failed: {err}"));
+                Err(err.into())
+            }
+        }
+    })
+    .await
+}
+
+#[tauri::command]
+async fn clear_staged_history_import(
+    state: State<'_, Arc<AppState>>,
+    token: String,
+) -> Result<(), CommandError> {
+    run_blocking(&state, move |s| s.clear_staged_import(&token)).await
 }
 
 #[tauri::command]
@@ -685,6 +813,9 @@ fn main() {
             reveal_exported_file,
             plan_history_import,
             apply_history_import,
+            pick_and_plan_history_import,
+            apply_staged_history_import,
+            clear_staged_history_import,
             get_background_settings,
             set_startup_task_enabled,
             set_post_boot_notify_enabled,

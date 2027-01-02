@@ -357,6 +357,8 @@ export const zhCN: Record<TranslationKeys, string> = {
   dbImportLastSummary: '新增 {inserted} · 覆盖 {overwritten} · 跳过 {skipped}',
   dbImportPolicyKeep: '保留本地',
   dbImportPolicyOverwrite: '覆盖本地',
+  dbImportDialogTitle: '导入 BootTime 历史 JSON',
+  dbImportFilterLabel: 'JSON 文件 (*.json)',
   importModalTitle: '处理历史数据导入冲突',
   importModalSubtitle:
     '「{file}」中有部分记录与本机历史数据库存在差异。请在导入前选择冲突数据的处理方式。',
@@ -380,6 +382,10 @@ export const zhCN: Record<TranslationKeys, string> = {
   importModalCancelBtn: '取消',
   dbExportLogsBtn: '导出日志',
   dbExportingLogs: '正在导出日志…',
+  logsCardTitle: '诊断日志',
+  logsCardDesc:
+    '轻量本地日志（1 MiB 自动轮转），记录启动、更新、ACL 权限变更与错误信息，绝不会自动上传。',
+  logsPathLabel: '日志路径',
   dbExportSuccess: '历史记录已导出为 boottime-history.json。',
   dbExportSuccessPath: '已导出至 {path}',
   dbLastExportLabel: '已导出至',

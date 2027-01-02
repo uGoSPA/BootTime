@@ -6,16 +6,24 @@
 //! even when invoked from MTA Tokio/Tauri worker threads.
 
 use std::ffi::{OsStr, OsString};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use boottime_core::CoreError;
-use windows::core::{HSTRING, PCWSTR};
+use windows::core::{w, HRESULT, HSTRING, PCWSTR};
+use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Com::{
-    CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
-    COINIT_MULTITHREADED,
+    CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_INPROC_SERVER,
+    COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, COINIT_MULTITHREADED,
 };
-use windows::Win32::UI::Shell::ShellExecuteW;
+use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
+use windows::Win32::UI::Shell::{
+    FileOpenDialog, IFileOpenDialog, ShellExecuteW, FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM,
+    FOS_NOCHANGEDIR, SIGDN_FILESYSPATH,
+};
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+/// `HRESULT_FROM_WIN32(ERROR_CANCELLED)` returned by `IFileOpenDialog::Show` when dismissed.
+const HRESULT_ERROR_CANCELLED: HRESULT = HRESULT(0x8007_04C7_u32 as i32);
 
 /// RAII guard balancing `CoInitializeEx` with `CoUninitialize` only when initialization succeeded.
 pub(crate) struct ComGuard {
@@ -123,4 +131,71 @@ pub(crate) fn reveal_in_explorer(path: &Path) -> Result<(), CoreError> {
         .spawn()
         .map_err(|err| CoreError::Host(format!("failed to open File Explorer: {err}")))?;
     Ok(())
+}
+
+/// Opens a native Win32 `IFileOpenDialog` for selecting a History Archive `.json` file on an
+/// isolated STA thread so dialogs work reliably even when the Tauri host runs elevated
+/// (WebView2 silently blocks `<input type="file">` under elevation).
+pub(crate) fn pick_open_json_file(
+    owner_hwnd: Option<isize>,
+    title: &str,
+    filter_label: &str,
+) -> Result<Option<PathBuf>, CoreError> {
+    let title_owned = title.to_string();
+    let filter_owned = filter_label.to_string();
+
+    run_on_sta_thread(move || unsafe {
+        let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)
+            .map_err(|err| CoreError::Host(format!("failed to create IFileOpenDialog: {err}")))?;
+
+        let opts = dialog
+            .GetOptions()
+            .map_err(|err| CoreError::Host(format!("IFileOpenDialog::GetOptions failed: {err}")))?;
+        dialog
+            .SetOptions(opts | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST | FOS_NOCHANGEDIR)
+            .map_err(|err| CoreError::Host(format!("IFileOpenDialog::SetOptions failed: {err}")))?;
+
+        let json_name = HSTRING::from(filter_owned.as_str());
+        let json_spec = w!("*.json");
+        let all_name = w!("All Files (*.*)");
+        let all_spec = w!("*.*");
+        let filters = [
+            COMDLG_FILTERSPEC {
+                pszName: PCWSTR(json_name.as_ptr()),
+                pszSpec: json_spec,
+            },
+            COMDLG_FILTERSPEC {
+                pszName: all_name,
+                pszSpec: all_spec,
+            },
+        ];
+        let _ = dialog.SetFileTypes(&filters);
+        let _ = dialog.SetFileTypeIndex(1);
+        let _ = dialog.SetDefaultExtension(w!("json"));
+        let _ = dialog.SetTitle(&HSTRING::from(title_owned.as_str()));
+
+        let owner = owner_hwnd
+            .filter(|&h| h != 0)
+            .map(|h| HWND(h as *mut core::ffi::c_void));
+        if let Err(err) = dialog.Show(owner) {
+            if err.code() == HRESULT_ERROR_CANCELLED {
+                return Ok(None);
+            }
+            return Err(CoreError::Host(format!(
+                "IFileOpenDialog::Show failed: {err}"
+            )));
+        }
+
+        let item = dialog
+            .GetResult()
+            .map_err(|err| CoreError::Host(format!("IFileOpenDialog::GetResult failed: {err}")))?;
+        let display_name = item
+            .GetDisplayName(SIGDN_FILESYSPATH)
+            .map_err(|err| CoreError::Host(format!("IShellItem::GetDisplayName failed: {err}")))?;
+        let path_str = display_name
+            .to_string()
+            .map_err(|err| CoreError::Host(format!("selected path is not valid UTF-16: {err}")));
+        CoTaskMemFree(Some(display_name.0 as *const core::ffi::c_void));
+        Ok(Some(PathBuf::from(path_str?)))
+    })?
 }

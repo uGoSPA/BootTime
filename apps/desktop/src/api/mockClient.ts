@@ -47,6 +47,7 @@ import {
   DEMO_BOOTS,
   DEMO_CURRENT_BOOT,
   DEMO_DB_PATH,
+  DEMO_LOG_PATH,
   DEMO_INITIAL_ACL,
   DEMO_INITIAL_BASELINES,
   DEMO_INITIAL_STARTUP_ITEMS,
@@ -478,6 +479,7 @@ export function createMockClient(options?: MockClientOptions): BootTimeClient {
       },
       latest_boot: latestBoot ? { ...latestBoot, phases: { ...latestBoot.phases } } : null,
       db_path: DEMO_DB_PATH,
+      log_path: DEMO_LOG_PATH,
     };
   };
 

@@ -33,7 +33,7 @@ pub use boottime_storage::{
     LATEST_ARCHIVE_FORMAT_VERSION,
 };
 pub use error::AppError;
-pub use export::export_logs_to_dir;
+pub use export::{export_logs_to_dir, MAX_HISTORY_IMPORT_BYTES};
 pub use sync::is_current_boot_pending;
 pub use types::{
     AppPaths, BootDetailData, BootOverviewData, DashboardSnapshot, ExportHistoryResult,
@@ -151,6 +151,9 @@ impl<H: BootTimeHost> BootTimeApp<H> {
                 stats,
                 latest_boot,
                 db_path: self.paths.db_path.clone(),
+                log_path: boottime_storage::default_log_path()
+                    .to_string_lossy()
+                    .into_owned(),
             },
             boots,
             ranking,
@@ -278,6 +281,9 @@ impl<H: BootTimeHost> BootTimeApp<H> {
                     stats,
                     latest_boot,
                     db_path: self.paths.db_path.clone(),
+                    log_path: boottime_storage::default_log_path()
+                        .to_string_lossy()
+                        .into_owned(),
                 },
                 boots: stored_boots,
                 ranking,
@@ -324,6 +330,9 @@ impl<H: BootTimeHost> BootTimeApp<H> {
             stats,
             latest_boot,
             db_path: self.paths.db_path.clone(),
+            log_path: boottime_storage::default_log_path()
+                .to_string_lossy()
+                .into_owned(),
         })
     }
 

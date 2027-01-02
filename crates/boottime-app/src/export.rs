@@ -9,6 +9,9 @@ use crate::{BootTimeApp, BootTimeHost};
 
 const DEFAULT_EXPORT_SYNC_BOOTS: usize = 100;
 
+/// Maximum permitted file size for imported History Archive JSON files (64 MiB).
+pub const MAX_HISTORY_IMPORT_BYTES: u64 = 64 * 1024 * 1024;
+
 pub(crate) fn resolve_export_dir(db_path: &str) -> PathBuf {
     let home_downloads = if cfg!(windows) {
         std::env::var_os("USERPROFILE").map(|p| PathBuf::from(p).join("Downloads"))
@@ -161,14 +164,32 @@ impl<H: BootTimeHost> BootTimeApp<H> {
         Ok(store.apply_import(&archive, policy)?)
     }
 
-    /// Reads a history JSON archive file from disk and computes a dry-run [`ImportPlan`].
-    pub fn plan_history_import_file(&self, path: &Path) -> Result<ImportPlan, AppError> {
-        let raw_json = std::fs::read_to_string(path).map_err(|err| {
+    /// Reads a history JSON archive file from disk after verifying it fits within
+    /// [`MAX_HISTORY_IMPORT_BYTES`].
+    pub fn read_history_import_file_bounded(&self, path: &Path) -> Result<String, AppError> {
+        let meta = std::fs::metadata(path).map_err(|err| {
+            AppError::Internal(format!(
+                "failed to inspect history archive `{}`: {err}",
+                path.display()
+            ))
+        })?;
+        if meta.len() > MAX_HISTORY_IMPORT_BYTES {
+            return Err(AppError::Usage(format!(
+                "file exceeds the 64 MB import limit ({} bytes)",
+                meta.len()
+            )));
+        }
+        std::fs::read_to_string(path).map_err(|err| {
             AppError::Internal(format!(
                 "failed to read history archive `{}`: {err}",
                 path.display()
             ))
-        })?;
+        })
+    }
+
+    /// Reads a history JSON archive file from disk and computes a dry-run [`ImportPlan`].
+    pub fn plan_history_import_file(&self, path: &Path) -> Result<ImportPlan, AppError> {
+        let raw_json = self.read_history_import_file_bounded(path)?;
         self.plan_history_import_json(&raw_json)
     }
 
@@ -178,12 +199,7 @@ impl<H: BootTimeHost> BootTimeApp<H> {
         path: &Path,
         policy: ConflictPolicy,
     ) -> Result<ImportReport, AppError> {
-        let raw_json = std::fs::read_to_string(path).map_err(|err| {
-            AppError::Internal(format!(
-                "failed to read history archive `{}`: {err}",
-                path.display()
-            ))
-        })?;
+        let raw_json = self.read_history_import_file_bounded(path)?;
         self.apply_history_import_json(&raw_json, policy)
     }
 
@@ -204,15 +220,19 @@ impl<H: BootTimeHost> BootTimeApp<H> {
         )
     }
 
-    /// Highlights an exported `boottime-history*.json` or `boottime-logs*.log` file in File
-    /// Explorer via [`boottime_core::AppIntegrationHost::reveal_file_in_explorer`].
+    /// Highlights an exported archive/log file, or the active local `history.db` / `boottime.log`,
+    /// in File Explorer via [`boottime_core::AppIntegrationHost::reveal_file_in_explorer`].
     pub fn reveal_exported_file(&self, path: &str) -> Result<(), AppError> {
         let p = Path::new(path.trim());
-        let valid_name = p.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
+        let valid_export_name = p.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
             (n.starts_with("boottime-history") && n.ends_with(".json"))
                 || (n.starts_with("boottime-logs") && n.ends_with(".log"))
         });
-        if !valid_name || !p.is_file() {
+        let matches_db_path = !self.paths.db_path.is_empty()
+            && self.paths.db_path != ":memory:"
+            && p == Path::new(&self.paths.db_path);
+        let matches_log_path = p == boottime_storage::default_log_path();
+        if !(valid_export_name || matches_db_path || matches_log_path) || !p.is_file() {
             return Err(AppError::NotFound(format!(
                 "exported file not found: {path}"
             )));
