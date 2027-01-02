@@ -20,6 +20,10 @@ interface BootTrendChartProps {
   lang: Lang;
   onSelectBaseline: (baselineId: string) => void;
   onSelectBoot?: (bootId: string) => void;
+  hideBootTypeLegend?: boolean;
+  emptyMessage?: string;
+  emptyActionLabel?: string;
+  onEmptyAction?: () => void;
 }
 
 const POST_BOOT_SWATCH_STYLE = {
@@ -34,6 +38,10 @@ export function BootTrendChart({
   lang,
   onSelectBaseline,
   onSelectBoot,
+  hideBootTypeLegend = false,
+  emptyMessage,
+  emptyActionLabel,
+  onEmptyAction,
 }: BootTrendChartProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
@@ -58,6 +66,13 @@ export function BootTrendChart({
       ),
     [boots],
   );
+
+  // Clear stale hover tooltip when filters or window change the displayed boots (#24)
+  useEffect(() => {
+    setHoveredIdx(null);
+    setHoveredBaseline(null);
+    setPointerPos(null);
+  }, [ordered]);
 
   const width = 760;
   const height = 270;
@@ -123,8 +138,17 @@ export function BootTrendChart({
 
   if (ordered.length === 0) {
     return (
-      <div className="flex h-56 items-center justify-center rounded-md border border-dashed border-[var(--win-stroke-strong)] text-[13px] text-[var(--win-ink-2)]">
-        {t(lang, 'trendNoData')}
+      <div className="flex h-56 flex-col items-center justify-center gap-3 rounded-md border border-dashed border-[var(--win-stroke-strong)] px-4 text-center text-[13px] text-[var(--win-ink-2)]">
+        <span>{emptyMessage ?? t(lang, 'trendNoData')}</span>
+        {onEmptyAction && emptyActionLabel && (
+          <button
+            type="button"
+            onClick={onEmptyAction}
+            className="win-control px-3 py-1.5 text-[12px] font-medium text-[var(--win-ink)]"
+          >
+            {emptyActionLabel}
+          </button>
+        )}
       </div>
     );
   }
@@ -238,19 +262,23 @@ export function BootTrendChart({
           </span>
           {t(lang, 'trendPostBoot')}
         </span>
-        <span className="inline-flex items-center gap-1.5">
-          <span className="h-2 w-2 rounded-full bg-[var(--win-accent)]" />
-          {t(lang, 'bootCold')}
-        </span>
-        <span className="inline-flex items-center gap-1.5">
-          <span className="h-2 w-2 rounded-full bg-[var(--win-chart-post)]" />
-          {t(lang, 'bootFastStartup')}
-        </span>
-        {ordered.some((b) => b.boot_type === 'hibernate') && (
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-2 w-2 rounded-full bg-[var(--win-warning)]" />
-            {t(lang, 'bootHibernate')}
-          </span>
+        {!hideBootTypeLegend && (
+          <>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2 w-2 rounded-full bg-[var(--win-accent)]" />
+              {t(lang, 'bootCold')}
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2 w-2 rounded-full bg-[var(--win-chart-post)]" />
+              {t(lang, 'bootFastStartup')}
+            </span>
+            {ordered.some((b) => b.boot_type === 'hibernate') && (
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2 w-2 rounded-full bg-[var(--win-warning)]" />
+                {t(lang, 'bootHibernate')}
+              </span>
+            )}
+          </>
         )}
         <span
           className="inline-flex cursor-help items-center gap-1.5"

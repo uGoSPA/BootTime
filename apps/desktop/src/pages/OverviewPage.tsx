@@ -11,16 +11,31 @@ import {
   Timer,
 } from 'lucide-react';
 import { BootTrendChart } from '../components/charts/BootTrendChart';
-import { BootTypeBadge, SlowdownKindBadge } from '../components/ui/Badges';
+import { BootTypeBadge, bootTypeLabel, SlowdownKindBadge } from '../components/ui/Badges';
 import { SegmentedControl } from '../components/ui/SegmentedControl';
 import { t, type Lang } from '../i18n';
 import type {
   BootOverviewDto,
   BootRecord,
+  BootType,
   ChangeBaseline,
   SlowdownRankingEntry,
 } from '../types/boottime';
+import {
+  countBootsByType,
+  filterAndSliceTrendBoots,
+  getAvailableBootTypes,
+  toggleBootTypeFilter,
+  type TrendWindow,
+} from '../utils/bootTrendFilter';
 import { formatDateTime, formatDuration, formatSeconds } from '../utils/format';
+
+const BOOT_TYPE_DOT_COLOR: Record<BootType, string> = {
+  cold: 'var(--win-accent)',
+  fast_startup: 'var(--win-chart-post)',
+  hibernate: 'var(--win-warning)',
+  unknown: 'var(--win-ink-3)',
+};
 
 interface OverviewPageProps {
   overview: BootOverviewDto;
@@ -47,16 +62,16 @@ export function OverviewPage({
   onJumpToBootDetail,
   onJumpToStartupItem,
 }: OverviewPageProps) {
-  const [trendWindow, setTrendWindow] = useState<'7' | '12' | 'all'>('12');
+  const [trendWindow, setTrendWindow] = useState<TrendWindow>('12');
+  const [selectedBootTypes, setSelectedBootTypes] = useState<BootType[]>([]);
 
-  const visibleBoots = useMemo(() => {
-    const desc = [...boots].sort(
-      (a, b) => new Date(b.boot_start_utc).getTime() - new Date(a.boot_start_utc).getTime(),
-    );
-    if (trendWindow === '7') return desc.slice(0, 7);
-    if (trendWindow === '12') return desc.slice(0, 12);
-    return desc;
-  }, [boots, trendWindow]);
+  const availableBootTypes = useMemo(() => getAvailableBootTypes(boots), [boots]);
+  const bootTypeCounts = useMemo(() => countBootsByType(boots), [boots]);
+  const visibleBoots = useMemo(
+    () => filterAndSliceTrendBoots(boots, selectedBootTypes, trendWindow),
+    [boots, selectedBootTypes, trendWindow],
+  );
+  const isBootTypeFiltered = selectedBootTypes.length > 0;
 
   const latestBoot = overview.latest_boot;
 
@@ -170,7 +185,7 @@ export function OverviewPage({
 
       {/* Boot Trend Stacked Bar Chart */}
       <section className="win-card p-5">
-        <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+        <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="text-[15px] font-semibold text-[var(--win-ink)]">
               {t(lang, 'trendTitle')}
@@ -192,12 +207,73 @@ export function OverviewPage({
           />
         </div>
 
+        {/* Multi-select Boot Type Filter (#24) */}
+        <div
+          role="group"
+          aria-label={t(lang, 'trendFilterLabel')}
+          data-trend-filter-bar="true"
+          className="mb-3.5 flex flex-wrap items-center gap-1.5"
+        >
+          <span className="mr-1 text-[11px] font-medium text-[var(--win-ink-3)]">
+            {t(lang, 'trendFilterLabel')}
+          </span>
+          <button
+            type="button"
+            data-trend-filter-type="all"
+            aria-pressed={!isBootTypeFiltered}
+            onClick={() => setSelectedBootTypes([])}
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11.5px] font-medium transition ${
+              !isBootTypeFiltered
+                ? 'border-[var(--win-accent-stroke)] bg-[var(--win-accent-subtle)] text-[var(--win-accent)]'
+                : 'border-[var(--win-stroke)] bg-[var(--win-layer-subtle)] text-[var(--win-ink-2)] hover:text-[var(--win-ink)]'
+            }`}
+          >
+            <span>{t(lang, 'trendFilterAll')}</span>
+            <span className="font-mono text-[10.5px] tabular-nums opacity-75">{boots.length}</span>
+          </button>
+
+          {availableBootTypes.map((type) => {
+            const active = selectedBootTypes.includes(type);
+            const count = bootTypeCounts[type];
+            return (
+              <button
+                key={type}
+                type="button"
+                data-trend-filter-type={type}
+                aria-pressed={active}
+                onClick={() =>
+                  setSelectedBootTypes((prev) =>
+                    toggleBootTypeFilter(prev, type, availableBootTypes),
+                  )
+                }
+                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11.5px] font-medium transition ${
+                  active
+                    ? 'border-[var(--win-accent-stroke)] bg-[var(--win-accent-subtle)] text-[var(--win-accent)]'
+                    : 'border-[var(--win-stroke)] bg-[var(--win-layer-subtle)] text-[var(--win-ink-2)] hover:text-[var(--win-ink)]'
+                } ${count === 0 && !active ? 'opacity-60' : ''}`}
+              >
+                <span
+                  aria-hidden="true"
+                  className="h-2 w-2 rounded-full"
+                  style={{ backgroundColor: BOOT_TYPE_DOT_COLOR[type] }}
+                />
+                <span>{bootTypeLabel(type, lang)}</span>
+                <span className="font-mono text-[10.5px] tabular-nums opacity-75">{count}</span>
+              </button>
+            );
+          })}
+        </div>
+
         <BootTrendChart
           boots={visibleBoots}
           baselines={baselines}
           lang={lang}
           onSelectBaseline={onJumpToBaselineCompare}
           onSelectBoot={onJumpToBootDetail}
+          hideBootTypeLegend={true}
+          emptyMessage={isBootTypeFiltered ? t(lang, 'trendFilterEmpty') : undefined}
+          emptyActionLabel={isBootTypeFiltered ? t(lang, 'trendFilterResetBtn') : undefined}
+          onEmptyAction={isBootTypeFiltered ? () => setSelectedBootTypes([]) : undefined}
         />
 
         {/* Quick Baseline Chips */}

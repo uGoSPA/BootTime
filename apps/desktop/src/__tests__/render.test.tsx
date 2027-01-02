@@ -1384,4 +1384,50 @@ describe('SSR rendering of all 4 core pages', () => {
     expect(html).toContain('win-motion-card-rise');
     expect(html).toContain('animation-delay:0ms');
   });
+
+  it('renders Boot Time Trend multi-select boot type filter bar and empty-state reset action (#24)', async () => {
+    const client = createMockClient();
+    const [overview, boots, baselines, ranking] = await Promise.all([
+      client.getBootOverview(),
+      client.listBoots(),
+      client.listChangeHistory(),
+      client.getSlowdownRanking(),
+    ]);
+
+    const overviewHtml = renderToStaticMarkup(
+      <OverviewPage
+        overview={overview}
+        boots={boots}
+        baselines={baselines}
+        ranking={ranking}
+        lang="zh-CN"
+        grantingAcl={false}
+        onGrantAcl={noop}
+        onJumpToBaselineCompare={noop}
+        onJumpToBootDetail={noop}
+        onJumpToStartupItem={noop}
+      />,
+    );
+
+    expect(overviewHtml).toContain('data-trend-filter-bar="true"');
+    expect(overviewHtml).toContain('data-trend-filter-type="all"');
+    expect(overviewHtml).toContain('data-trend-filter-type="cold"');
+    expect(overviewHtml).toContain('data-trend-filter-type="fast_startup"');
+    expect(overviewHtml).toContain('data-trend-filter-type="hibernate"');
+
+    const emptyFilteredHtml = renderToStaticMarkup(
+      <BootTrendChart
+        boots={[]}
+        baselines={[]}
+        lang="zh-CN"
+        hideBootTypeLegend={true}
+        emptyMessage="当前筛选的开机类型暂无记录。"
+        emptyActionLabel="显示全部类型"
+        onEmptyAction={noop}
+        onSelectBaseline={noop}
+      />,
+    );
+    expect(emptyFilteredHtml).toContain('当前筛选的开机类型暂无记录。');
+    expect(emptyFilteredHtml).toContain('显示全部类型');
+  });
 });
