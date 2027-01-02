@@ -1593,8 +1593,45 @@ pub(crate) fn query_system_appearance() -> boottime_core::SystemAppearance {
     .and_then(|out| parse_reg_query_string_value(&out, "CurrentBuildNumber"))
     .and_then(|raw| crate::helpers::parse_windows_build_number(&raw));
 
+    // Query Accessibility > Visual effects on both Windows 10 and Windows 11.
+    let transparency_enabled = run_command(
+        "reg",
+        &[
+            "query",
+            r"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+            "/v",
+            "EnableTransparency",
+        ],
+        &[],
+    )
+    .ok()
+    .and_then(|out| parse_reg_query_dword_value(&out, "EnableTransparency"))
+    .map(|v| v != 0);
+
+    let always_show_scrollbars = run_command(
+        "reg",
+        &[
+            "query",
+            r"HKCU\Control Panel\Accessibility",
+            "/v",
+            "DynamicScrollbars",
+        ],
+        &[],
+    )
+    .ok()
+    .and_then(|out| parse_reg_query_dword_value(&out, "DynamicScrollbars"))
+    .map(|v| v == 0);
+
     if !build.is_some_and(crate::helpers::is_windows_11_build) {
-        return crate::helpers::build_system_appearance(build, None, None, None, None);
+        return crate::helpers::build_system_appearance(
+            build,
+            None,
+            None,
+            None,
+            None,
+            transparency_enabled,
+            always_show_scrollbars,
+        );
     }
 
     let dwm_out = run_command(
@@ -1632,6 +1669,8 @@ pub(crate) fn query_system_appearance() -> boottime_core::SystemAppearance {
         explorer_accent,
         palette.as_deref(),
         dwm_colorization,
+        transparency_enabled,
+        always_show_scrollbars,
     )
 }
 

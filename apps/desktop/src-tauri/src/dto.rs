@@ -186,6 +186,12 @@ pub struct PickedHistoryImportDto {
     pub plan: ImportPlan,
 }
 
+/// Result returned by `set_window_visual_effects` indicating whether native Mica is active.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WindowVisualEffectsDto {
+    pub mica_applied: bool,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

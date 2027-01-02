@@ -843,14 +843,23 @@ pub fn is_allowed_windows_settings_uri(uri: &str) -> bool {
     trimmed.eq_ignore_ascii_case(boottime_core::WINDOWS_STARTUP_SETTINGS_URI)
         || trimmed.eq_ignore_ascii_case(boottime_core::WINDOWS_NOTIFICATIONS_SETTINGS_URI)
         || trimmed.eq_ignore_ascii_case(boottime_core::WINDOWS_COLORS_SETTINGS_URI)
+        || trimmed.eq_ignore_ascii_case(boottime_core::WINDOWS_VISUAL_EFFECTS_SETTINGS_URI)
 }
 
 /// Minimum Windows NT build number for Windows 11 (21H2 = 22000).
 pub const WINDOWS_11_MIN_BUILD: u32 = 22_000;
 
+/// Minimum Windows NT build number for Windows 11 22H2 (22621), where native Mica is stable.
+pub const WINDOWS_11_22H2_MIN_BUILD: u32 = 22_621;
+
 /// Returns `true` when `build` represents Windows 11 or newer.
 pub fn is_windows_11_build(build: u32) -> bool {
     build >= WINDOWS_11_MIN_BUILD
+}
+
+/// Returns `true` when `build` represents Windows 11 22H2 or newer (Mica capable).
+pub fn is_windows_11_22h2_build(build: u32) -> bool {
+    build >= WINDOWS_11_22H2_MIN_BUILD
 }
 
 /// Parses a `CurrentBuildNumber` registry string (e.g. `"22631"` or `" 19045 "`) into a build integer.
@@ -894,24 +903,34 @@ pub fn parse_windows_accent_palette(bytes: &[u8]) -> Option<(String, String, Str
     Some((quad_hex(3), quad_hex(4), quad_hex(1)))
 }
 
-/// Builds a [`boottime_core::SystemAppearance`] payload from queried Windows version and accent values.
+/// Builds a [`boottime_core::SystemAppearance`] payload from queried Windows version, accent,
+/// and Accessibility > Visual effects values.
 ///
-/// Strictly hides system accent sync (`supports_system_accent = false`) on Windows 10 and unknown builds.
+/// Strictly hides system accent sync (`supports_system_accent = false`) and Mica
+/// (`supports_mica = false`) on unsupported builds while preserving `transparency_enabled` and
+/// `always_show_scrollbars` on both Windows 10 and Windows 11.
+#[allow(clippy::too_many_arguments)]
 pub fn build_system_appearance(
     build: Option<u32>,
     dwm_accent_abgr: Option<u32>,
     explorer_accent_abgr: Option<u32>,
     accent_palette: Option<&[u8]>,
     dwm_colorization_argb: Option<u32>,
+    transparency_enabled: Option<bool>,
+    always_show_scrollbars: Option<bool>,
 ) -> boottime_core::SystemAppearance {
     let supports_system_accent = build.is_some_and(is_windows_11_build);
+    let supports_mica = build.is_some_and(is_windows_11_22h2_build);
     if !supports_system_accent {
         return boottime_core::SystemAppearance {
             supports_system_accent: false,
+            supports_mica: false,
             windows_build: build,
             accent_hex: None,
             accent_light_hex: None,
             accent_dark_hex: None,
+            transparency_enabled,
+            always_show_scrollbars,
         };
     }
 
@@ -929,10 +948,13 @@ pub fn build_system_appearance(
 
     boottime_core::SystemAppearance {
         supports_system_accent: true,
+        supports_mica,
         windows_build: build,
         accent_hex,
         accent_light_hex,
         accent_dark_hex,
+        transparency_enabled,
+        always_show_scrollbars,
     }
 }
 

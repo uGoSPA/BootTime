@@ -1288,4 +1288,43 @@ describe('SSR rendering of all 4 core pages', () => {
     );
     expect(healthyHtml).not.toContain('data-degradation-banner');
   });
+
+  it('renders balanced full-width appearance card with visual effects controls (#21)', async () => {
+    const client = createMockClient();
+    const [overview, mcpConfig, baselines, bg, updateSettings, sys] = await Promise.all([
+      client.getBootOverview(),
+      client.getMcpConfig(),
+      client.listChangeHistory(),
+      client.getBackgroundSettings(),
+      client.getUpdateSettings(),
+      client.getSystemAppearance(),
+    ]);
+
+    const html = renderToStaticMarkup(
+      <SettingsAiPage
+        {...makeSettingsProps({
+          overview,
+          mcpConfig,
+          baselines,
+          backgroundSettings: bg,
+          updates: { settings: updateSettings },
+          appearance: {
+            lang: 'zh-CN',
+            theme: 'dark',
+            motion: 'system',
+            transparency: 'on',
+            scrollbars: 'off',
+            systemAppearance: sys,
+          },
+        })}
+      />,
+    );
+
+    expect(html).toContain('data-settings-card="appearance"');
+    expect(html).toContain('data-settings-card="acl"');
+    expect(html).toContain('视觉效果');
+    expect(html).toContain('透明效果');
+    expect(html).toContain('始终显示滚动条');
+    expect(html).toContain('打开视觉效果');
+  });
 });

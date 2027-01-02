@@ -182,13 +182,13 @@ export function Layout({
   return (
     <div
       onPointerOver={handleIconPointerOver}
-      className="flex min-h-screen flex-col bg-[var(--win-mica)] text-[var(--win-ink)] md:flex-row"
+      className="win-mica-shell flex min-h-screen flex-col bg-[var(--win-mica)] text-[var(--win-ink)] md:flex-row"
     >
       {/* Windows 11 NavigationView Rail */}
       <aside
         ref={asideRef}
         data-nav-ready={navIndicator ? 'true' : undefined}
-        className="relative flex w-full shrink-0 flex-col bg-[var(--win-mica)] md:sticky md:top-0 md:h-screen md:w-[228px]"
+        className="win-mica-sidebar relative flex w-full shrink-0 flex-col bg-[var(--win-mica)] md:sticky md:top-0 md:h-screen md:w-[228px]"
       >
         {/* Gliding Argus/WinUI 3 active page indicator across primary & footer nav items */}
         {navIndicator && (
@@ -276,7 +276,7 @@ export function Layout({
       </aside>
 
       {/* Windows 11 Layered Page Surface */}
-      <main className="min-w-0 flex-1 border-t border-[var(--win-stroke)] bg-[var(--win-surface)] px-5 py-6 sm:px-7 lg:px-8 md:mt-2 md:rounded-tl-lg md:border-l">
+      <main className="win-mica-main min-w-0 flex-1 border-t border-[var(--win-stroke)] bg-[var(--win-surface)] px-5 py-6 sm:px-7 lg:px-8 md:mt-2 md:rounded-tl-lg md:border-l">
         <div
           key={activePage}
           className={`${

@@ -413,24 +413,33 @@ fn background_settings_notifications_identity_and_uri_guard_work_offline() {
         .open_windows_settings("ms-settings:notifications")
         .is_ok());
     assert!(app.open_windows_settings("ms-settings:colors").is_ok());
+    assert!(app
+        .open_windows_settings("ms-settings:easeofaccess-visualeffects")
+        .is_ok());
     assert!(app.open_windows_settings("https://example.com").is_err());
-    assert_eq!(app.host().opened_settings_uris().len(), 3);
+    assert_eq!(app.host().opened_settings_uris().len(), 4);
 
     // System appearance (Windows 10 hidden vs Windows 11 synced).
     assert!(!app.get_system_appearance().supports_system_accent);
     let win11_app = BootTimeApp::in_memory(InMemoryHost::new().with_system_appearance(
         SystemAppearance {
             supports_system_accent: true,
+            supports_mica: true,
             windows_build: Some(22631),
             accent_hex: Some("#6b69d6".to_string()),
             accent_light_hex: Some("#5452b8".to_string()),
             accent_dark_hex: Some("#9c9aff".to_string()),
+            transparency_enabled: Some(true),
+            always_show_scrollbars: Some(false),
         },
     ))
     .unwrap();
     let win11 = win11_app.get_system_appearance();
     assert!(win11.supports_system_accent);
+    assert!(win11.supports_mica);
     assert_eq!(win11.accent_hex.as_deref(), Some("#6b69d6"));
+    assert_eq!(win11.transparency_enabled, Some(true));
+    assert_eq!(win11.always_show_scrollbars, Some(false));
 }
 
 #[test]

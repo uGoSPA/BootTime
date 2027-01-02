@@ -24,6 +24,7 @@ use tauri::State;
 use crate::dto::{
     BootDetailDto, BootOverviewDto, DashboardSnapshotDto, ExportHistoryResultDto,
     ExportLogResultDto, LoadProgressDto, McpConfigDto, PickedHistoryImportDto, ToggleResultDto,
+    WindowVisualEffectsDto,
 };
 use crate::error::CommandError;
 
@@ -60,6 +61,7 @@ struct AppState {
     launch_target: Mutex<Option<LaunchTarget>>,
     staged_import: Mutex<Option<StagedHistoryImport>>,
     staged_import_seq: AtomicU64,
+    supports_mica: bool,
 }
 
 impl AppState {
@@ -67,11 +69,14 @@ impl AppState {
         let db_path_buf = default_db_path();
         let store = HistoryStore::open(&db_path_buf)?;
         let paths = build_gui_paths(db_path_buf.to_string_lossy().into_owned());
+        let app = BootTimeApp::new(WindowsHost::new(), store, paths);
+        let supports_mica = app.get_system_appearance().supports_mica;
         Ok(Self {
-            app: BootTimeApp::new(WindowsHost::new(), store, paths),
+            app,
             launch_target: Mutex::new(launch_target),
             staged_import: Mutex::new(None),
             staged_import_seq: AtomicU64::new(1),
+            supports_mica,
         })
     }
 
@@ -568,6 +573,51 @@ async fn get_system_appearance(
 }
 
 #[tauri::command]
+fn set_window_visual_effects(
+    window: tauri::WebviewWindow,
+    state: State<'_, Arc<AppState>>,
+    transparency: bool,
+    dark_mode: bool,
+) -> Result<WindowVisualEffectsDto, CommandError> {
+    let theme = if dark_mode {
+        tauri::Theme::Dark
+    } else {
+        tauri::Theme::Light
+    };
+    let _ = window.set_theme(Some(theme));
+
+    #[cfg(target_os = "windows")]
+    {
+        if transparency && state.supports_mica {
+            let effects = tauri::window::EffectsBuilder::new()
+                .effect(tauri::window::Effect::Mica)
+                .build();
+            if window.set_effects(effects).is_ok() {
+                let _ = window.set_background_color(None);
+                return Ok(WindowVisualEffectsDto { mica_applied: true });
+            }
+        }
+        let _ = window.set_effects(None);
+        let bg = if dark_mode {
+            tauri::window::Color(32, 32, 32, 255)
+        } else {
+            tauri::window::Color(243, 243, 243, 255)
+        };
+        let _ = window.set_background_color(Some(bg));
+        Ok(WindowVisualEffectsDto {
+            mica_applied: false,
+        })
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (transparency, state);
+        Ok(WindowVisualEffectsDto {
+            mica_applied: false,
+        })
+    }
+}
+
+#[tauri::command]
 async fn get_update_settings(
     state: State<'_, Arc<AppState>>,
 ) -> Result<boottime_core::UpdateSettings, CommandError> {
@@ -828,6 +878,7 @@ fn main() {
             open_windows_settings,
             get_launch_target,
             get_system_appearance,
+            set_window_visual_effects,
             get_update_settings,
             set_auto_check_updates,
             skip_update_version,

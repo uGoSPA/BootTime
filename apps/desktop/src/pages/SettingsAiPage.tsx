@@ -46,6 +46,7 @@ import {
 import { formatBytes, formatDateTime } from '../utils/format';
 import type { MotionPreference } from '../utils/motion';
 import type { ThemePreference } from '../utils/theme';
+import type { VisualEffectPreference } from '../utils/visualEffects';
 
 export interface SettingsBackgroundSection {
   settings: BackgroundSettings | null;
@@ -74,6 +75,10 @@ export interface SettingsAppearanceSection {
   onThemeChange: (theme: ThemePreference) => void;
   motion?: MotionPreference;
   onMotionChange?: (motion: MotionPreference) => void;
+  transparency?: VisualEffectPreference;
+  onTransparencyChange?: (pref: VisualEffectPreference) => void;
+  scrollbars?: VisualEffectPreference;
+  onScrollbarsChange?: (pref: VisualEffectPreference) => void;
   accent?: AccentPreference;
   onAccentChange?: (accent: AccentPreference) => void;
   systemAppearance?: SystemAppearance | null;
@@ -169,6 +174,10 @@ export function SettingsAiPage({
     onThemeChange,
     motion = 'system',
     onMotionChange,
+    transparency = 'system',
+    onTransparencyChange,
+    scrollbars = 'system',
+    onScrollbarsChange,
     accent = DEFAULT_ACCENT,
     onAccentChange,
     systemAppearance = null,
@@ -222,14 +231,17 @@ export function SettingsAiPage({
         <p className="mt-1 text-[13px] text-[var(--win-ink-2)]">{t(lang, 'settingsSubtitle')}</p>
       </header>
 
-      {/* Top Grid: Preferences + ACL */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        {/* Language & Appearance */}
-        <section className="win-card p-5">
+      {/* Language & Appearance (full-width balanced 2-column card, #21) */}
+      <section className="win-card p-5" data-settings-card="appearance">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-[15px] font-semibold text-[var(--win-ink)]">
             {t(lang, 'prefCardTitle')}
           </h2>
-          <div className="mt-4 space-y-4">
+        </div>
+
+        <div className="mt-4 grid grid-cols-1 gap-6 lg:grid-cols-2">
+          {/* Left column: Language, Theme, Accent Color */}
+          <div className="space-y-4">
             <div>
               <span className="mb-1.5 block text-[11.5px] font-medium text-[var(--win-ink-2)]">
                 {t(lang, 'prefLanguage')}
@@ -259,25 +271,6 @@ export function SettingsAiPage({
                   { value: 'dark', label: t(lang, 'themeDark') },
                 ]}
               />
-            </div>
-
-            <div>
-              <span className="mb-1.5 block text-[11.5px] font-medium text-[var(--win-ink-2)]">
-                {t(lang, 'prefMotion')}
-              </span>
-              <SegmentedControl
-                ariaLabel={t(lang, 'prefMotion')}
-                value={motion}
-                onChange={(next) => onMotionChange?.(next)}
-                options={[
-                  { value: 'system', label: t(lang, 'motionSystem') },
-                  { value: 'on', label: t(lang, 'motionOn') },
-                  { value: 'off', label: t(lang, 'motionOff') },
-                ]}
-              />
-              <p className="mt-1.5 text-[11px] leading-relaxed text-[var(--win-ink-3)]">
-                {t(lang, 'prefMotionHint')}
-              </p>
             </div>
 
             <div>
@@ -384,53 +377,99 @@ export function SettingsAiPage({
               )}
             </div>
           </div>
-        </section>
 
-        {/* Event Log ACL Card */}
-        <section className="win-card p-5">
-          <div className="flex items-start gap-2.5">
-            <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[var(--win-accent)]" />
+          {/* Right column: Windows 11 Accessibility > Visual Effects alignment (#21) */}
+          <div className="space-y-4 border-t border-[var(--win-stroke)] pt-4 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-6">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[12.5px] font-semibold text-[var(--win-ink)]">
+                {t(lang, 'prefVisualEffectsHeading')}
+              </span>
+              <button
+                type="button"
+                onClick={() => onOpenWindowsSettings('ms-settings:easeofaccess-visualeffects')}
+                className="win-control inline-flex shrink-0 items-center gap-1 px-2 py-1 text-[11px] font-medium"
+              >
+                <span>{t(lang, 'prefOpenVisualEffects')}</span>
+                <ExternalLink className="h-3 w-3" />
+              </button>
+            </div>
+
             <div>
+              <span className="mb-1.5 block text-[11.5px] font-medium text-[var(--win-ink-2)]">
+                {t(lang, 'prefMotion')}
+              </span>
+              <SegmentedControl
+                ariaLabel={t(lang, 'prefMotion')}
+                value={motion}
+                onChange={(next) => onMotionChange?.(next)}
+                options={[
+                  { value: 'system', label: t(lang, 'motionSystem') },
+                  { value: 'on', label: t(lang, 'motionOn') },
+                  { value: 'off', label: t(lang, 'motionOff') },
+                ]}
+              />
+              <p className="mt-1.5 text-[11px] leading-relaxed text-[var(--win-ink-3)]">
+                {t(lang, 'prefMotionHint')}
+              </p>
+            </div>
+
+            <div>
+              <span className="mb-1.5 block text-[11.5px] font-medium text-[var(--win-ink-2)]">
+                {t(lang, 'prefTransparency')}
+              </span>
+              <SegmentedControl
+                ariaLabel={t(lang, 'prefTransparency')}
+                value={transparency}
+                onChange={(next) => onTransparencyChange?.(next)}
+                options={[
+                  { value: 'system', label: t(lang, 'motionSystem') },
+                  { value: 'on', label: t(lang, 'motionOn') },
+                  { value: 'off', label: t(lang, 'motionOff') },
+                ]}
+              />
+              <p className="mt-1.5 text-[11px] leading-relaxed text-[var(--win-ink-3)]">
+                {t(lang, 'prefTransparencyHint')}
+              </p>
+            </div>
+
+            <div>
+              <span className="mb-1.5 block text-[11.5px] font-medium text-[var(--win-ink-2)]">
+                {t(lang, 'prefScrollbars')}
+              </span>
+              <SegmentedControl
+                ariaLabel={t(lang, 'prefScrollbars')}
+                value={scrollbars}
+                onChange={(next) => onScrollbarsChange?.(next)}
+                options={[
+                  { value: 'system', label: t(lang, 'motionSystem') },
+                  { value: 'on', label: t(lang, 'motionOn') },
+                  { value: 'off', label: t(lang, 'motionOff') },
+                ]}
+              />
+              <p className="mt-1.5 text-[11px] leading-relaxed text-[var(--win-ink-3)]">
+                {t(lang, 'prefScrollbarsHint')}
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Event Log ACL Card (full-width balanced horizontal layout, #21) */}
+      <section className="win-card p-5" data-settings-card="acl">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="flex min-w-0 flex-1 items-start gap-2.5">
+            <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[var(--win-accent)]" />
+            <div className="min-w-0">
               <h2 className="text-[15px] font-semibold text-[var(--win-ink)]">
                 {t(lang, 'aclCardTitle')}
               </h2>
-              <p className="mt-1 text-[12px] leading-relaxed text-[var(--win-ink-2)]">
+              <p className="mt-1 max-w-3xl text-[12px] leading-relaxed text-[var(--win-ink-2)]">
                 {t(lang, 'aclCardDesc')}
               </p>
             </div>
           </div>
 
-          <div className="mt-4 flex flex-wrap gap-2.5 text-[12px]">
-            <div className="win-card-subtle px-3 py-2">
-              <div className="text-[10.5px] text-[var(--win-ink-2)]">
-                {t(lang, 'aclStatusLabel')}
-              </div>
-              <div
-                className={`mt-0.5 font-semibold ${
-                  overview.acl.state === 'granted'
-                    ? 'text-[var(--win-success)]'
-                    : 'text-[var(--win-warning)]'
-                }`}
-              >
-                {overview.acl.state === 'granted'
-                  ? t(lang, 'aclGranted')
-                  : overview.acl.state === 'not_granted'
-                    ? t(lang, 'aclNotGranted')
-                    : t(lang, 'aclUnknown')}
-              </div>
-            </div>
-
-            <div className="win-card-subtle px-3 py-2">
-              <div className="text-[10.5px] text-[var(--win-ink-2)]">
-                {t(lang, 'aclBackupLabel')}
-              </div>
-              <div className="mt-0.5 font-medium text-[var(--win-ink)]">
-                {overview.acl.backup_exists ? t(lang, 'aclBackupYes') : t(lang, 'aclBackupNo')}
-              </div>
-            </div>
-          </div>
-
-          <div className="mt-4 flex flex-wrap gap-2">
+          <div className="flex shrink-0 flex-wrap gap-2">
             <button
               type="button"
               onClick={onGrantAcl}
@@ -463,13 +502,44 @@ export function SettingsAiPage({
               </span>
             </button>
           </div>
+        </div>
+
+        <div className="mt-4 flex flex-wrap items-center gap-2.5 text-[12px]">
+          <div className="win-card-subtle px-3 py-2">
+            <div className="text-[10.5px] text-[var(--win-ink-2)]">
+              {t(lang, 'aclStatusLabel')}
+            </div>
+            <div
+              className={`mt-0.5 font-semibold ${
+                overview.acl.state === 'granted'
+                  ? 'text-[var(--win-success)]'
+                  : 'text-[var(--win-warning)]'
+              }`}
+            >
+              {overview.acl.state === 'granted'
+                ? t(lang, 'aclGranted')
+                : overview.acl.state === 'not_granted'
+                  ? t(lang, 'aclNotGranted')
+                  : t(lang, 'aclUnknown')}
+            </div>
+          </div>
+
+          <div className="win-card-subtle px-3 py-2">
+            <div className="text-[10.5px] text-[var(--win-ink-2)]">
+              {t(lang, 'aclBackupLabel')}
+            </div>
+            <div className="mt-0.5 font-medium text-[var(--win-ink)]">
+              {overview.acl.backup_exists ? t(lang, 'aclBackupYes') : t(lang, 'aclBackupNo')}
+            </div>
+          </div>
+
           {overview.acl.state === 'granted' && (
-            <p className="mt-2.5 text-[11.5px] leading-relaxed text-[var(--win-ink-2)]">
+            <p className="min-w-[240px] flex-1 text-[11.5px] leading-relaxed text-[var(--win-ink-2)]">
               {t(lang, 'aclRevokeHint')}
             </p>
           )}
-        </section>
-      </div>
+        </div>
+      </section>
 
       {/* Background Tasks & Post-Boot Notifications */}
       {backgroundSettings && (

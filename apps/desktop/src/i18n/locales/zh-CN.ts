@@ -316,6 +316,13 @@ export const zhCN: Record<TranslationKeys, string> = {
   motionSystem: '跟随系统',
   motionOn: '开启',
   motionOff: '关闭',
+  prefVisualEffectsHeading: '视觉效果',
+  prefOpenVisualEffects: '打开视觉效果',
+  prefTransparency: '透明效果',
+  prefTransparencyHint:
+    '在 Windows 11 22H2+ 启用原生 Mica 云母与半透明层次；关闭时全部切换为纯实色背景。',
+  prefScrollbars: '始终显示滚动条',
+  prefScrollbarsHint: '始终保持清晰的滚动条可见，或在自动模式下平时隐藏并在悬停/滚动时浮现。',
   prefAccent: '主题色系',
   accentRed: '红',
   accentOrange: '橙',

@@ -18,6 +18,14 @@ import {
 } from '../utils/navigation';
 import { applyMotion, getInitialMotion, type MotionPreference } from '../utils/motion';
 import { applyTheme, getInitialTheme, resolveDarkMode, type ThemePreference } from '../utils/theme';
+import {
+  applyScrollbars,
+  applyTransparency,
+  getInitialScrollbars,
+  getInitialTransparency,
+  resolveTransparencyEnabled,
+  type VisualEffectPreference,
+} from '../utils/visualEffects';
 import { closeMainWindow, minimizeMainWindow } from '../utils/windowControl';
 
 export type PushToastFn = (kind: ToastMessage['kind'], text: string) => void;
@@ -42,8 +50,15 @@ export function useAppShell(
   const [lang, setLang] = useState<Lang>(() => detectInitialLang());
   const [theme, setTheme] = useState<ThemePreference>(() => getInitialTheme());
   const [motion, setMotion] = useState<MotionPreference>(() => getInitialMotion());
+  const [transparency, setTransparency] = useState<VisualEffectPreference>(() =>
+    getInitialTransparency(),
+  );
+  const [scrollbars, setScrollbars] = useState<VisualEffectPreference>(() =>
+    getInitialScrollbars(),
+  );
   const [accent, setAccent] = useState<AccentPreference>(() => getInitialAccent());
   const [systemAppearance, setSystemAppearance] = useState<SystemAppearance | null>(null);
+  const micaAppliedRef = useRef(false);
 
   const [highlightedItemId, setHighlightedItemId] = useState<string | null>(null);
   const [highlightNonce, setHighlightNonce] = useState(0);
@@ -175,6 +190,55 @@ export function useAppShell(
     media.addEventListener?.('change', handler);
     return () => media.removeEventListener?.('change', handler);
   }, [motion]);
+
+  // Transparency effects (native Win11 22H2+ Mica + translucent layers) (#21)
+  useEffect(() => {
+    let cancelled = false;
+    const isDark = resolveDarkMode(theme);
+    const enabled = resolveTransparencyEnabled(transparency, systemAppearance);
+    applyTransparency(transparency, systemAppearance, micaAppliedRef.current);
+    if (client.setWindowVisualEffects) {
+      void client
+        .setWindowVisualEffects(enabled, isDark)
+        .then((res) => {
+          if (cancelled) return;
+          micaAppliedRef.current = Boolean(res.mica_applied);
+          applyTransparency(transparency, systemAppearance, micaAppliedRef.current, false);
+        })
+        .catch(() => {
+          if (cancelled) return;
+          micaAppliedRef.current = false;
+          applyTransparency(transparency, systemAppearance, false, false);
+        });
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [client, theme, transparency, systemAppearance]);
+
+  // Scrollbar visibility mode aligned with Windows Accessibility > Visual effects (#21)
+  useEffect(() => {
+    const always = applyScrollbars(scrollbars, systemAppearance);
+    if (always || typeof window === 'undefined' || typeof document === 'undefined') {
+      document.documentElement?.removeAttribute('data-scrolling');
+      return;
+    }
+    let timer: number | null = null;
+    const onScroll = () => {
+      document.documentElement.setAttribute('data-scrolling', 'true');
+      if (timer !== null) window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        document.documentElement.removeAttribute('data-scrolling');
+        timer = null;
+      }, 750);
+    };
+    window.addEventListener('scroll', onScroll, { capture: true, passive: true });
+    return () => {
+      window.removeEventListener('scroll', onScroll, { capture: true });
+      if (timer !== null) window.clearTimeout(timer);
+      document.documentElement.removeAttribute('data-scrolling');
+    };
+  }, [scrollbars, systemAppearance]);
 
   // Disable default browser/WebView2 right-click context menu outside editable inputs (#12)
   useEffect(() => {
@@ -313,6 +377,10 @@ export function useAppShell(
     setTheme,
     motion,
     setMotion,
+    transparency,
+    setTransparency,
+    scrollbars,
+    setScrollbars,
     accent,
     setAccent,
     systemAppearance,

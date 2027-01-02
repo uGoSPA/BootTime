@@ -122,17 +122,18 @@ export function useBackgroundAndExport({
     };
   }, [onRefreshSystemAppearance, syncBackgroundSettings]);
 
-  // Keep Startup / Notification toggles live-synced while Settings is visible (#18)
+  // Keep Startup / Notification / Visual Effects toggles live-synced while Settings is visible (#18, #21)
   useEffect(() => {
     if (typeof window === 'undefined' || activePage !== 'settings') return;
     syncBackgroundSettings();
     const timer = window.setInterval(() => {
       if (!document.hidden) {
         syncBackgroundSettings();
+        void onRefreshSystemAppearance();
       }
     }, 3000);
     return () => window.clearInterval(timer);
-  }, [activePage, syncBackgroundSettings]);
+  }, [activePage, onRefreshSystemAppearance, syncBackgroundSettings]);
 
   const handleToggleStartupTask = useCallback(
     async (enabled: boolean) => {

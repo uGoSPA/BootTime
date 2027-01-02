@@ -602,11 +602,17 @@ pub const WINDOWS_NOTIFICATIONS_SETTINGS_URI: &str = "ms-settings:notifications"
 /// Windows Settings deep-link URI for Personalization > Colors.
 pub const WINDOWS_COLORS_SETTINGS_URI: &str = "ms-settings:colors";
 
-/// Windows 11 system accent color info queried from Personalization > Colors.
+/// Windows Settings deep-link URI for Accessibility > Visual effects.
+pub const WINDOWS_VISUAL_EFFECTS_SETTINGS_URI: &str = "ms-settings:easeofaccess-visualeffects";
+
+/// Windows 11 system appearance info queried from Personalization > Colors and Accessibility > Visual effects.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct SystemAppearance {
     /// True only on Windows 11+ (build >= 22000). False on Windows 10 and non-Windows so the UI hides sync.
     pub supports_system_accent: bool,
+    /// True only on Windows 11 22H2+ (build >= 22621), matching the native Mica backdrop boundary.
+    #[serde(default)]
+    pub supports_mica: bool,
     /// Detected Windows OS build number when available (e.g. 22631 on Win11, 19045 on Win10).
     pub windows_build: Option<u32>,
     /// Base Windows accent color as normalized lowercase `#rrggbb`.
@@ -615,6 +621,12 @@ pub struct SystemAppearance {
     pub accent_light_hex: Option<String>,
     /// Optional dark-mode accent variant (`SystemAccentColorLight2` / `AccentPalette` index 1).
     pub accent_dark_hex: Option<String>,
+    /// Windows "Transparency effects" setting (`Personalize\EnableTransparency`: 1=true, 0=false).
+    #[serde(default)]
+    pub transparency_enabled: Option<bool>,
+    /// Windows "Always show scrollbars" setting (`Accessibility\DynamicScrollbars`: 0=true, 1=false).
+    #[serde(default)]
+    pub always_show_scrollbars: Option<bool>,
 }
 
 /// Observed Windows Startup registration state for BootTime's own post-boot runner.

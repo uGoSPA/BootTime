@@ -314,6 +314,14 @@ export const enUS = {
   motionSystem: 'System',
   motionOn: 'On',
   motionOff: 'Off',
+  prefVisualEffectsHeading: 'Visual Effects',
+  prefOpenVisualEffects: 'Visual Effects Settings',
+  prefTransparency: 'Transparency Effects',
+  prefTransparencyHint:
+    'Uses native Windows 11 Mica backdrop and translucent surfaces, or opaque solid fills when off.',
+  prefScrollbars: 'Always Show Scrollbars',
+  prefScrollbarsHint:
+    'Keep full scrollbars visible at all times, or auto-hide slim bars until hover or scroll.',
   prefAccent: 'Accent Color',
   accentRed: 'Red',
   accentOrange: 'Orange',

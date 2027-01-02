@@ -682,12 +682,18 @@ fn update_swapper_scripts_and_non_windows_update_host() {
 fn windows_11_system_accent_helpers_and_colors_uri() {
     use boottime_win::helpers::{
         build_system_appearance, dword_abgr_to_hex, dword_argb_to_hex,
-        is_allowed_windows_settings_uri, is_windows_11_build, parse_windows_accent_palette,
-        parse_windows_build_number,
+        is_allowed_windows_settings_uri, is_windows_11_22h2_build, is_windows_11_build,
+        parse_windows_accent_palette, parse_windows_build_number,
     };
 
     assert!(is_allowed_windows_settings_uri("ms-settings:colors"));
     assert!(is_allowed_windows_settings_uri("MS-SETTINGS:COLORS"));
+    assert!(is_allowed_windows_settings_uri(
+        "ms-settings:easeofaccess-visualeffects"
+    ));
+    assert!(is_allowed_windows_settings_uri(
+        "MS-SETTINGS:EASEOFACCESS-VISUALEFFECTS"
+    ));
     assert!(!is_allowed_windows_settings_uri("ms-settings:display"));
 
     assert_eq!(parse_windows_build_number("22631"), Some(22631));
@@ -697,6 +703,10 @@ fn windows_11_system_accent_helpers_and_colors_uri() {
     assert!(!is_windows_11_build(21999));
     assert!(is_windows_11_build(22000));
     assert!(is_windows_11_build(26100));
+    assert!(!is_windows_11_22h2_build(22000));
+    assert!(!is_windows_11_22h2_build(22620));
+    assert!(is_windows_11_22h2_build(22621));
+    assert!(is_windows_11_22h2_build(26100));
 
     // ABGR 0xff_d4_78_00 => R=0x00, G=0x78, B=0xd4 => #0078d4
     assert_eq!(dword_abgr_to_hex(0xffd4_7800), "#0078d4");
@@ -725,39 +735,67 @@ fn windows_11_system_accent_helpers_and_colors_uri() {
     );
     assert!(parse_windows_accent_palette(&palette[..24]).is_none());
 
-    // Windows 10 must strictly report supports_system_accent = false with no colors.
+    // Windows 10 hides accent & Mica while preserving visual-effects flags.
     let win10 = build_system_appearance(
         Some(19045),
         Some(0xffd4_7800),
         Some(0xffd4_7800),
         Some(&palette),
         Some(0xc46b_69d6),
+        Some(true),
+        Some(false),
     );
     assert!(!win10.supports_system_accent);
+    assert!(!win10.supports_mica);
     assert_eq!(win10.windows_build, Some(19045));
     assert!(win10.accent_hex.is_none());
+    assert_eq!(win10.transparency_enabled, Some(true));
+    assert_eq!(win10.always_show_scrollbars, Some(false));
+
+    // Windows 11 21H2 supports accent sync but not native Mica backdrop.
+    let win11_21h2 = build_system_appearance(
+        Some(22000),
+        Some(0xffd4_7800),
+        None,
+        None,
+        None,
+        Some(false),
+        Some(true),
+    );
+    assert!(win11_21h2.supports_system_accent);
+    assert!(!win11_21h2.supports_mica);
+    assert_eq!(win11_21h2.transparency_enabled, Some(false));
+    assert_eq!(win11_21h2.always_show_scrollbars, Some(true));
 
     // Unknown build must also stay hidden.
-    let unknown = build_system_appearance(None, Some(0xffd4_7800), None, None, None);
+    let unknown = build_system_appearance(None, Some(0xffd4_7800), None, None, None, None, None);
     assert!(!unknown.supports_system_accent);
+    assert!(!unknown.supports_mica);
 
-    // Windows 11 prefers DWM AccentColor and includes palette light/dark variants.
+    // Windows 11 22H2+ prefers DWM AccentColor, enables Mica, and includes palette variants.
     let win11 = build_system_appearance(
         Some(22631),
         Some(0xffd4_7800),
         Some(0xff11_2233),
         Some(&palette),
         Some(0xc4aa_bbcc),
+        Some(true),
+        Some(false),
     );
     assert!(win11.supports_system_accent);
+    assert!(win11.supports_mica);
     assert_eq!(win11.windows_build, Some(22631));
     assert_eq!(win11.accent_hex.as_deref(), Some("#0078d4"));
     assert_eq!(win11.accent_light_hex.as_deref(), Some("#5452b8"));
     assert_eq!(win11.accent_dark_hex.as_deref(), Some("#9c9aff"));
+    assert_eq!(win11.transparency_enabled, Some(true));
+    assert_eq!(win11.always_show_scrollbars, Some(false));
 
     // Windows 11 falls back to palette base then ColorizationColor.
-    let win11_fallback = build_system_appearance(Some(22631), None, None, None, Some(0xc46b_69d6));
+    let win11_fallback =
+        build_system_appearance(Some(22631), None, None, None, Some(0xc46b_69d6), None, None);
     assert!(win11_fallback.supports_system_accent);
+    assert!(win11_fallback.supports_mica);
     assert_eq!(win11_fallback.accent_hex.as_deref(), Some("#6b69d6"));
     assert!(win11_fallback.accent_light_hex.is_none());
 

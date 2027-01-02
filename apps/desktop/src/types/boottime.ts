@@ -421,10 +421,17 @@ export interface UpdateProgress {
 
 export interface SystemAppearance {
   supports_system_accent: boolean;
+  supports_mica?: boolean;
   windows_build: number | null;
   accent_hex: string | null;
   accent_light_hex: string | null;
   accent_dark_hex: string | null;
+  transparency_enabled?: boolean | null;
+  always_show_scrollbars?: boolean | null;
+}
+
+export interface WindowVisualEffectsResult {
+  mica_applied: boolean;
 }
 
 export type LoadProgressStage =
@@ -567,6 +574,10 @@ export interface BootTimeClient {
   openWindowsSettings(uri: string): Promise<ClientActionOutcome>;
   getLaunchTarget(): Promise<LaunchTarget | null>;
   getSystemAppearance(): Promise<SystemAppearance>;
+  setWindowVisualEffects?(
+    transparency: boolean,
+    darkMode: boolean,
+  ): Promise<WindowVisualEffectsResult>;
   getUpdateSettings(): Promise<UpdateSettings>;
   setAutoCheckUpdates(enabled: boolean): Promise<UpdateSettings>;
   skipUpdateVersion(version: string | null): Promise<UpdateSettings>;

@@ -1442,10 +1442,13 @@ export function createMockClient(options?: MockClientOptions): BootTimeClient {
 
   const getSystemAppearance = async () => ({
     supports_system_accent: true,
+    supports_mica: true,
     windows_build: 22631,
     accent_hex: '#6b69d6',
     accent_light_hex: '#5452b8',
     accent_dark_hex: '#9c9aff',
+    transparency_enabled: true,
+    always_show_scrollbars: false,
   });
 
   const buildDashboardSnapshot = async (

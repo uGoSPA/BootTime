@@ -25,7 +25,9 @@
   --win-hover-strong: rgba(0, 0, 0, 0.058);
   --win-stroke: rgba(0, 0, 0, 0.075);
   --win-stroke-strong: rgba(0, 0, 0, 0.14);
-  --win-flyout: rgba(252, 252, 253, 0.96);
+  --win-flyout: rgba(252, 252, 253, 0.94);
+  --win-surface-mica: rgba(249, 249, 249, 0.76);
+  --win-card-mica: rgba(255, 255, 255, 0.78);
   --win-input-bg: #ffffff;
   --win-code-bg: #1c1d21;
   --win-code-ink: #e8eaed;
@@ -95,7 +97,9 @@
   --win-hover-strong: rgba(255, 255, 255, 0.082);
   --win-stroke: rgba(255, 255, 255, 0.075);
   --win-stroke-strong: rgba(255, 255, 255, 0.13);
-  --win-flyout: rgba(44, 44, 48, 0.96);
+  --win-flyout: rgba(44, 44, 48, 0.92);
+  --win-surface-mica: rgba(39, 39, 39, 0.76);
+  --win-card-mica: rgba(255, 255, 255, 0.055);
   --win-input-bg: rgba(255, 255, 255, 0.05);
   --win-code-bg: #1c1c1c;
   --win-code-ink: #e8eaed;
@@ -474,7 +478,49 @@ aside[data-nav-ready='true'] .win-nav-indicator-fallback {
   opacity: 0;
 }
 
-/* Slim Windows 11 scrollbars */
+/* Windows 11 Accessibility > Visual effects: Transparency / Mica (#21) */
+:root[data-transparency='on'][data-mica='true'],
+:root[data-transparency='on'][data-mica='true'] body,
+:root[data-transparency='on'][data-mica='true'] #root,
+:root[data-transparency='on'][data-mica='true'] .win-mica-shell,
+:root[data-transparency='on'][data-mica='true'] .win-mica-sidebar {
+  background-color: transparent;
+}
+
+:root[data-transparency='on'][data-mica='true'] .win-mica-main {
+  background-color: var(--win-surface-mica);
+}
+
+:root[data-transparency='on'][data-mica='true'] .win-card {
+  background-color: var(--win-card-mica);
+}
+
+:root[data-transparency='on'] .win-motion-tooltip,
+:root[data-transparency='on'] .win-motion-dialog,
+:root[data-transparency='on'] .win-motion-toast,
+:root[data-transparency='on'] .win-popover {
+  backdrop-filter: blur(20px) saturate(145%);
+  -webkit-backdrop-filter: blur(20px) saturate(145%);
+}
+
+:root[data-transparency='off'] {
+  --win-flyout: #fcfcfd;
+}
+
+.dark[data-transparency='off'] {
+  --win-flyout: #2c2c30;
+}
+
+:root[data-transparency='off'] .win-motion-tooltip,
+:root[data-transparency='off'] .win-motion-dialog,
+:root[data-transparency='off'] .win-motion-toast,
+:root[data-transparency='off'] .win-popover,
+:root[data-transparency='off'] .win-motion-backdrop {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+/* Windows 11 Accessibility > Visual effects: Scrollbars (#21) */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -490,7 +536,49 @@ aside[data-nav-ready='true'] .win-nav-indicator-fallback {
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background-color: rgba(128, 128, 128, 0.45);
+  background-color: rgba(128, 128, 128, 0.48);
+}
+
+:root[data-scrollbars='always'] ::-webkit-scrollbar {
+  width: 12px;
+  height: 12px;
+}
+
+:root[data-scrollbars='always'] ::-webkit-scrollbar-track {
+  background: var(--win-layer-subtle);
+  border-left: 1px solid var(--win-stroke);
+}
+
+:root[data-scrollbars='always'] ::-webkit-scrollbar-thumb {
+  background-color: rgba(96, 96, 96, 0.5);
+  border: 2px solid transparent;
+  background-clip: content-box;
+  border-radius: 9999px;
+}
+
+.dark[data-scrollbars='always'] ::-webkit-scrollbar-thumb {
+  background-color: rgba(196, 196, 196, 0.42);
+}
+
+:root[data-scrollbars='always'] ::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(96, 96, 96, 0.7);
+}
+
+.dark[data-scrollbars='always'] ::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(215, 215, 215, 0.62);
+}
+
+:root[data-scrollbars='auto'] ::-webkit-scrollbar-thumb {
+  background-color: transparent;
+}
+
+:root[data-scrollbars='auto'] :hover::-webkit-scrollbar-thumb,
+:root[data-scrollbars='auto'][data-scrolling='true'] ::-webkit-scrollbar-thumb {
+  background-color: rgba(128, 128, 128, 0.34);
+}
+
+:root[data-scrollbars='auto'] ::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(128, 128, 128, 0.54);
 }
 
 /* Shared Fluent / Argus motion primitives (#10) */

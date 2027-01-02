@@ -35,6 +35,7 @@ import type {
   UpdateCheckResult,
   UpdateProgress,
   UpdateSettings,
+  WindowVisualEffectsResult,
 } from '../types/boottime';
 import { createMockClient } from './mockClient';
 
@@ -139,6 +140,8 @@ function createTauriClient(): BootTimeClient {
     },
     getLaunchTarget: () => call<LaunchTarget | null>('get_launch_target'),
     getSystemAppearance: () => call<SystemAppearance>('get_system_appearance'),
+    setWindowVisualEffects: (transparency: boolean, darkMode: boolean) =>
+      call<WindowVisualEffectsResult>('set_window_visual_effects', { transparency, darkMode }),
     getUpdateSettings: () => call<UpdateSettings>('get_update_settings'),
     setAutoCheckUpdates: (enabled: boolean) =>
       call<UpdateSettings>('set_auto_check_updates', { enabled }),
