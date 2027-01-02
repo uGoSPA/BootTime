@@ -126,22 +126,18 @@ export function ReleaseNotesView({ body }: { body: string }) {
   );
 }
 
-export function UpdateModal({
-  open,
-  currentVersion,
-  edition,
-  assetName,
-  release,
+export function UpdateProgressBanner({
   applying,
   progress = null,
   lang,
-  onUpdateNow,
-  onOpenGitHub,
-  onRemindLater,
-  onSkipVersion,
-  onOpenSettings,
-}: UpdateModalProps) {
-  const showProgress = Boolean(applying || progress);
+  className = 'mt-3.5',
+}: {
+  applying: boolean;
+  progress?: UpdateProgress | null;
+  lang: Lang;
+  className?: string;
+}) {
+  if (!applying && !progress) return null;
   const progressPercent =
     progress?.percent !== null && progress?.percent !== undefined
       ? Math.max(0, Math.min(100, Math.round(progress.percent)))
@@ -158,6 +154,50 @@ export function UpdateModal({
         : formatBytes(progress.downloaded_bytes)
       : null;
 
+  return (
+    <div
+      data-update-progress="true"
+      className={`${className} rounded-lg border border-[var(--win-accent-stroke)] bg-[var(--win-accent-subtle)] px-3.5 py-2.5`}
+    >
+      <div className="flex items-center justify-between gap-2 text-[11.5px]">
+        <span className="font-medium text-[var(--win-ink)]">{stageText}</span>
+        <span className="flex items-center gap-2 font-mono text-[11px] tabular-nums text-[var(--win-ink-2)]">
+          {byteSummary && <span>{byteSummary}</span>}
+          <span className="font-semibold text-[var(--win-accent)]">{progressPercent}%</span>
+        </span>
+      </div>
+      <div
+        role="progressbar"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={progressPercent}
+        aria-label={stageText}
+        className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[var(--win-stroke-strong)]"
+      >
+        <div
+          className="h-full rounded-full bg-[var(--win-accent)] transition-[width] duration-200 ease-out"
+          style={{ width: `${progressPercent}%` }}
+        />
+      </div>
+    </div>
+  );
+}
+
+export function UpdateModal({
+  open,
+  currentVersion,
+  edition,
+  assetName,
+  release,
+  applying,
+  progress = null,
+  lang,
+  onUpdateNow,
+  onOpenGitHub,
+  onRemindLater,
+  onSkipVersion,
+  onOpenSettings,
+}: UpdateModalProps) {
   return (
     <DialogSurface
       open={open}
@@ -235,30 +275,7 @@ export function UpdateModal({
             })()}
           </div>
 
-          {showProgress && (
-            <div className="mt-3.5 rounded-lg border border-[var(--win-accent-stroke)] bg-[var(--win-accent-subtle)] px-3.5 py-2.5">
-              <div className="flex items-center justify-between gap-2 text-[11.5px]">
-                <span className="font-medium text-[var(--win-ink)]">{stageText}</span>
-                <span className="flex items-center gap-2 font-mono text-[11px] tabular-nums text-[var(--win-ink-2)]">
-                  {byteSummary && <span>{byteSummary}</span>}
-                  <span className="font-semibold text-[var(--win-accent)]">{progressPercent}%</span>
-                </span>
-              </div>
-              <div
-                role="progressbar"
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={progressPercent}
-                aria-label={stageText}
-                className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[var(--win-stroke-strong)]"
-              >
-                <div
-                  className="h-full rounded-full bg-[var(--win-accent)] transition-[width] duration-200 ease-out"
-                  style={{ width: `${progressPercent}%` }}
-                />
-              </div>
-            </div>
-          )}
+          <UpdateProgressBanner applying={applying} progress={progress} lang={lang} />
 
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--win-ink-2)]">
             <span className="inline-flex items-center gap-1.5 text-[var(--win-success)]">

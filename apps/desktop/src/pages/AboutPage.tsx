@@ -15,7 +15,11 @@ import {
   Tag,
 } from 'lucide-react';
 import logoUrl from '../assets/boottime.svg?inline';
-import { editionLabel, ReleaseNotesView } from '../components/UpdateModal';
+import {
+  editionLabel,
+  ReleaseNotesView,
+  UpdateProgressBanner,
+} from '../components/UpdateModal';
 import {
   APP_VERSION,
   getLocalizedReleaseNotes,
@@ -23,7 +27,7 @@ import {
   WHATS_NEW_RELEASES,
 } from '../data/whatsNew';
 import { t, type Lang, type TranslationKeys } from '../i18n';
-import type { UpdateCheckResult, UpdateSettings } from '../types/boottime';
+import type { UpdateCheckResult, UpdateProgress, UpdateSettings } from '../types/boottime';
 import { formatDateTime } from '../utils/format';
 
 export { APP_VERSION };
@@ -38,6 +42,7 @@ interface AboutPageProps {
   updateCheck?: UpdateCheckResult | null;
   checkingUpdate?: boolean;
   applyingUpdate?: boolean;
+  updateProgress?: UpdateProgress | null;
   onCheckForUpdates?: () => void;
   onOpenUpdateModal?: () => void;
   onApplyUpdate?: () => void;
@@ -51,6 +56,7 @@ export function AboutPage({
   updateCheck = null,
   checkingUpdate = false,
   applyingUpdate = false,
+  updateProgress = null,
   onCheckForUpdates,
   onOpenUpdateModal,
   onApplyUpdate,
@@ -262,7 +268,7 @@ export function AboutPage({
             )}
             <button
               type="button"
-              disabled={checkingUpdate || !onCheckForUpdates}
+              disabled={checkingUpdate || applyingUpdate || !onCheckForUpdates}
               onClick={onCheckForUpdates}
               className={`${
                 incomingRelease ? 'win-control' : 'win-btn-accent'
@@ -276,6 +282,13 @@ export function AboutPage({
             </button>
           </div>
         </div>
+
+        <UpdateProgressBanner
+          applying={applyingUpdate}
+          progress={updateProgress}
+          lang={lang}
+          className="mt-4"
+        />
       </section>
 
       {/* What's New Card */}

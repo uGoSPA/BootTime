@@ -146,6 +146,7 @@ export function App() {
           updateCheck={updates.updateCheck}
           checkingUpdate={updates.checkingUpdate}
           applyingUpdate={updates.applyingUpdate}
+          updateProgress={updates.updateProgress}
           onCheckForUpdates={() => void updates.handleCheckForUpdates()}
           onOpenUpdateModal={() => updates.setUpdateModalOpen(true)}
           onApplyUpdate={() => void updates.handleApplyUpdate()}

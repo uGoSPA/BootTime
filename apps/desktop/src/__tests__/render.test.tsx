@@ -1327,4 +1327,36 @@ describe('SSR rendering of all 4 core pages', () => {
     expect(html).toContain('始终显示滚动条');
     expect(html).toContain('打开视觉效果');
   });
+
+  it('renders live update progress bar inside AboutPage Software Updates card (#22)', async () => {
+    const client = createMockClient();
+    const [updateSettings, updateCheck] = await Promise.all([
+      client.getUpdateSettings(),
+      client.checkForUpdates(),
+    ]);
+
+    const html = renderToStaticMarkup(
+      <AboutPage
+        lang="en-US"
+        updateSettings={updateSettings}
+        updateCheck={updateCheck}
+        applyingUpdate={true}
+        updateProgress={{
+          stage: 'downloading_asset',
+          percent: 64,
+          downloaded_bytes: 5 * 1024 * 1024,
+          total_bytes: 10 * 1024 * 1024,
+          asset_name: 'BootTime_4.0.0_x64-setup.exe',
+        }}
+        onCheckForUpdates={noop}
+        onApplyUpdate={noop}
+      />,
+    );
+
+    expect(html).toContain('data-update-progress="true"');
+    expect(html).toContain('role="progressbar"');
+    expect(html).toContain('aria-valuenow="64"');
+    expect(html).toContain('64%');
+    expect(html).toContain('5.0 MB / 10.0 MB');
+  });
 });
