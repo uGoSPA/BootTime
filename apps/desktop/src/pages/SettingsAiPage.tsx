@@ -504,11 +504,12 @@ export function SettingsAiPage({
               <button
                 type="button"
                 data-acl-action="revoke"
+                data-icon-host="true"
                 onClick={onRestoreAcl}
                 disabled={aclBusy}
-                className="inline-flex w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-[5px] border border-[var(--win-danger-stroke)] bg-[var(--win-danger-bg)] px-3.5 py-1.5 text-[12px] font-medium text-[var(--win-danger)] transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-45"
+                className="inline-flex w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-[5px] border border-[var(--win-danger-stroke)] bg-[var(--win-danger-bg)] px-3.5 py-1.5 text-[12px] font-medium text-[var(--win-danger)] transition hover:brightness-95 active:scale-[0.985] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--win-danger)] disabled:cursor-not-allowed disabled:opacity-45"
               >
-                <ShieldOff className="h-3.5 w-3.5 shrink-0" />
+                <ShieldOff data-icon-motion="shield-off" className="h-3.5 w-3.5 shrink-0" />
                 <span>
                   {aclAction === 'revoke' || (aclBusy && aclAction === null)
                     ? t(lang, 'aclRestoring')

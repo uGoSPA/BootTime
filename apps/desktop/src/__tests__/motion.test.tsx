@@ -6,8 +6,10 @@ import { PhaseDeltaChart } from '../components/charts/PhaseDeltaChart';
 import { CollapsibleSection } from '../components/ui/CollapsibleSection';
 import { SegmentedControl } from '../components/ui/SegmentedControl';
 import { SettingsAiPage } from '../pages/SettingsAiPage';
+import { StartupManagerPage } from '../pages/StartupManagerPage';
 import {
   computeIconKeyframes,
+  handleIconPointerOver,
   isIconMotionEnabled,
   motionDurationMs,
   playIconMotion,
@@ -84,6 +86,7 @@ describe('Argus-style GUI motion system (#10)', () => {
     expect(resolveIconMotion('external', true)).toEqual({ kind: 'nudge', x: -1.5, y: -1.5 });
     expect(resolveIconMotion('arrow-right', false)).toEqual({ kind: 'nudge', x: 2, y: 0 });
     expect(resolveIconMotion('arrow-right', true)).toEqual({ kind: 'nudge', x: -2, y: 0 });
+    expect(resolveIconMotion('shield-off')).toEqual({ kind: 'swing', degrees: 12 });
     expect(resolveIconMotion('none')).toBeNull();
     expect(resolveIconMotion(null)).toEqual({ kind: 'pop' });
 
@@ -227,5 +230,59 @@ describe('Argus-style GUI motion system (#10)', () => {
     expect(settingsZh).toContain('界面动画');
     expect(settingsZh).toContain('win-switch');
     expect(settingsZh).toContain('win-collapse is-open');
+  });
+
+  it('triggers hover icon micro-motion on [data-icon-host] buttons (#30) and renders Startup Manager transitions (#31)', async () => {
+    const animate = vi.fn(() => ({ cancel: vi.fn() }));
+    const shieldSvg = {
+      classList: { contains: () => false },
+      getAttribute: (name: string) => (name === 'data-icon-motion' ? 'shield-off' : null),
+      animate,
+    };
+
+    class FakeNode {
+      contains(_other: unknown) {
+        return false;
+      }
+    }
+    class FakeElement extends FakeNode {
+      closest(selector: string) {
+        return selector.includes('[data-icon-host]') ? this : null;
+      }
+      querySelector(selector: string) {
+        return selector.includes('data-icon-motion') ? shieldSvg : null;
+      }
+    }
+    vi.stubGlobal('Node', FakeNode);
+    vi.stubGlobal('Element', FakeElement);
+
+    const hostBtn = new FakeElement();
+    handleIconPointerOver({
+      target: hostBtn as unknown as EventTarget,
+      relatedTarget: null,
+    });
+    expect(animate).toHaveBeenCalledTimes(1);
+
+    const client = createMockClient();
+    const inv = await client.listStartupItems({ includeAdvanced: true });
+    const html = renderToStaticMarkup(
+      <StartupManagerPage
+        inventory={inv}
+        scanning={true}
+        includeAdvanced={true}
+        onIncludeAdvancedChange={noop}
+        togglingItemId={null}
+        onToggleItem={noop}
+        lang="en-US"
+      />,
+    );
+    expect(html).toContain('data-startup-advanced-switch="true"');
+    expect(html).toContain('data-startup-scanning-pill="true"');
+    expect(html).toContain('win-motion-tooltip');
+    expect(html).toContain('win-chip-enter');
+    expect(html).toContain('win-list-transition');
+    expect(html).toContain('win-row-enter');
+    expect(html).toContain('opacity-65');
+    expect(html).toContain('data-icon-host="true"');
   });
 });

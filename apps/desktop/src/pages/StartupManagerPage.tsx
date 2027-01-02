@@ -127,6 +127,8 @@ export function StartupManagerPage({
     return inventory?.sources ?? [];
   }, [inventory]);
 
+  const filterKey = `${includeAdvanced ? 'adv' : 'std'}|${sourceFilter}|${stateFilter}|${slowdownOnly ? 'slow' : 'all'}|${search.trim() ? 'q' : ''}|${filteredItems.length === 0 ? 'empty' : 'rows'}`;
+
   const isLocked = (item: StartupItem) =>
     item.control_capability === 'read_only' ||
     item.control_capability === 'system_protected' ||
@@ -153,7 +155,8 @@ export function StartupManagerPage({
               <span
                 role="status"
                 aria-live="polite"
-                className="inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--win-accent-stroke)] bg-[var(--win-accent-subtle)] px-2 py-0.5 text-[11px] font-medium text-[var(--win-accent)]"
+                data-startup-scanning-pill="true"
+                className="win-motion-tooltip inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--win-accent-stroke)] bg-[var(--win-accent-subtle)] px-2 py-0.5 text-[11px] font-medium text-[var(--win-accent)]"
               >
                 <Loader2 className="h-3 w-3 animate-spin" />
                 {t(lang, 'startupScanning')}
@@ -166,16 +169,14 @@ export function StartupManagerPage({
         </div>
 
         {/* Advanced Autoruns Toggle */}
-        <label className="win-card flex shrink-0 cursor-pointer items-center gap-3 px-3.5 py-2.5 transition hover:border-[var(--win-stroke-strong)]">
-          <input
-            type="checkbox"
-            checked={includeAdvanced}
-            onChange={(e) => {
-              onIncludeAdvancedChange(e.target.checked);
-              setSourceFilter('all');
-            }}
-            className="h-4 w-4 rounded-[3px] accent-[var(--win-accent)]"
-          />
+        <div
+          data-icon-host="true"
+          onClick={() => {
+            onIncludeAdvancedChange(!includeAdvanced);
+            setSourceFilter('all');
+          }}
+          className="win-card flex shrink-0 cursor-pointer items-center justify-between gap-3.5 px-3.5 py-2.5 transition-colors duration-150 hover:border-[var(--win-stroke-strong)]"
+        >
           <div>
             <div className="flex items-center gap-1.5 text-[12.5px] font-medium text-[var(--win-ink)]">
               <SlidersHorizontal className="h-3.5 w-3.5 text-[var(--win-accent)]" />
@@ -183,7 +184,22 @@ export function StartupManagerPage({
             </div>
             <div className="text-[11px] text-[var(--win-ink-2)]">{t(lang, 'showAdvancedHint')}</div>
           </div>
-        </label>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={includeAdvanced}
+            aria-label={t(lang, 'showAdvanced')}
+            data-startup-advanced-switch="true"
+            onClick={(e) => {
+              e.stopPropagation();
+              onIncludeAdvancedChange(!includeAdvanced);
+              setSourceFilter('all');
+            }}
+            className="win-switch cursor-pointer"
+          >
+            <span className="win-switch-thumb" />
+          </button>
+        </div>
       </header>
 
       {/* Source Coverage Strip */}
@@ -193,11 +209,12 @@ export function StartupManagerPage({
             {t(lang, 'coverageTitle')}
           </div>
           <div className="flex flex-wrap gap-2">
-            {availableSources.map((src) => (
+            {availableSources.map((src, srcIdx) => (
               <div
                 key={src.source_id}
                 title={src.error_message ?? undefined}
-                className="win-card-subtle inline-flex items-center gap-2 px-2.5 py-1 text-[11.5px]"
+                style={{ animationDelay: `${Math.min(srcIdx * 28, 168)}ms` }}
+                className="win-card-subtle win-chip-enter inline-flex items-center gap-2 px-2.5 py-1 text-[11.5px]"
               >
                 <span className="font-medium text-[var(--win-ink)]">
                   {t(lang, `src_${src.source_kind}` as TranslationKeys)}
@@ -238,10 +255,12 @@ export function StartupManagerPage({
 
           <button
             type="button"
+            data-icon-host="true"
+            aria-pressed={slowdownOnly}
             onClick={() => setSlowdownOnly((v) => !v)}
-            className={`inline-flex items-center gap-1.5 rounded-[5px] border px-3 py-1.5 text-[12px] font-medium transition ${
+            className={`inline-flex items-center gap-1.5 rounded-[5px] border px-3 py-1.5 text-[12px] font-medium transition active:scale-[0.98] ${
               slowdownOnly
-                ? 'border-[var(--win-danger-stroke)] bg-[var(--win-danger-bg)] text-[var(--win-danger)]'
+                ? 'border-[var(--win-danger-stroke)] bg-[var(--win-danger-bg)] text-[var(--win-danger)] hover:brightness-95'
                 : 'win-control text-[var(--win-ink-2)]'
             }`}
           >
@@ -255,7 +274,7 @@ export function StartupManagerPage({
           <button
             type="button"
             onClick={() => setSourceFilter('all')}
-            className={`rounded-[4px] border px-2.5 py-1 text-[11px] font-medium transition ${
+            className={`rounded-[4px] border px-2.5 py-1 text-[11px] font-medium transition-colors duration-150 active:scale-[0.97] ${
               sourceFilter === 'all'
                 ? 'border-transparent bg-[var(--win-accent)] text-[var(--win-on-accent)]'
                 : 'border-[var(--win-stroke)] bg-[var(--win-layer-subtle)] text-[var(--win-ink-2)] hover:bg-[var(--win-hover)]'
@@ -263,12 +282,13 @@ export function StartupManagerPage({
           >
             {t(lang, 'filterAllSources')} ({items.length})
           </button>
-          {availableSources.map((src) => (
+          {availableSources.map((src, srcIdx) => (
             <button
               key={src.source_kind}
               type="button"
+              style={{ animationDelay: `${Math.min(srcIdx * 28, 168)}ms` }}
               onClick={() => setSourceFilter(src.source_kind)}
-              className={`rounded-[4px] border px-2.5 py-1 text-[11px] font-medium transition ${
+              className={`win-chip-enter rounded-[4px] border px-2.5 py-1 text-[11px] font-medium transition-colors duration-150 active:scale-[0.97] ${
                 sourceFilter === src.source_kind
                   ? 'border-transparent bg-[var(--win-accent)] text-[var(--win-on-accent)]'
                   : 'border-[var(--win-stroke)] bg-[var(--win-layer-subtle)] text-[var(--win-ink-2)] hover:bg-[var(--win-hover)]'
@@ -283,7 +303,10 @@ export function StartupManagerPage({
       {/* Startup Table */}
       <section className="win-card overflow-hidden">
         {filteredItems.length === 0 ? (
-          <div className="flex items-center justify-center gap-2 px-6 py-12 text-center text-[13px] text-[var(--win-ink-2)]">
+          <div
+            key={filterKey}
+            className="win-list-transition flex items-center justify-center gap-2 px-6 py-12 text-center text-[13px] text-[var(--win-ink-2)]"
+          >
             {scanning && !inventory ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin text-[var(--win-accent)]" />
@@ -294,7 +317,11 @@ export function StartupManagerPage({
             )}
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <div
+            className={`overflow-x-auto transition-opacity duration-200 ${
+              scanning ? 'opacity-65' : 'opacity-100'
+            }`}
+          >
             <table className="w-full text-left text-[12px]">
               <thead className="win-table-head text-[11px] font-medium">
                 <tr>
@@ -316,13 +343,17 @@ export function StartupManagerPage({
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[var(--win-stroke)]">
-                {filteredItems.map((item) => {
+              <tbody
+                key={filterKey}
+                className="win-list-transition divide-y divide-[var(--win-stroke)]"
+              >
+                {filteredItems.map((item, rowIdx) => {
                   const locked = isLocked(item);
                   const isBusy = togglingItemId === item.id;
                   const isHighlighted = highlightedItemId === item.id;
                   const enabled = item.state === 'enabled';
                   const tooltip = getDisabledTooltip(item);
+                  const animateRow = rowIdx < 12;
 
                   return (
                     <tr
@@ -336,10 +367,15 @@ export function StartupManagerPage({
                       }}
                       data-startup-item-id={item.id}
                       data-highlighted={isHighlighted ? 'true' : undefined}
+                      style={
+                        animateRow && !isHighlighted
+                          ? { animationDelay: `${Math.min(rowIdx * 18, 180)}ms` }
+                          : undefined
+                      }
                       className={`relative transition ${
                         isHighlighted
                           ? 'win-highlight-pulse bg-[var(--win-accent-subtle)] shadow-[inset_3px_0_0_var(--win-accent)] ring-1 ring-inset ring-[var(--win-accent-stroke)]'
-                          : 'win-row-hover'
+                          : `win-row-hover${animateRow ? ' win-row-enter' : ''}`
                       }`}
                     >
                       <td className="px-3 py-2.5">

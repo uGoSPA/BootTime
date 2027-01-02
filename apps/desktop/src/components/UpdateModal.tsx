@@ -324,12 +324,13 @@ export function UpdateModal({
             </div>
             <button
               type="button"
+              data-icon-host="true"
               disabled={applying}
               onClick={onOpenGitHub}
               className="inline-flex items-center gap-1 text-[11.5px] font-medium text-[var(--win-accent)] hover:underline disabled:opacity-45"
             >
               {t(lang, 'updateViewGitHubBtn')}
-              <ExternalLink className="h-3 w-3" />
+              <ExternalLink data-icon-motion="external" className="h-3 w-3" />
             </button>
           </div>
 

@@ -802,6 +802,8 @@ describe('SSR rendering of all 4 core pages', () => {
       />,
     );
     expect(grantedNoBackup).toContain('data-acl-action="revoke"');
+    expect(grantedNoBackup).toContain('data-icon-host="true"');
+    expect(grantedNoBackup).toContain('data-icon-motion="shield-off"');
     expect(grantedNoBackup).toContain('Revoke Read-Only Access');
     expect(grantedNoBackup).toContain('without uninstalling BootTime');
     expect(grantedNoBackup).not.toContain('data-acl-action="grant"');

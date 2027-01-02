@@ -11,6 +11,7 @@ export type IconMotionKind =
   | 'refresh'
   | 'sparkle'
   | 'bell'
+  | 'shield-off'
   | 'download'
   | 'upload'
   | 'external'
@@ -57,6 +58,8 @@ export function resolveIconMotion(
     case 'sparkle':
     case 'bell':
       return { kind: 'swing', degrees: 16 };
+    case 'shield-off':
+      return { kind: 'swing', degrees: 12 };
     case 'download':
       return { kind: 'nudge', x: 0, y: 2 };
     case 'upload':

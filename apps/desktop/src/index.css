@@ -810,6 +810,39 @@ aside[data-nav-ready='true'] .win-nav-indicator-fallback {
   }
 }
 
+@keyframes win-chip-enter {
+  from {
+    opacity: 0;
+    transform: translateY(3px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes win-list-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes win-row-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 @keyframes win-highlight-pulse {
   0% {
     box-shadow: inset 3px 0 0 var(--win-accent), 0 0 0 0 var(--win-accent-stroke);
@@ -848,6 +881,18 @@ aside[data-nav-ready='true'] .win-nav-indicator-fallback {
 
 .win-motion-card-rise {
   animation: win-card-rise 260ms var(--ease-fluent-decelerate) both;
+}
+
+.win-chip-enter {
+  animation: win-chip-enter 180ms var(--ease-fluent-decelerate) both;
+}
+
+.win-list-transition {
+  animation: win-list-enter 160ms var(--ease-fluent-decelerate) both;
+}
+
+.win-row-enter {
+  animation: win-row-enter 200ms var(--ease-fluent-decelerate) both;
 }
 
 .win-highlight-pulse {
@@ -922,6 +967,9 @@ aside[data-nav-ready='true'] .win-nav-indicator-fallback {
   :root:not([data-motion='active']) .win-motion-toast,
   :root:not([data-motion='active']) .win-motion-tooltip,
   :root:not([data-motion='active']) .win-motion-card-rise,
+  :root:not([data-motion='active']) .win-chip-enter,
+  :root:not([data-motion='active']) .win-list-transition,
+  :root:not([data-motion='active']) .win-row-enter,
   :root:not([data-motion='active']) .win-highlight-pulse,
   :root:not([data-motion='active']) .win-chart-svg-bar-enter,
   :root:not([data-motion='active']) .win-chart-hover-highlight {
