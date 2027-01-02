@@ -12,7 +12,8 @@ import logoUrl from '../assets/boottime.svg?inline';
 import {
   getLocalizedReleaseNotes,
   parseInlineMarkdown,
-  parseReleaseNotes,
+  parseStructuredReleaseNotes,
+  type ReleaseNoteGroupKind,
 } from '../data/whatsNew';
 import { t, type Lang, type TranslationKeys } from '../i18n';
 import type { InstallEdition, ReleaseInfo, UpdateProgress } from '../types/boottime';
@@ -84,42 +85,118 @@ export function FormattedInlineText({ text }: { text: string }) {
   );
 }
 
-export function ReleaseNotesView({ body }: { body: string }) {
-  const blocks = parseReleaseNotes(body);
-  if (blocks.length === 0) {
+const GROUP_PILL_STYLES: Record<
+  ReleaseNoteGroupKind,
+  { badge: string; dot: string; cardAccent: string; titleAccent: string }
+> = {
+  feature: {
+    badge:
+      'border-[var(--win-success-stroke)] bg-[var(--win-success-bg)] text-[var(--win-success)]',
+    dot: 'bg-[var(--win-success)]',
+    cardAccent: 'border-[var(--win-success-stroke)] hover:border-[var(--win-success)]',
+    titleAccent: 'text-[var(--win-success)]',
+  },
+  improvement: {
+    badge:
+      'border-[var(--win-accent-stroke)] bg-[var(--win-accent-subtle)] text-[var(--win-accent)]',
+    dot: 'bg-[var(--win-accent)]',
+    cardAccent: 'border-[var(--win-accent-stroke)] hover:border-[var(--win-accent)]',
+    titleAccent: 'text-[var(--win-accent)]',
+  },
+  fix: {
+    badge:
+      'border-[var(--win-warning-stroke)] bg-[var(--win-warning-bg)] text-[var(--win-warning)]',
+    dot: 'bg-[var(--win-warning)]',
+    cardAccent: 'border-[var(--win-warning-stroke)] hover:border-[var(--win-warning)]',
+    titleAccent: 'text-[var(--win-warning)]',
+  },
+  other: {
+    badge:
+      'border-[var(--win-stroke-strong)] bg-[var(--win-layer-subtle)] text-[var(--win-ink-2)]',
+    dot: 'bg-[var(--win-ink-3)]',
+    cardAccent: 'border-[var(--win-stroke-strong)] hover:border-[var(--win-accent-stroke)]',
+    titleAccent: 'text-[var(--win-ink)]',
+  },
+};
+
+export function ReleaseNotesView({
+  body,
+  layout = 'stack',
+  defaultGroupTitle = 'Highlights',
+}: {
+  body: string;
+  layout?: 'grid' | 'stack';
+  defaultGroupTitle?: string;
+}) {
+  const structured = parseStructuredReleaseNotes(body, defaultGroupTitle);
+  if (structured.intro.length === 0 && structured.groups.length === 0) {
     return null;
   }
 
+  let cardIndex = 0;
+
   return (
-    <div className="space-y-2 text-[12.5px] leading-relaxed text-[var(--win-ink-2)]">
-      {blocks.map((block, idx) => {
-        if (block.kind === 'heading') {
-          return (
-            <h4
-              key={idx}
-              className="pt-1 text-[12px] font-semibold tracking-tight text-[var(--win-ink)] first:pt-0"
-            >
-              <FormattedInlineText text={block.text} />
-            </h4>
-          );
-        }
-        if (block.kind === 'bullet') {
-          return (
-            <div key={idx} className="flex items-start gap-2 pl-1">
+    <div className="space-y-3.5 text-[12.5px] leading-relaxed text-[var(--win-ink-2)]">
+      {structured.intro.length > 0 && (
+        <div className="space-y-2">
+          {structured.intro.map((para, idx) => (
+            <p key={idx} className="text-[var(--win-ink-2)]">
+              <FormattedInlineText text={para} />
+            </p>
+          ))}
+        </div>
+      )}
+
+      {structured.groups.map((group, groupIdx) => {
+        const tone = GROUP_PILL_STYLES[group.kind];
+        return (
+          <div key={`${group.title}-${groupIdx}`} className="space-y-2.5">
+            <div className="flex items-center gap-2">
               <span
-                aria-hidden="true"
-                className="mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--win-accent)]"
-              />
-              <span className="min-w-0 flex-1">
-                <FormattedInlineText text={block.text} />
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${tone.badge}`}
+              >
+                <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${tone.dot}`} />
+                <span>{group.title}</span>
+                <span className="font-mono tabular-nums opacity-75">{group.items.length}</span>
               </span>
             </div>
-          );
-        }
-        return (
-          <p key={idx}>
-            <FormattedInlineText text={block.text} />
-          </p>
+
+            <div
+              className={
+                layout === 'grid' ? 'grid grid-cols-1 gap-3 md:grid-cols-2' : 'space-y-2.5'
+              }
+            >
+              {group.items.map((item, itemIdx) => {
+                const staggerIdx = cardIndex++;
+                const isLeadCard = groupIdx === 0 && itemIdx === 0;
+                return (
+                  <article
+                    key={itemIdx}
+                    data-release-card="true"
+                    style={{ animationDelay: `${Math.min(staggerIdx * 55, 330)}ms` }}
+                    className={`win-motion-card-rise rounded-lg border px-3.5 py-3 transition ${
+                      isLeadCard
+                        ? `${tone.cardAccent} bg-[var(--win-card)]`
+                        : 'border-[var(--win-stroke)] bg-[var(--win-card)] hover:border-[var(--win-stroke-strong)]'
+                    }`}
+                  >
+                    {item.title && (
+                      <h4
+                        className={`mb-1 text-[13px] font-semibold tracking-tight ${
+                          isLeadCard ? tone.titleAccent : 'text-[var(--win-ink)]'
+                        }`}
+                      >
+                        <FormattedInlineText text={item.title} />
+                      </h4>
+                    )}
+                    <p className="text-[12px] leading-relaxed text-[var(--win-ink-2)]">
+                      <FormattedInlineText text={item.body} />
+                    </p>
+                  </article>
+                );
+              })}
+            </div>
+          </div>
         );
       })}
     </div>
@@ -266,7 +343,11 @@ export function UpdateModal({
             {(() => {
               const localizedBody = getLocalizedReleaseNotes(release, lang);
               return localizedBody ? (
-                <ReleaseNotesView body={localizedBody} />
+                <ReleaseNotesView
+                  body={localizedBody}
+                  layout="stack"
+                  defaultGroupTitle={t(lang, 'whatsNewDefaultGroup')}
+                />
               ) : (
                 <p className="text-[12px] text-[var(--win-ink-2)]">
                   {t(lang, 'updateNoNotes')}

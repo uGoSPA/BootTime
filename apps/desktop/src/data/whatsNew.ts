@@ -351,6 +351,125 @@ export function parseReleaseNotes(markdown: string): ReleaseNoteBlock[] {
   return blocks;
 }
 
+export type ReleaseNoteGroupKind = 'feature' | 'improvement' | 'fix' | 'other';
+
+export interface ReleaseNoteCardItem {
+  title: string | null;
+  body: string;
+}
+
+export interface ReleaseNoteGroup {
+  kind: ReleaseNoteGroupKind;
+  title: string;
+  items: ReleaseNoteCardItem[];
+}
+
+export interface StructuredReleaseNotes {
+  intro: string[];
+  groups: ReleaseNoteGroup[];
+}
+
+function classifyReleaseNoteGroup(title: string): ReleaseNoteGroupKind {
+  const lower = title.trim().toLowerCase();
+  if (
+    lower.includes('added') ||
+    lower.includes('feature') ||
+    lower.includes('highlight') ||
+    lower.includes('new') ||
+    lower.includes('新功能') ||
+    lower.includes('新增') ||
+    lower.includes('亮点') ||
+    lower.includes('更新亮点')
+  ) {
+    return 'feature';
+  }
+  if (
+    lower.includes('fix') ||
+    lower.includes('bug') ||
+    lower.includes('修复') ||
+    lower.includes('问题')
+  ) {
+    return 'fix';
+  }
+  if (
+    lower.includes('changed') ||
+    lower.includes('improv') ||
+    lower.includes('perf') ||
+    lower.includes('refactor') ||
+    lower.includes('优化') ||
+    lower.includes('改进') ||
+    lower.includes('变更') ||
+    lower.includes('性能')
+  ) {
+    return 'improvement';
+  }
+  return 'other';
+}
+
+function splitNoteCardItem(text: string): ReleaseNoteCardItem {
+  const trimmed = text.trim();
+  if (trimmed.startsWith('**')) {
+    const closeIdx = trimmed.indexOf('**', 2);
+    if (closeIdx > 2) {
+      const title = trimmed.slice(2, closeIdx).trim();
+      const after = trimmed.slice(closeIdx + 2);
+      if (after.startsWith(':') || after.startsWith('：')) {
+        return {
+          title: title || null,
+          body: after.slice(1).trim(),
+        };
+      }
+    }
+  }
+  return { title: null, body: trimmed };
+}
+
+/**
+ * Parses markdown release notes into Argus-style intro paragraphs and grouped feature cards.
+ */
+export function parseStructuredReleaseNotes(
+  markdown: string,
+  defaultGroupTitle = 'Highlights',
+): StructuredReleaseNotes {
+  const blocks = parseReleaseNotes(markdown);
+  const intro: string[] = [];
+  const groups: ReleaseNoteGroup[] = [];
+
+  for (const block of blocks) {
+    if (block.kind === 'heading') {
+      groups.push({
+        kind: classifyReleaseNoteGroup(block.text),
+        title: block.text,
+        items: [],
+      });
+      continue;
+    }
+
+    if (block.kind === 'bullet') {
+      if (groups.length === 0) {
+        groups.push({
+          kind: classifyReleaseNoteGroup(defaultGroupTitle),
+          title: defaultGroupTitle,
+          items: [],
+        });
+      }
+      groups[groups.length - 1].items.push(splitNoteCardItem(block.text));
+      continue;
+    }
+
+    if (groups.length === 0) {
+      intro.push(block.text);
+    } else {
+      groups[groups.length - 1].items.push({ title: null, body: block.text });
+    }
+  }
+
+  return {
+    intro,
+    groups: groups.filter((group) => group.items.length > 0),
+  };
+}
+
 export type InlineSegment =
   | { kind: 'text'; text: string }
   | { kind: 'bold'; text: string }

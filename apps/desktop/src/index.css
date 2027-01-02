@@ -657,6 +657,17 @@ aside[data-nav-ready='true'] .win-nav-indicator-fallback {
   }
 }
 
+@keyframes win-card-rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 @keyframes win-highlight-pulse {
   0% {
     box-shadow: inset 3px 0 0 var(--win-accent), 0 0 0 0 var(--win-accent-stroke);
@@ -691,6 +702,10 @@ aside[data-nav-ready='true'] .win-nav-indicator-fallback {
 
 .win-motion-tooltip {
   animation: win-tooltip-enter var(--motion-fast) var(--ease-fluent-decelerate) both;
+}
+
+.win-motion-card-rise {
+  animation: win-card-rise 260ms var(--ease-fluent-decelerate) both;
 }
 
 .win-highlight-pulse {
@@ -764,6 +779,7 @@ aside[data-nav-ready='true'] .win-nav-indicator-fallback {
   :root:not([data-motion='active']) .win-motion-dialog,
   :root:not([data-motion='active']) .win-motion-toast,
   :root:not([data-motion='active']) .win-motion-tooltip,
+  :root:not([data-motion='active']) .win-motion-card-rise,
   :root:not([data-motion='active']) .win-highlight-pulse,
   :root:not([data-motion='active']) .win-chart-svg-bar-enter,
   :root:not([data-motion='active']) .win-chart-hover-highlight {

@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   BellOff,
   CheckCircle2,
+  ChevronDown,
   Download,
   ExternalLink,
   GitBranch,
@@ -29,6 +30,12 @@ import {
 import { t, type Lang, type TranslationKeys } from '../i18n';
 import type { UpdateCheckResult, UpdateProgress, UpdateSettings } from '../types/boottime';
 import { formatDateTime } from '../utils/format';
+import {
+  computeVisibleVersionTabs,
+  estimateVisibleVersionTabCount,
+} from '../utils/versionTabs';
+
+const useIsoLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
 export { APP_VERSION };
 
@@ -63,10 +70,64 @@ export function AboutPage({
   onClearSkippedVersion,
   onOpenExternalUrl,
 }: AboutPageProps) {
+  const currentVersion = updateSettings?.current_version ?? APP_VERSION;
   const incomingRelease = updateCheck?.update_available ? updateCheck.latest : null;
   const [selectedTab, setSelectedTab] = useState<string>(
-    incomingRelease ? `incoming:${incomingRelease.version}` : APP_VERSION,
+    incomingRelease ? `incoming:${incomingRelease.version}` : currentVersion,
   );
+  const [overflowOpen, setOverflowOpen] = useState(false);
+  const [maxVisibleTabs, setMaxVisibleTabs] = useState(7);
+  const tabRowRef = useRef<HTMLDivElement>(null);
+  const overflowWrapRef = useRef<HTMLDivElement>(null);
+
+  useIsoLayoutEffect(() => {
+    const el = tabRowRef.current;
+    if (!el) return;
+    const updateCapacity = () => {
+      const width = el.getBoundingClientRect().width;
+      if (width > 0) {
+        setMaxVisibleTabs(estimateVisibleVersionTabCount(width, Boolean(incomingRelease)));
+      }
+    };
+    updateCapacity();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(updateCapacity);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [incomingRelease]);
+
+  useEffect(() => {
+    if (!overflowOpen) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (
+        overflowWrapRef.current &&
+        event.target instanceof Node &&
+        !overflowWrapRef.current.contains(event.target)
+      ) {
+        setOverflowOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.stopPropagation();
+        setOverflowOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      window.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [overflowOpen]);
+
+  const { visibleTabs, overflowTabs, selectedOverflowTab } = computeVisibleVersionTabs({
+    incomingVersion: incomingRelease?.version ?? null,
+    builtInVersions: WHATS_NEW_RELEASES,
+    currentVersion,
+    selectedTab,
+    maxVisibleCount: maxVisibleTabs,
+  });
 
   const techRows: Array<{ label: TranslationKeys; value: TranslationKeys }> = [
     { label: 'aboutEngineLabel', value: 'aboutEngineValue' },
@@ -305,42 +366,100 @@ export function AboutPage({
           </div>
         </div>
 
-        <div className="mt-3.5 flex flex-wrap gap-1.5">
-          {incomingRelease && (
-            <button
-              type="button"
-              onClick={() => setSelectedTab(`incoming:${incomingRelease.version}`)}
-              className={`inline-flex items-center gap-1 rounded-[4px] border px-2.5 py-1 font-mono text-[11.5px] font-medium transition ${
-                activeIncoming
-                  ? 'border-[var(--win-accent)] bg-[var(--win-accent-subtle)] text-[var(--win-accent)]'
-                  : 'border-[var(--win-stroke)] bg-[var(--win-layer-subtle)] text-[var(--win-ink-2)] hover:text-[var(--win-ink)]'
-              }`}
-            >
-              {t(lang, 'whatsNewIncomingTab', { version: incomingRelease.version })}
-            </button>
-          )}
-          {WHATS_NEW_RELEASES.map((rel) => {
-            const active = !activeIncoming && selectedBuiltIn.version === rel.version;
+        <div
+          ref={tabRowRef}
+          data-whats-new-tabs="single-row"
+          className="mt-3.5 flex flex-nowrap items-center gap-1.5"
+        >
+          {visibleTabs.map((tab) => {
+            const active = tab.isIncoming ? Boolean(activeIncoming) : !activeIncoming && selectedBuiltIn.version === tab.version;
             return (
               <button
-                key={rel.version}
+                key={tab.id}
                 type="button"
-                onClick={() => setSelectedTab(rel.version)}
-                className={`rounded-[4px] border px-2.5 py-1 font-mono text-[11.5px] font-medium transition ${
+                data-version-tab={tab.id}
+                onClick={() => {
+                  setSelectedTab(tab.id);
+                  setOverflowOpen(false);
+                }}
+                className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-[4px] border px-2.5 py-1 font-mono text-[11.5px] font-medium transition ${
                   active
                     ? 'border-[var(--win-accent)] bg-[var(--win-accent-subtle)] text-[var(--win-accent)]'
                     : 'border-[var(--win-stroke)] bg-[var(--win-layer-subtle)] text-[var(--win-ink-2)] hover:text-[var(--win-ink)]'
                 }`}
               >
-                {rel.version === APP_VERSION
-                  ? t(lang, 'whatsNewCurrentTab', { version: rel.version })
-                  : `v${rel.version}`}
+                {tab.isIncoming
+                  ? t(lang, 'whatsNewIncomingTab', { version: tab.version })
+                  : tab.isCurrent
+                    ? t(lang, 'whatsNewCurrentTab', { version: tab.version })
+                    : `v${tab.version}`}
               </button>
             );
           })}
+
+          {overflowTabs.length > 0 && (
+            <div ref={overflowWrapRef} className="relative shrink-0">
+              <button
+                type="button"
+                data-whats-new-more="true"
+                aria-haspopup="menu"
+                aria-expanded={overflowOpen}
+                onClick={() => setOverflowOpen((open) => !open)}
+                className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-[4px] border px-2.5 py-1 font-mono text-[11.5px] font-medium transition ${
+                  selectedOverflowTab
+                    ? 'border-[var(--win-accent)] bg-[var(--win-accent-subtle)] text-[var(--win-accent)]'
+                    : 'border-[var(--win-stroke)] bg-[var(--win-layer-subtle)] text-[var(--win-ink-2)] hover:text-[var(--win-ink)]'
+                }`}
+              >
+                <span>
+                  {selectedOverflowTab
+                    ? `v${selectedOverflowTab.version}`
+                    : t(lang, 'whatsNewMoreBtn', { count: overflowTabs.length })}
+                </span>
+                <ChevronDown
+                  className={`h-3.5 w-3.5 transition-transform ${overflowOpen ? 'rotate-180' : ''}`}
+                />
+              </button>
+
+              {overflowOpen && (
+                <div
+                  role="menu"
+                  aria-label={t(lang, 'whatsNewOverflowAria')}
+                  className="win-popover win-motion-tooltip absolute right-0 z-30 mt-1.5 max-h-64 w-48 overflow-y-auto rounded-lg border border-[var(--win-stroke-strong)] bg-[var(--win-flyout)] p-1 shadow-lg"
+                >
+                  {overflowTabs.map((tab) => {
+                    const active = selectedTab === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setSelectedTab(tab.id);
+                          setOverflowOpen(false);
+                        }}
+                        className={`flex w-full items-center justify-between gap-2 rounded-[5px] px-2.5 py-1.5 text-left font-mono text-[11.5px] transition ${
+                          active
+                            ? 'bg-[var(--win-accent-subtle)] font-semibold text-[var(--win-accent)]'
+                            : 'text-[var(--win-ink)] hover:bg-[var(--win-hover)]'
+                        }`}
+                      >
+                        <span>v{tab.version}</span>
+                        {tab.date && (
+                          <span className="text-[10px] font-normal tabular-nums text-[var(--win-ink-3)]">
+                            {tab.date}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
-        <div key={selectedTab} className="win-card-subtle win-motion-page mt-3.5 p-4">
+        <div key={selectedTab} className="mt-3.5">
           {activeIncoming && incomingRelease ? (
             <div>
               <div className="mb-2.5 flex flex-wrap items-center gap-2 text-[12px]">
@@ -357,7 +476,11 @@ export function AboutPage({
               {(() => {
                 const localized = getLocalizedReleaseNotes(incomingRelease, lang);
                 return localized ? (
-                  <ReleaseNotesView body={localized} />
+                  <ReleaseNotesView
+                    body={localized}
+                    layout="grid"
+                    defaultGroupTitle={t(lang, 'whatsNewDefaultGroup')}
+                  />
                 ) : (
                   <p className="text-[12px] text-[var(--win-ink-2)]">{t(lang, 'updateNoNotes')}</p>
                 );
@@ -377,6 +500,8 @@ export function AboutPage({
                 body={getReleaseHighlights(selectedBuiltIn, lang)
                   .map((line) => `- ${line}`)
                   .join('\n')}
+                layout="grid"
+                defaultGroupTitle={t(lang, 'whatsNewDefaultGroup')}
               />
             </div>
           )}

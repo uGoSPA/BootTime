@@ -1359,4 +1359,29 @@ describe('SSR rendering of all 4 core pages', () => {
     expect(html).toContain('64%');
     expect(html).toContain('5.0 MB / 10.0 MB');
   });
+
+  it('folds What\'s New tabs to one row, pins outdated current version at tail, and renders staggered feature cards (#23)', async () => {
+    const client = createMockClient();
+    const [updateSettings, updateCheck] = await Promise.all([
+      client.getUpdateSettings(),
+      client.checkForUpdates(),
+    ]);
+
+    const html = renderToStaticMarkup(
+      <AboutPage
+        lang="en-US"
+        updateSettings={{ ...updateSettings, current_version: '3.0.0' }}
+        updateCheck={updateCheck}
+        onCheckForUpdates={noop}
+      />,
+    );
+
+    expect(html).toContain('data-whats-new-tabs="single-row"');
+    expect(html).toContain('data-whats-new-more="true"');
+    expect(html).toContain('data-version-tab="3.0.0"');
+    expect(html).toContain('Current · v3.0.0');
+    expect(html).toContain('data-release-card="true"');
+    expect(html).toContain('win-motion-card-rise');
+    expect(html).toContain('animation-delay:0ms');
+  });
 });
